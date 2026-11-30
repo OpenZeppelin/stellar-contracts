@@ -200,8 +200,9 @@ pub fn commit(value: Field, randomness: Field) -> EmbeddedCurvePoint {
 /// bits and checks `r_hi*2^128 + r_lo <= q` on every MSM scalar, so each
 /// nonzero blinding has exactly one accepted encoding. The limbs of `q` are
 /// accepted and open as blinding 0, since `q*H` is the identity. The ACVM
-/// solver applies no bound unless run with `--pedantic-solving`, which also
-/// rejects `q`. docs/protocol/proof-system.md#folded-openings.
+/// solver fails on a limb of 128 bits or more but accepts any pair of 128-bit
+/// limbs, including one above `q`, unless run with `--pedantic-solving`,
+/// which also rejects `q`. docs/protocol/proof-system.md#folded-openings.
 pub fn commit_folded(value: Field, r_lo: Field, r_hi: Field) -> EmbeddedCurvePoint {
     let g = as_witness(G, value);
     let h = as_witness(H, r_lo);
