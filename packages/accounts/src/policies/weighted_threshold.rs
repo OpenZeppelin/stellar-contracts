@@ -51,10 +51,12 @@
 //!
 //! Both `set_threshold()` and `set_signer_weight()` enforce the invariant
 //! `threshold <= total signer weight` on **every individual call**, where the
-//! total signer weight sums only the weights of the ContextRule's signers.
-//! Weights assigned to other signers are stored but do not count until those
-//! signers join the ContextRule. Because each call is validated in isolation,
-//! reconfiguration is order-sensitive:
+//! total signer weight sums only the weights of the signers in the
+//! `context_rule` passed to the call. Weights assigned to other signers are
+//! stored but do not count until those signers join the ContextRule. The sum
+//! of all stored weights, including those of other signers, must fit in a
+//! `u32`. Because each call is validated in isolation, reconfiguration is
+//! order-sensitive:
 //!
 //! - **When adding weight and raising the threshold**: call
 //!   `set_signer_weight()` **first** to increase the total weight, then
@@ -74,6 +76,18 @@
 //! signer set may result in permanent DoS or silent security degradation.
 //! Performing the updates in the wrong order additionally risks an
 //! `InvalidThreshold` revert mid-sequence.**
+//!
+//! ## Unverified ContextRule Argument
+//!
+//! `set_threshold()` and `set_signer_weight()` take the ContextRule as an
+//! argument and do not check it against the rule stored on the smart account.
+//! Reading it from the smart account would re-enter the account whenever the
+//! call comes through its execution entry point. A `context_rule` that still
+//! lists a signer already removed from the smart account counts that signer's
+//! weight, so a threshold the remaining signers cannot reach passes validation.
+//! The `context_rule` must be read from the smart account when the call is
+//! built, and a call prepared earlier must be discarded once the signer set
+//! changes.
 //!
 //! ## Example Usage
 //!
@@ -356,6 +370,9 @@ pub fn enforce(
 /// raising the threshold and adding weight, call `set_signer_weight()` first.
 /// See the module-level "Required Operation Ordering" section for details.
 ///
+/// `context_rule` is not checked against the rule stored on the smart account.
+/// See the module-level "Unverified ContextRule Argument" section for details.
+///
 /// # Arguments
 ///
 /// * `e` - Access to the Soroban environment.
@@ -424,6 +441,9 @@ pub fn set_threshold(e: &Env, threshold: u32, context_rule: &ContextRule, smart_
 /// removing a signer or reducing weight, call `set_threshold()` first. See the
 /// module-level "Required Operation Ordering" section for details.
 ///
+/// `context_rule` is not checked against the rule stored on the smart account.
+/// See the module-level "Unverified ContextRule Argument" section for details.
+///
 /// # Arguments
 ///
 /// * `e` - Access to the Soroban environment.
@@ -464,6 +484,8 @@ pub fn set_signer_weight(
         });
 
     params.signer_weights.set(signer.clone(), weight);
+
+    validate_total_weight(e, &params.signer_weights);
 
     // Check if threshold is still reachable with updated signer weights
     let total_weight = sum_signer_weights(e, &context_rule.signers, &params.signer_weights);
@@ -530,6 +552,8 @@ pub fn install(
     if e.storage().persistent().has(&key) {
         panic_with_error!(e, WeightedThresholdError::AlreadyInstalled)
     }
+
+    validate_total_weight(e, &params.signer_weights);
 
     let total_weight = sum_signer_weights(e, &context_rule.signers, &params.signer_weights);
 
@@ -605,4 +629,25 @@ fn sum_signer_weights(e: &Env, signers: &Vec<Signer>, signer_weights: &Map<Signe
         }
     }
     total_weight
+}
+
+/// Helper to ensure the sum of all weights in `signer_weights` fits in a `u32`,
+/// which keeps the weights of any set of distinct signers summable.
+///
+/// # Arguments
+///
+/// * `e` - Access to the Soroban environment.
+/// * `signer_weights` - Map of signers to their weights.
+///
+/// # Errors
+///
+/// * [`WeightedThresholdError::MathOverflow`] - When the sum of all weights
+///   would overflow.
+fn validate_total_weight(e: &Env, signer_weights: &Map<Signer, u32>) {
+    let total_weight =
+        signer_weights.values().iter().try_fold(0u32, |total, weight| total.checked_add(weight));
+
+    if total_weight.is_none() {
+        panic_with_error!(e, WeightedThresholdError::MathOverflow)
+    }
 }

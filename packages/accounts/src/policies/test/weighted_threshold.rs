@@ -269,21 +269,19 @@ fn calculate_weight_overflow_fails() {
     let address = e.register(MockContract, ());
     let smart_account = Address::generate(&e);
     let context_rule = create_test_context_rule(&e);
-    let rule_signer = context_rule.signers.get_unchecked(0);
-    let non_rule_signer = Signer::Delegated(Address::generate(&e));
+    let signer = context_rule.signers.get_unchecked(0);
 
     e.mock_all_auths();
 
     e.as_contract(&address, || {
-        // The non-rule signer's weight is excluded from install validation
-        let weights =
-            Map::from_array(&e, [(rule_signer.clone(), u32::MAX), (non_rule_signer.clone(), 1)]);
+        let weights = Map::from_array(&e, [(signer.clone(), u32::MAX)]);
         let params = WeightedThresholdAccountParams { signer_weights: weights, threshold: 100 };
         install(&e, &params, &context_rule, &smart_account);
     });
 
     e.as_contract(&address, || {
-        let signers = Vec::from_array(&e, [rule_signer, non_rule_signer]);
+        // A repeated signer is counted once per occurrence
+        let signers = Vec::from_array(&e, [signer.clone(), signer]);
         calculate_weight(&e, &signers, &context_rule, &smart_account);
     });
 }
@@ -382,6 +380,32 @@ fn install_math_overflow_fails() {
             [
                 (context_rule.signers.get_unchecked(0), u32::MAX),
                 (context_rule.signers.get_unchecked(1), 1u32),
+            ],
+        );
+
+        let params = WeightedThresholdAccountParams { signer_weights: weights, threshold: 100 };
+
+        install(&e, &params, &context_rule, &smart_account);
+    });
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #3212)")]
+fn install_non_signer_weight_overflow_fails() {
+    let e = Env::default();
+    let address = e.register(MockContract, ());
+    let smart_account = Address::generate(&e);
+    let context_rule = create_test_context_rule(&e);
+
+    e.mock_all_auths();
+
+    e.as_contract(&address, || {
+        // The rule's signers alone sum to u32::MAX
+        let weights = Map::from_array(
+            &e,
+            [
+                (context_rule.signers.get_unchecked(0), u32::MAX),
+                (Signer::Delegated(Address::generate(&e)), 1u32),
             ],
         );
 
@@ -567,6 +591,87 @@ fn set_threshold_reachable_only_with_non_signer_weight_fails() {
     e.as_contract(&address, || {
         // All weights sum to 250, but the rule's signers only reach 150
         set_threshold(&e, 200, &context_rule, &smart_account);
+    });
+}
+
+#[test]
+fn set_threshold_with_joined_signer_weight_success() {
+    let e = Env::default();
+    e.mock_all_auths();
+
+    let address = e.register(MockContract, ());
+    let smart_account = Address::generate(&e);
+    let context_rule = create_test_context_rule(&e);
+    let weights = create_test_weights(&e, &context_rule);
+    let new_signer = Signer::Delegated(Address::generate(&e));
+
+    e.as_contract(&address, || {
+        let params = WeightedThresholdAccountParams { signer_weights: weights, threshold: 75 };
+
+        install(&e, &params, &context_rule, &smart_account);
+    });
+
+    e.as_contract(&address, || {
+        set_signer_weight(&e, &new_signer, 100, &context_rule, &smart_account);
+    });
+
+    let mut joined_rule = context_rule.clone();
+    joined_rule.signers.push_back(new_signer);
+    joined_rule.signer_ids.push_back(3);
+
+    e.as_contract(&address, || {
+        // 250 is reachable only with the new signer's weight
+        set_threshold(&e, 250, &joined_rule, &smart_account);
+        assert_eq!(get_threshold(&e, joined_rule.id, &smart_account), 250);
+    });
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #3212)")]
+fn set_threshold_math_overflow_fails() {
+    let e = Env::default();
+    e.mock_all_auths();
+
+    let address = e.register(MockContract, ());
+    let smart_account = Address::generate(&e);
+    let mut context_rule = create_test_context_rule(&e);
+    let signer = context_rule.signers.get_unchecked(0);
+
+    e.as_contract(&address, || {
+        let weights = Map::from_array(&e, [(signer.clone(), u32::MAX)]);
+        let params = WeightedThresholdAccountParams { signer_weights: weights, threshold: 100 };
+
+        install(&e, &params, &context_rule, &smart_account);
+    });
+
+    // A repeated signer is counted once per occurrence
+    context_rule.signers.push_back(signer);
+
+    e.as_contract(&address, || {
+        set_threshold(&e, 100, &context_rule, &smart_account);
+    });
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #3212)")]
+fn set_signer_weight_non_signer_weight_overflow_fails() {
+    let e = Env::default();
+    e.mock_all_auths();
+
+    let address = e.register(MockContract, ());
+    let smart_account = Address::generate(&e);
+    let context_rule = create_test_context_rule(&e);
+    let weights = create_test_weights(&e, &context_rule);
+
+    e.as_contract(&address, || {
+        let params = WeightedThresholdAccountParams { signer_weights: weights, threshold: 75 };
+
+        install(&e, &params, &context_rule, &smart_account);
+    });
+
+    e.as_contract(&address, || {
+        let non_rule_signer = Signer::Delegated(Address::generate(&e));
+        set_signer_weight(&e, &non_rule_signer, u32::MAX, &context_rule, &smart_account);
     });
 }
 
