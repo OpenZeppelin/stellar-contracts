@@ -521,6 +521,71 @@ fn on_transfer_reraises_irs_error_when_source_unregistered() {
     });
 }
 
+// Regression: a burn from a recovered (identity-less) wallet whose balance has
+// not been recovered yet must not revert. Like the forced transfer above, the
+// source resolves through the recovery record, so the burn debits the
+// recovered identity. The later `recover_balance` move is then a
+// same-identity no-op and the books stay at the post-burn value.
+#[test]
+fn burn_after_identity_recovery_debits_recovered_identity() {
+    let e = Env::default();
+    let module_id = e.register(TestMaxBalanceContract, ());
+    let irs_id = e.register(MockIRSContract, ());
+    let irs = MockIRSContractClient::new(&e, &irs_id);
+    let token = Address::generate(&e);
+    let old_wallet = Address::generate(&e);
+    let new_wallet = Address::generate(&e);
+    let identity = Address::generate(&e);
+
+    irs.set_identity(&old_wallet, &identity);
+
+    e.as_contract(&module_id, || {
+        set_irs_address(&e, &token, &irs_id);
+        set_max_balance(&e, &token, 100);
+        on_created(&e, &old_wallet, 80, &token);
+    });
+
+    irs.recover(&old_wallet, &new_wallet);
+
+    e.as_contract(&module_id, || {
+        on_destroyed(&e, &old_wallet, 30, &token);
+        assert_eq!(get_id_balance(&e, &token, &identity), 50);
+
+        // The remaining balance later moves to the recovery target.
+        on_transfer(&e, &old_wallet, &new_wallet, 50, &TransferKind::Recovery, &token);
+        assert_eq!(get_id_balance(&e, &token, &identity), 50);
+    });
+}
+
+// Regression: a burn from a wallet whose identity was removed *without*
+// recovery has no record to fall back to, so the hook re-raises the IRS error
+// (`IdentityNotFound`, #321), same as `on_transfer`.
+#[test]
+#[should_panic(expected = "Error(Contract, #321)")]
+fn on_destroyed_reraises_irs_error_when_source_unregistered() {
+    let e = Env::default();
+    let module_id = e.register(TestMaxBalanceContract, ());
+    let irs_id = e.register(MockIRSContract, ());
+    let irs = MockIRSContractClient::new(&e, &irs_id);
+    let token = Address::generate(&e);
+    let wallet = Address::generate(&e);
+    let identity = Address::generate(&e);
+
+    irs.set_identity(&wallet, &identity);
+
+    e.as_contract(&module_id, || {
+        set_irs_address(&e, &token, &irs_id);
+        set_max_balance(&e, &token, 100);
+        on_created(&e, &wallet, 50, &token);
+    });
+
+    irs.remove(&wallet);
+
+    e.as_contract(&module_id, || {
+        on_destroyed(&e, &wallet, 10, &token);
+    });
+}
+
 #[test]
 fn preset_id_balance_writes_directly() {
     let e = Env::default();
