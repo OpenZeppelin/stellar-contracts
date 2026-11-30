@@ -45,7 +45,7 @@ The sender (account $$A$$, spending key $$sk\_A$$) transfers a hidden amount $$v
 
 ## Private witnesses
 
-$$sk\_A$$, $$vk\_A$$, $$v\_A$$, $$r\_A$$, $$v\_{\text{transfer}}$$, $$r\_e$$.
+$$sk\_A$$, $$vk\_A$$, $$v\_A$$, $$r\_A$$ (two limbs; [Folded openings](../proof-system.md#folded-openings)), $$v\_{\text{transfer}}$$, $$r\_e$$.
 
 ## Post-verification
 

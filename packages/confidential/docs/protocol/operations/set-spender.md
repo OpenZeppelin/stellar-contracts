@@ -41,7 +41,7 @@ The owner locks funds from their spendable balance into a per-spender escrow. Th
 
 ## Private witnesses
 
-$$sk$$, $$vk$$, $$v$$, $$r$$, $$v\_a$$, $$r\_e$$.
+$$sk$$, $$vk$$, $$v$$, $$r$$ (two limbs; [Folded openings](../proof-system.md#folded-openings)), $$v\_a$$, $$r\_e$$.
 
 ## Post-verification
 

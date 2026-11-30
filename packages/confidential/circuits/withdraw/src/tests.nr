@@ -3,7 +3,7 @@ use stellar_confidential_lib::{
     commit, derive_spend_r, domain, ecdh, encrypt_balance, H,
     scalar_mul, sponge_squeeze_3, vk_from_sk,
 };
-use std::embedded_curve_ops::EmbeddedCurvePoint;
+use std::embedded_curve_ops::{EmbeddedCurvePoint, embedded_curve_add};
 
 // Canonical fixture inputs.
 //
@@ -137,6 +137,7 @@ fn matches_fixture() {
         SK,
         V,
         R,
+        0,
         R_E,
         C_SPEND_X,
         C_SPEND_Y,
@@ -175,6 +176,7 @@ fn full_withdrawal() {
         SK,
         V,
         R,
+        0,
         R_E,
         C_SPEND_X,
         C_SPEND_Y,
@@ -212,6 +214,7 @@ fn rejects_under_funded_withdrawal() {
         SK,
         V,
         R,
+        0,
         R_E,
         C_SPEND_X,
         C_SPEND_Y,
@@ -245,6 +248,7 @@ fn rejects_v_out_of_range() {
         SK,
         v_huge,
         R,
+        0,
         R_E,
         c_spend.x,
         c_spend.y,
@@ -273,6 +277,7 @@ fn rejects_a_out_of_range() {
         SK,
         V,
         R,
+        0,
         R_E,
         C_SPEND_X,
         C_SPEND_Y,
@@ -299,6 +304,7 @@ fn rejects_wrong_sk() {
         SK + 1,
         V,
         R,
+        0,
         R_E,
         C_SPEND_X,
         C_SPEND_Y,
@@ -325,6 +331,7 @@ fn rejects_wrong_balance_opening() {
         SK,
         V + 1,
         R,
+        0,
         R_E,
         C_SPEND_X,
         C_SPEND_Y,
@@ -351,6 +358,7 @@ fn rejects_wrong_addr_f() {
         SK,
         V,
         R,
+        0,
         R_E,
         C_SPEND_X,
         C_SPEND_Y,
@@ -377,6 +385,7 @@ fn rejects_tampered_b_tilde() {
         SK,
         V,
         R,
+        0,
         R_E,
         C_SPEND_X,
         C_SPEND_Y,
@@ -403,6 +412,7 @@ fn rejects_tampered_c_spend_new() {
         SK,
         V,
         R,
+        0,
         R_E,
         C_SPEND_X,
         C_SPEND_Y,
@@ -432,6 +442,7 @@ fn rejects_r_e_zero() {
         V,
         R,
         0,
+        0,
         C_SPEND_X,
         C_SPEND_Y,
         Y_X,
@@ -459,6 +470,7 @@ fn rejects_wrong_r_e() {
         SK,
         V,
         R,
+        0,
         R_E + 1,
         C_SPEND_X,
         C_SPEND_Y,
@@ -487,6 +499,7 @@ fn rejects_off_curve_k_aud_s() {
         SK,
         V,
         R,
+        0,
         R_E,
         C_SPEND_X,
         C_SPEND_Y,
@@ -515,6 +528,7 @@ fn rejects_identity_k_aud_s() {
         SK,
         V,
         R,
+        0,
         R_E,
         C_SPEND_X,
         C_SPEND_Y,
@@ -544,6 +558,7 @@ fn rejects_tampered_b_tilde_aud_s() {
         SK,
         V,
         R,
+        0,
         R_E,
         C_SPEND_X,
         C_SPEND_Y,
@@ -573,6 +588,7 @@ fn rejects_tampered_r_tilde_aud_s() {
         SK,
         V,
         R,
+        0,
         R_E,
         C_SPEND_X,
         C_SPEND_Y,
@@ -602,6 +618,7 @@ fn rejects_wrong_k_aud_s() {
         SK,
         V,
         R,
+        0,
         R_E,
         C_SPEND_X,
         C_SPEND_Y,
@@ -610,6 +627,40 @@ fn rejects_wrong_k_aud_s() {
         ADDR_F,
         Y_X,
         Y_Y,
+        A,
+        C_SPEND_NEW_X,
+        C_SPEND_NEW_Y,
+        SIGMA,
+        B_TILDE,
+        R_E_X,
+        R_E_Y,
+        B_TILDE_AUD_S,
+        R_TILDE_AUD_S,
+    );
+}
+
+// Folded blinding `r + 4`, where `r` is the F_r modulus: the merge of a
+// C_spend blinded with `r - 5` and a credit blinded with 9. No `Field` encodes
+// it; its limbs satisfy `R_FOLD_HI * 2^128 + R_FOLD_LO = r + 4 < q`.
+global R_FOLD_LO: Field = 0x2833e84879b9709143e1f593f0000005;
+global R_FOLD_HI: Field = 0x30644e72e131a029b85045b68181585d;
+
+#[test]
+fn opens_folded_blinding_above_field_modulus() {
+    let c_spend = embedded_curve_add(commit(V, -5), commit(0, 9));
+    main(
+        SK,
+        V,
+        R_FOLD_LO,
+        R_FOLD_HI,
+        R_E,
+        c_spend.x,
+        c_spend.y,
+        Y_X,
+        Y_Y,
+        ADDR_F,
+        K_AUD_S_X,
+        K_AUD_S_Y,
         A,
         C_SPEND_NEW_X,
         C_SPEND_NEW_Y,

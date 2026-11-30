@@ -1,5 +1,6 @@
 use crate::main;
 use stellar_confidential_lib::{commit, scalar_mul, H};
+use std::embedded_curve_ops::embedded_curve_add;
 
 // Canonical fixture inputs.
 //
@@ -73,8 +74,10 @@ fn matches_fixture() {
         K_AUD_SCALAR,
         V_S,
         R_S,
+        0,
         V_R,
         R_R,
+        0,
         C_SPEND_X,
         C_SPEND_Y,
         C_RECEIVE_X,
@@ -104,6 +107,8 @@ fn empty_receiving_side_is_the_identity() {
         R_S,
         0,
         0,
+        0,
+        0,
         C_SPEND_X,
         C_SPEND_Y,
         0,
@@ -128,7 +133,9 @@ fn public_openings_verify_under_the_auditor_key() {
         K_AUD_SCALAR,
         0,
         0,
+        0,
         100,
+        0,
         0,
         0,
         0,
@@ -151,8 +158,10 @@ fn seize_of_the_entire_claim_is_admissible() {
         K_AUD_SCALAR,
         V_S,
         R_S,
+        0,
         V_R,
         R_R,
+        0,
         C_SPEND_X,
         C_SPEND_Y,
         C_RECEIVE_X,
@@ -176,8 +185,10 @@ fn none_destination_sentinel_verifies() {
         K_AUD_SCALAR,
         V_S,
         R_S,
+        0,
         V_R,
         R_R,
+        0,
         C_SPEND_X,
         C_SPEND_Y,
         C_RECEIVE_X,
@@ -203,7 +214,9 @@ fn public_openings_without_the_auditor_key_are_rejected() {
         0xbad,
         0,
         0,
+        0,
         100,
+        0,
         0,
         0,
         0,
@@ -227,8 +240,10 @@ fn wrong_auditor_key_is_rejected() {
         K_AUD_SCALAR + 1,
         V_S,
         R_S,
+        0,
         V_R,
         R_R,
+        0,
         C_SPEND_X,
         C_SPEND_Y,
         C_RECEIVE_X,
@@ -253,8 +268,10 @@ fn over_seize_is_rejected() {
         K_AUD_SCALAR,
         V_S,
         R_S,
+        0,
         V_R,
         R_R,
+        0,
         C_SPEND_X,
         C_SPEND_Y,
         C_RECEIVE_X,
@@ -276,8 +293,10 @@ fn out_of_range_alpha_is_rejected() {
         K_AUD_SCALAR,
         V_S,
         R_S,
+        0,
         V_R,
         R_R,
+        0,
         C_SPEND_X,
         C_SPEND_Y,
         C_RECEIVE_X,
@@ -300,8 +319,10 @@ fn wrong_spendable_opening_is_rejected() {
         K_AUD_SCALAR,
         V_S + 1,
         R_S,
+        0,
         V_R,
         R_R,
+        0,
         C_SPEND_X,
         C_SPEND_Y,
         C_RECEIVE_X,
@@ -324,12 +345,49 @@ fn wrong_receiving_opening_is_rejected() {
         K_AUD_SCALAR,
         V_S,
         R_S,
+        0,
         V_R + 1,
         R_R,
+        0,
         C_SPEND_X,
         C_SPEND_Y,
         C_RECEIVE_X,
         C_RECEIVE_Y,
+        K_AUD_X,
+        K_AUD_Y,
+        ALPHA,
+        ADDR_F,
+        ACCT_F,
+        DEST_F,
+        NONCE,
+    );
+}
+
+// Folded blindings above the F_r modulus `r`: `r_s = r + 4` (`r - 5` folded
+// with 9) and `r_r = q - 1` (`r - 1` folded with `q - r`), the largest
+// accepted scalar. No `Field` encodes either.
+global R_S_FOLD_LO: Field = 0x2833e84879b9709143e1f593f0000005;
+global R_S_FOLD_HI: Field = 0x30644e72e131a029b85045b68181585d;
+global R_R_FOLD_LO: Field = 0x97816a916871ca8d3c208c16d87cfd46;
+global R_R_FOLD_HI: Field = 0x30644e72e131a029b85045b68181585d;
+global Q_MINUS_R: Field = 0x6f4d8248eeb859fbf83e9682e87cfd46;
+
+#[test]
+fn opens_folded_blindings_above_field_modulus() {
+    let c_spend = embedded_curve_add(commit(V_S, -5), commit(0, 9));
+    let c_receive = embedded_curve_add(commit(V_R, -1), commit(0, Q_MINUS_R));
+    main(
+        K_AUD_SCALAR,
+        V_S,
+        R_S_FOLD_LO,
+        R_S_FOLD_HI,
+        V_R,
+        R_R_FOLD_LO,
+        R_R_FOLD_HI,
+        c_spend.x,
+        c_spend.y,
+        c_receive.x,
+        c_receive.y,
         K_AUD_X,
         K_AUD_Y,
         ALPHA,
