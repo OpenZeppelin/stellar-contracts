@@ -197,10 +197,11 @@ pub fn commit(value: Field, randomness: Field) -> EmbeddedCurvePoint {
 /// Opens a commitment whose blinding is a proofless-fold sum: blindings add
 /// mod q, so the sum can reach the F_r modulus or above, where no `Field`
 /// encodes it. Barretenberg range-checks `r_lo` to 128 bits and `r_hi` to 126
-/// bits and checks `r_hi*2^128 + r_lo < q` on every MSM scalar, so each
-/// blinding has exactly one accepted encoding. The ACVM solver skips the
-/// `< q` check unless run with `--pedantic-solving`.
-/// docs/protocol/proof-system.md#folded-openings.
+/// bits and checks `r_hi*2^128 + r_lo <= q` on every MSM scalar, so each
+/// nonzero blinding has exactly one accepted encoding. The limbs of `q` are
+/// accepted and open as blinding 0, since `q*H` is the identity. The ACVM
+/// solver applies no bound unless run with `--pedantic-solving`, which also
+/// rejects `q`. docs/protocol/proof-system.md#folded-openings.
 pub fn commit_folded(value: Field, r_lo: Field, r_hi: Field) -> EmbeddedCurvePoint {
     let g = as_witness(G, value);
     let h = as_witness(H, r_lo);
