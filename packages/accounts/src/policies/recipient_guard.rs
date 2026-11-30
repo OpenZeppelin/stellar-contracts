@@ -1,9 +1,8 @@
 //! # Recipient Guard Policy Module
 //!
 //! This policy restricts a context rule to token transfers to an allowlist of
-//! recipients. It is meant for a rule that lets an automated signer, such as an
-//! AI agent, pay with a token: the rule's signers and other policies decide
-//! whether and how much the signer may pay, and this policy decides to whom.
+//! recipients. It is meant for a rule that lets an AI agent pay with a token.
+//! Other policies on the rule, such as a spending limit, can cap the amounts.
 //! One deployment serves any number of smart accounts; all state is keyed by
 //! smart account and context rule ID.
 //!
@@ -47,12 +46,11 @@
 //!   on. A signer that also appears in another rule of the smart account, such
 //!   as a `Default` rule without this policy, can pay anyone through that rule.
 //!   Keep the agent's key in this rule only.
-//! - **Rules on this policy contract.** [`add_recipient`], [`remove_recipient`]
-//!   and [`uninstall`] require the smart account's authorization for a context
-//!   on this policy contract, which any rule admitting such a context can give.
-//!   A rule admitting calls on this policy contract can add any recipient, so
-//!   it holds the agent's full spending authority. Such a rule should be at
-//!   least as strict as the smart account's admin rule.
+//! - **Rules on this policy contract.** Any rule that admits calls on this
+//!   policy contract can authorize [`add_recipient`], [`remove_recipient`] and
+//!   [`uninstall`]. It can list any recipient, so it holds the agent's full
+//!   spending authority. Keep such a rule at least as strict as the smart
+//!   account's admin rule.
 //! - **Signers.** Every authenticated signer of the rule can pay a listed
 //!   recipient, including one added to the rule later. This policy only
 //!   requires that at least one signer authenticated; combine it with a
@@ -376,7 +374,7 @@ pub fn get_recipients(e: &Env, context_rule_id: u32, smart_account: &Address) ->
 /// at least one authenticated signer, the policy is installed, the rule is a
 /// `CallContract(token)` rule and the context is a call on `token`, the
 /// function is `transfer` with exactly three arguments, `from` is the smart
-/// account, `amount` is positive, and `to` is on the allowlist.
+/// account, `amount` is positive, and `to` is an address on the allowlist.
 ///
 /// # Arguments
 ///
@@ -390,9 +388,7 @@ pub fn get_recipients(e: &Env, context_rule_id: u32, smart_account: &Address) ->
 ///
 /// * [`RecipientGuardError::NotAllowed`] - When there are no authenticated
 ///   signers, the context is not a well-formed `transfer` of the rule's token
-///   from the smart account, or `to` is not an address. `to` is decoded last,
-///   so a non-address `to` with a non-positive amount fails with
-///   [`RecipientGuardError::InvalidAmount`].
+///   from the smart account, or `to` is not an address.
 /// * [`RecipientGuardError::InvalidAmount`] - When the amount is not positive.
 /// * [`RecipientGuardError::RecipientNotAllowed`] - When `to` is not on the
 ///   allowlist.

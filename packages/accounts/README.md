@@ -377,7 +377,7 @@ create_context_rule(
 )
 ```
 
-The `recipient_guard` policy admits only `transfer` calls on the rule's token, from the smart account, with a positive amount, to a recipient on the rule's allowlist of at most 20 entries. A recipient matches exactly, including its muxed ID. The smart account adds and removes recipients on the policy contract, and the changes take effect immediately. Combine it with `spending_limit` to also cap the amounts. See the [recipient guard policy example](../../examples/multisig-smart-account/recipient-guard-policy/README.md) for the full flow.
+The `recipient_guard` policy admits only `transfer` calls on the rule's token, from the smart account, with a positive amount, to a recipient on the rule's allowlist of at most 20 entries. A recipient matches exactly, including its muxed ID. The smart account changes the list on the policy contract, effective immediately. Add `spending_limit` to cap the amounts. See the [recipient guard policy example](../../examples/multisig-smart-account/recipient-guard-policy/README.md) for the full flow.
 
 ## Getting Started
 

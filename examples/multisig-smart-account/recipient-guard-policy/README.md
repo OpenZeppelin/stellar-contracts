@@ -1,6 +1,6 @@
 # Recipient Guard Policy Example
 
-A policy contract that restricts a context rule to token transfers to an allowlist of recipients. It is meant for a rule that lets an automated signer, such as an AI agent, pay with a token: a prompt-injected agent with only a spending limit can send its whole allowance to an attacker, while an agent behind this policy can pay only the addresses its owner listed. One deployment serves every smart account on a network, and each account configures its own allowlist per rule.
+A policy contract that restricts a context rule to token transfers to an allowlist of recipients, for example a rule that lets an AI agent pay with a token. A spending limit alone does not stop a compromised agent from paying an attacker; this policy limits the recipients. One deployment serves every smart account on a network, and each account configures its own allowlist per rule.
 
 For more information, check:
 - [`recipient_guard` module documentation](../../../packages/accounts/src/policies/recipient_guard.rs), which is the API reference
@@ -30,7 +30,7 @@ A.add_context_rule(CallContract(USDC), "agent", None, [ak], { P: {
 
 ### Matching Rules
 
-`enforce` admits a context only when every check below passes, in this order. The first one that fails decides the error.
+`enforce` runs these checks in order. The first one that fails decides the error.
 
 | Check | Error |
 |---|---|
@@ -114,7 +114,7 @@ account_client.add_context_rule(
 | `recipients` | No entry listed twice | `RecipientAlreadyListed` (3247) |
 | `recipients` | Every entry is a `Recipient` | `NotAllowed` (3244) |
 
-An empty list is accepted and rejects every transfer. The rule should hold the agent's key and nothing else: every signer of the rule can pay a listed recipient. When an agent rule needs several signers, add a threshold policy to it, since this policy only requires that one signer authenticated.
+An empty list is accepted and rejects every transfer. Give the rule the agent's key as its only signer (see [Safety](#safety)).
 
 ## 3. Pay a Listed Recipient
 
@@ -162,7 +162,7 @@ The account calls `uninstall` on the policy, which deletes the allowlist. Removi
 
 - **Only the agent's rule.** The policy restricts the rule it is installed on. If the agent's key is also a signer of another rule, such as a `Default` rule without this policy, the agent can pay anyone through that rule. Keep the agent's key in its own rule only.
 - **Rules on the policy contract.** A rule that admits a call on the policy contract can call `add_recipient`, `remove_recipient` and `uninstall`, so it can list any address and holds the agent's full spending authority. Keep such a rule at least as strict as the admin rule, and never give it the agent's key.
-- **Signers.** Every authenticated signer of the agent rule can pay a listed recipient, including one added to the rule later. A `Delegated` signer that is itself the direct caller, or that authorizes back into the account, can pass without a signature, so give the agent an `External` key.
+- **Signers.** Every authenticated signer of the agent rule can pay a listed recipient, including one added to the rule later. The policy only requires one authenticated signer, so add a threshold policy when the rule has several. A `Delegated` signer that is itself the direct caller, or that authorizes back into the account, can pass without a signature, so give the agent an `External` key.
 - **Amounts.** The policy does not limit how much the agent pays a listed recipient. Add a spending limit policy to the same rule to cap it.
 - **Upgrades.** The example contract is not upgradeable. Whoever can upgrade a deployment of this policy can change the checks for every smart account that uses it.
 
