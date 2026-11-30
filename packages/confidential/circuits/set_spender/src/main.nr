@@ -1,5 +1,5 @@
 use stellar_confidential_lib::{
-    H, assert_on_curve_non_identity, commit, derive_allow_r, derive_spend_r, domain,
+    H, assert_on_curve_non_identity, commit, commit_folded, derive_allow_r, derive_spend_r, domain,
     dvk_from_vk_op, ecdh, encrypt_allowance, encrypt_balance, encrypt_esc_allow_r_auditor,
     encrypt_esc_dvk, scalar_mul, sponge_squeeze_3, vk_from_sk,
 };
@@ -162,7 +162,9 @@ mod tests;
 // -----------------
 //   sk   Owner spending secret scalar.
 //   v    Plaintext spendable-balance value.
-//   r    Plaintext blinding factor for C_spend.
+//   r_lo Limbs of C_spend's blinding factor r, r = r_hi * 2^128 + r_lo
+//   r_hi < q. r is a fold sum over F_q and can exceed the F_r modulus,
+//        so it is not witnessed as one Field (lib `commit_folded`).
 //   v_a  Plaintext per-spender allowance.
 //   r_e  Ephemeral scalar for the auditor + escrow ECDH; must satisfy
 //        r_e != 0 (S13).
@@ -170,7 +172,8 @@ mod tests;
 fn main(
     sk: Field,
     v: Field,
-    r: Field,
+    r_lo: Field,
+    r_hi: Field,
     v_a: Field,
     r_e: Field,
     c_spend_x: pub Field,
@@ -214,7 +217,7 @@ fn main(
     let vk = vk_from_sk(sk, addr_f);
 
     // S3
-    let c_spend_derived = commit(v, r);
+    let c_spend_derived = commit_folded(v, r_lo, r_hi);
     assert(c_spend_derived.x == c_spend_x);
     assert(c_spend_derived.y == c_spend_y);
 

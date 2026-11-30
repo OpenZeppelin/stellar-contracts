@@ -59,14 +59,6 @@ The wallet MUST verify its openings against on-chain commitments by re-committin
 
 Implementations MUST report which accumulator diverged, since the two have different causes and different remedies.
 
-## The unspendable-blinding case
-
-$$W\_{\text{spend}}.r$$ is an exact integer, but a proof witnesses it as a single $$\mathbb{F}\_r$$ `Field`. After any of the three proofless folds — `Merge`, `RevokeSpender`, `Clawback` — its canonical $$\mathbb{F}\_q$$ representative can land in $$[r, q)$$, which no `Field` encodes, so no proof can be constructed against that commitment. The state itself is sound: the commitment is a well-formed Grumpkin point, and [Consistency checking](#consistency-checking)'s check recommits from the same representative and still passes ([Post-merge witness availability](../protocol/proof-system.md#post-merge-witness-availability)).
-
-An implementation MUST test the reduction rather than the accumulator: before attempting a proof, reduce $$W\_{\text{spend}}.r$$ modulo $$q$$ at [Blinding accumulation](crypto-core.md#blinding-accumulation)'s reduction point and compare the representative against $$r$$. The unreduced accumulator carries no signal: after a few folds an integer sum past $$r$$ is the ordinary case.
-
-A failed comparison MUST surface as a distinct, named state rather than as a generic proof-construction failure. The recovery path MUST surface with it: the condition resolves at the next merge that folds in an inbound confidential transfer, and an account whose only inflows are deposits stays affected until one arrives ([Soft recovery](../protocol/proof-system.md#soft-recovery)).
-
 ## Merge policy
 
 Received funds are spendable only after a merge ([Merge](../protocol/operations/merge.md)). A wallet SHOULD merge automatically, or prompt, ahead of a spend that the spendable balance alone cannot cover. Merging ahead of a spend also bounds the recovery replay window ([Recovery](../protocol/wallet-state.md#recovery)).

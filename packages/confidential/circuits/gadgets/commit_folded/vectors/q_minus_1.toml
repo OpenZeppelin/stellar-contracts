@@ -1,0 +1,6 @@
+# Blinding x = q - 1, the largest canonical one: C = 7*G + x*H = 7*G - H.
+v = "7"
+r_lo = "0x97816a916871ca8d3c208c16d87cfd46"
+r_hi = "0x30644e72e131a029b85045b68181585d"
+cx = "0x2ba518c50efaaa707099ffbaa41faeb8855f2b932455865e73bdab103e9582db"
+cy = "0x1dfe91b79b0bee943018fe66018505e23e40558937085b66d1332624904a0116"

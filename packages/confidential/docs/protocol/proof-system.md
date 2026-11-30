@@ -72,19 +72,25 @@ global H: EmbeddedCurvePoint = EmbeddedCurvePoint {
     is_infinite: false,
 };
 
-/// Pedersen commitment, used uniformly for every opening witnessed in any
-/// circuit (input or output). Both scalars are encoded as single-limb F_r
-/// `Field` values: Poseidon outputs or rejection-sampled CSPRNG draws for fresh
-/// blindings, and (for the spend-side input opening of C_spend in W3/T3/S3 and
-/// of both balance commitments in CB2/CB3)
-/// the canonical F_q reduction of the wallet's post-merge integer blinding,
-/// which lies in F_r with probability >= 1 - 2^-127 per merge. The complementary
-/// case is acknowledged below in *Post-merge witness availability*.
+/// Pedersen commitment for every opening whose blinding is fresh (a Poseidon
+/// output or a rejection-sampled CSPRNG draw), input or output. Both scalars
+/// are encoded as single-limb F_r `Field` values.
 fn commit(value: Field, randomness: Field) -> EmbeddedCurvePoint {
     multi_scalar_mul(
         [G, H],
         [EmbeddedCurveScalar::from_field(value),
          EmbeddedCurveScalar::from_field(randomness)]
+    )
+}
+
+/// Pedersen commitment with the blinding witnessed as the two limbs of its
+/// canonical F_q representative, r = r_hi * 2^128 + r_lo. Used for the
+/// openings of a folded blinding (*Folded openings*, below).
+fn commit_folded(value: Field, r_lo: Field, r_hi: Field) -> EmbeddedCurvePoint {
+    multi_scalar_mul(
+        [G, H],
+        [EmbeddedCurveScalar::from_field(value),
+         EmbeddedCurveScalar::new(r_lo, r_hi)]
     )
 }
 
@@ -102,13 +108,13 @@ fn ecdh(scalar: Field, point: EmbeddedCurvePoint) -> Field {
 }
 ```
 
-### Post-merge witness availability
+### Folded openings
 
-Every opening witnessed in any circuit is encoded as a single $$\mathbb{F}\_r$$ `Field` via the same `commit` primitive. After a proofless fold -- `Merge` ([Merge](operations/merge.md)), `revoke_spender` ([Revoke Spender](operations/revoke-spender.md)), or `clawback` ([Contract Flow](../compliance.md#contract-flow), where the compliance extension is enabled) -- the spendable-balance blinding is a sum over $$\mathbb{F}\_q$$: $$r\_s + r\_r$$ for a merge or a clawback, $$r\_s + r\_a$$ for a revoke. Its canonical $$\mathbb{F}\_q$$ representative lies in $$[0, r)$$ -- representable as a Noir `Field` -- with probability $$\geq 1 - (q - r)/q \approx 1 - 2^{-127}$$ per fold ([Pedersen Commitments](primitives.md#pedersen-commitments)). With the complementary probability $$\approx 2^{-127}$$ it lies in $$[r, q)$$. In that case the on-chain state remains well-formed (the commitment is a valid Grumpkin point), but the wallet's local opening witness is unencodable as a `Field`, so no spend / transfer / set-spender proof can be constructed against the affected $$C\_{\text{spend}}$$ until further accumulation shifts the blinding back into $$\mathbb{F}\_r$$.
+Receiving-balance credits and the proofless folds -- `Merge` ([Merge](operations/merge.md)), `revoke_spender` ([Revoke Spender](operations/revoke-spender.md)), and `clawback` where the compliance extension is enabled ([Contract Flow](../compliance.md#contract-flow)) -- add blindings over $$\mathbb{F}\_q$$ ([Pedersen Commitments](primitives.md#pedersen-commitments)). The canonical representative $$x \in [0, q)$$ of such a sum can lie in $$[r, q)$$, which no $$\mathbb{F}\_r$$ `Field` encodes. The openings of a folded blinding -- $$C\_{\text{spend}}$$ in W3, T3, and S3, $$C\_{\text{spend}}$$ and $$C\_{\text{receive}}$$ in CB2 and CB3, and the current $$C\_{\text{spend}}$$ in DB3 of [D-balance](../selective-disclosure/circuits/d-balance.md) -- therefore witness it through `commit_folded` as the two limbs $$r\_{\text{lo}} = x \bmod 2^{128}$$ and $$r\_{\text{hi}} = \lfloor x / 2^{128} \rfloor$$. Every other opening takes a fresh blinding in $$[0, r)$$ and keeps `commit`; this includes O2, because O3 pins $$C\_a$$'s blinding to its derivation and no operation folds into $$C\_a$$.
 
-### Soft recovery
+Barretenberg's multi-scalar multiplication range-checks $$r\_{\text{lo}}$$ to 128 bits and $$r\_{\text{hi}}$$ to 126 bits and rejects a scalar with $$r\_{\text{hi}} \cdot 2^{128} + r\_{\text{lo}} > q$$, so every $$x \in [1, q)$$ has exactly one accepted encoding and the circuits carry no check of their own. The limbs of $$q$$ are accepted and open as $$x = 0$$, which is sound because $$q \cdot H$$ is the identity. The limbs change only how the blinding is witnessed; the opening relation and its binding are those of [Pedersen Commitments](primitives.md#pedersen-commitments).
 
-Every subsequent inbound confidential transfer or spender transfer, once merged, adds a fresh $$\mathbb{F}\_r$$-derived blinding. For each transfer-derived addend, the new canonical $$\mathbb{F}\_q$$ representative falls in $$[0, r)$$ with probability $$\geq 1 - 2^{-127}$$ regardless of the current stuck value (worst case: the current value sits at the lower edge of $$[r, q)$$, requiring the new $$\mathbb{F}\_r$$ addend to cross the mod $$q$$ boundary; the probability of failing to do so is bounded by $$(q - r)/r \approx 2^{-127}$$). For accounts that continue to receive confidential transfers, the unspendable window is self-resolving at the next merge with overwhelming probability; accounts whose only inflows are deposits remain stuck until a confidential transfer arrives.
+Acceptance of $$[r, q)$$ is a property of the pinned Barretenberg version rather than of the circuit source, and `nargo test` runs the ACVM solver, which does not apply Barretenberg's checks. A Barretenberg upgrade has to prove and verify an opening with $$x \in [r, q)$$ before its verification keys replace the current ones; `circuits/scripts/check_folded_openings.sh` does so in CI at $$r + 4$$ and $$q - 1$$, and checks that the limbs of $$q + 1$$ fail verification.
 
 ## Verification Flow
 
