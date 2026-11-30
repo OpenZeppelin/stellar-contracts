@@ -17,7 +17,7 @@ The holder maintains $$(v\_s, r\_s)$$ as normal wallet state — every successfu
 
 ## Private witnesses
 
-$$sk\_A$$, $$vk\_A$$, $$v\_s$$, $$r\_s$$, and $$r\_{\text{disc}}$$ when the value-revealing variant is in use.
+$$sk\_A$$, $$vk\_A$$, $$v\_s$$, $$r\_s$$ (two limbs; [Folded openings](../../protocol/proof-system.md#folded-openings)), and $$r\_{\text{disc}}$$ when the value-revealing variant is in use.
 
 ## Constraints
 

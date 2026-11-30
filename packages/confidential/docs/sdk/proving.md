@@ -8,6 +8,8 @@ An implementation MUST provide witness assembly for each circuit it supports, co
 
 **The trust-boundary rule constrains the client too.** [Public Input Sources](../protocol/operations/README.md#public-input-sources) requires the contract to load state-derived public inputs itself and never accept them from the caller. The client-side corollary: a builder MUST NOT include a contract-loaded input in the payload it submits. Doing so does not break soundness, since the contract ignores it, but it produces a payload whose fields disagree with the proof's public inputs.
 
+**Folded blindings are witnessed as limbs.** The five openings of [Folded openings](../protocol/proof-system.md#folded-openings) take the blinding as `r_lo`, `r_hi` (`r_s_lo`, `r_s_hi` and `r_r_lo`, `r_r_hi` in `Clawback`), and every other scalar stays a single `Field`. A non-canonical pair, such as the limbs of $$x + q$$, is caught only at verification: the ACVM solver accepts it unless run with `--pedantic-solving`, and `bb prove` warns of a builder failure but still writes a proof. A builder MUST therefore pass the limbs of the canonical representative taken at [Blinding accumulation](crypto-core.md#blinding-accumulation)'s reduction point.
+
 **Prover-supplied values MUST be freshly derived per attempt**, never reused from a previous attempt at the same logical operation ([Salt freshness](wallet.md#salt-freshness)).
 
 Builders SHOULD return, alongside the witness and payload, the projected post-operation opening and — for transfer-family circuits — the values the recipient will recover, both of which [Holder Wallet](wallet.md) needs.

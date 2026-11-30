@@ -35,7 +35,7 @@ $$\text{to}$$ is bound under `from.require_auth()` and does not appear in the pr
 
 ## Private witnesses
 
-$$sk$$, $$vk$$, $$v$$, $$r$$, $$r\_e$$.
+$$sk$$, $$vk$$, $$v$$, $$r$$ (two limbs; [Folded openings](../proof-system.md#folded-openings)), $$r\_e$$.
 
 ## Post-verification
 

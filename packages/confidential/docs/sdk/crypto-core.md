@@ -59,7 +59,7 @@ Reducing modulo $$r$$ instead yields an opening that is off and no longer matche
 
 **One reduction point.** An implementation MUST fold blindings with unbounded integer addition and MUST NOT reduce by either modulus as folds compose. This governs merge ([Merge](../protocol/operations/merge.md)), the `RevokeSpender` and `Clawback` folds, and receiving-balance credit ([Update rules](../protocol/wallet-state.md#update-rules)) alike.
 
-An implementation MUST reduce modulo $$q$$ to the canonical representative only where a blinding leaves an accumulator for the curve: a proof witness, or the recommit of the [Consistency checking](wallet.md#consistency-checking) consistency check. [The unspendable-blinding case](wallet.md#the-unspendable-blinding-case) tests for encodability at that same point.
+An implementation MUST reduce modulo $$q$$ to the canonical representative only where a blinding leaves an accumulator for the curve: a proof witness, or the recommit of the [Consistency checking](wallet.md#consistency-checking) consistency check. A proof witness of a folded blinding carries the representative as two limbs ([Witness Assembly](proving.md#witness-assembly)).
 
 Committed **values** accumulate as exact integers and are never reduced; [Pedersen Commitments](../protocol/primitives.md#pedersen-commitments) establishes that they never wrap.
 

@@ -25,7 +25,7 @@ Each balance-modifying event updates the accumulators as follows:
 | Recovered (compliance extension), as `to` | The incoming-transfer row, with the event's $$(R\_e, \tilde{v}, \sigma)$$ ([Recovery](../compliance.md#recovery)) |
 | Recovered (compliance extension), as `from` | $$W\_{\text{spend}} \leftarrow (0, 0)$$; $$W\_{\text{receive}} \leftarrow (0, 0)$$ |
 
-The Merge, Revoke spender, and Clawback rows fold openings the wallet already holds, leaving $$W\_{\text{spend}}.r$$ a sum; [Post-merge witness availability](proof-system.md#post-merge-witness-availability) covers the case where no circuit can witness it.
+The Merge, Revoke spender, and Clawback rows fold openings the wallet already holds, leaving $$W\_{\text{spend}}.r$$ a sum, which the next proof witnesses as two limbs ([Folded openings](proof-system.md#folded-openings)).
 
 After every owner-initiated operation that produces a proof, $$r\_s$$ resets to a deterministic value. This is the **normalization** property: the spendable balance's blinding factor is always recoverable from $$(vk, \sigma)$$ at spend boundaries. Together with $$\tilde{b}$$, both emitted in the spend-boundary event, each spend boundary forms a **checkpoint** from which the spendable opening $$(v\_s, r\_s)$$ *as of that boundary* is recoverable via a single event lookup, with no replay of the spend history preceding it. $$W\_{\text{receive}}$$ has no such anchor: a checkpoint leaves $$C\_{\text{receive}}$$ untouched, which only `Merge` ([Merge](operations/merge.md)) and `Clawback` reset, so recovering it requires a replay (see Recovery below).
 

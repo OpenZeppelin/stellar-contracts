@@ -1,4 +1,4 @@
-use stellar_confidential_lib::{commit, scalar_mul, H};
+use stellar_confidential_lib::{commit_folded, scalar_mul, H};
 
 mod tests;
 
@@ -31,10 +31,10 @@ mod tests;
 // Identity encoding
 // -----------------
 // The circuit MUST accept (0, 0) as the identity for either commitment, opened
-// as (0, 0). `C_receive = O` whenever the target has nothing pending.
-// `commit(0, 0)` returns the identity point, whose `EmbeddedCurvePoint`
-// encoding has x = y = 0, so the equality checks below hold without a special
-// case.
+// with value and both limbs 0. `C_receive = O` whenever the target has nothing
+// pending. `commit_folded(0, 0, 0)` returns the identity point, whose
+// `EmbeddedCurvePoint` encoding has x = y = 0, so the equality checks below
+// hold without a special case.
 //
 // Point-validation
 // ----------------------------------------
@@ -74,18 +74,24 @@ mod tests;
 //
 // Private witnesses
 // -----------------
-//   k_aud Auditor secret scalar for the target's `auditor_id`.
-//   v_s   Plaintext spendable-balance value.
-//   r_s   Plaintext blinding factor for C_spend.
-//   v_r   Plaintext receiving-balance value.
-//   r_r   Plaintext blinding factor for C_receive.
+//   k_aud   Auditor secret scalar for the target's `auditor_id`.
+//   v_s     Plaintext spendable-balance value.
+//   r_s_lo  Limbs of C_spend's blinding factor r_s, r_s = r_s_hi * 2^128
+//   r_s_hi  + r_s_lo < q. Both blindings are fold sums over F_q and can
+//           exceed the F_r modulus, so neither is witnessed as one Field
+//           (lib `commit_folded`).
+//   v_r     Plaintext receiving-balance value.
+//   r_r_lo  Limbs of C_receive's blinding factor r_r, r_r = r_r_hi *
+//   r_r_hi  2^128 + r_r_lo < q.
 
 fn main(
     k_aud: Field,
     v_s: Field,
-    r_s: Field,
+    r_s_lo: Field,
+    r_s_hi: Field,
     v_r: Field,
-    r_r: Field,
+    r_r_lo: Field,
+    r_r_hi: Field,
     c_spend_x: pub Field,
     c_spend_y: pub Field,
     c_receive_x: pub Field,
@@ -108,12 +114,12 @@ fn main(
     assert(k_aud_derived.y == k_aud_y);
 
     // CB2
-    let c_spend_derived = commit(v_s, r_s);
+    let c_spend_derived = commit_folded(v_s, r_s_lo, r_s_hi);
     assert(c_spend_derived.x == c_spend_x);
     assert(c_spend_derived.y == c_spend_y);
 
     // CB3
-    let c_receive_derived = commit(v_r, r_r);
+    let c_receive_derived = commit_folded(v_r, r_r_lo, r_r_hi);
     assert(c_receive_derived.x == c_receive_x);
     assert(c_receive_derived.y == c_receive_y);
 

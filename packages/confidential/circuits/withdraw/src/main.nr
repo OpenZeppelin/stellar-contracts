@@ -1,6 +1,6 @@
 use stellar_confidential_lib::{
-    H, assert_on_curve_non_identity, commit, derive_spend_r, domain, ecdh, encrypt_balance,
-    scalar_mul, sponge_squeeze_3, vk_from_sk,
+    H, assert_on_curve_non_identity, commit, commit_folded, derive_spend_r, domain, ecdh,
+    encrypt_balance, scalar_mul, sponge_squeeze_3, vk_from_sk,
 };
 use std::embedded_curve_ops::EmbeddedCurvePoint;
 
@@ -97,14 +97,17 @@ mod tests;
 // -----------------
 //   sk    Spending secret scalar.
 //   v     Plaintext spendable-balance value.
-//   r     Plaintext blinding factor for C_spend.
+//   r_lo  Limbs of C_spend's blinding factor r, r = r_hi * 2^128 + r_lo
+//   r_hi  < q. r is a fold sum over F_q and can exceed the F_r modulus,
+//         so it is not witnessed as one Field (lib `commit_folded`).
 //   r_e   Ephemeral scalar for the auditor ECDH; must satisfy r_e != 0
 //         (W8).
 
 fn main(
     sk: Field,
     v: Field,
-    r: Field,
+    r_lo: Field,
+    r_hi: Field,
     r_e: Field,
     c_spend_x: pub Field,
     c_spend_y: pub Field,
@@ -136,7 +139,7 @@ fn main(
     let vk = vk_from_sk(sk, addr_f);
 
     // W3
-    let c_spend_derived = commit(v, r);
+    let c_spend_derived = commit_folded(v, r_lo, r_hi);
     assert(c_spend_derived.x == c_spend_x);
     assert(c_spend_derived.y == c_spend_y);
 

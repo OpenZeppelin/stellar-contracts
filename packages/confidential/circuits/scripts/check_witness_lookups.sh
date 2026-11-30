@@ -6,8 +6,9 @@
 # `lookup_read_tags` are committed in the clear and every lookup whose table
 # row depends on a witness exposes that row. bb lowers MULTI_SCALAR_MUL to its
 # fixed-base lookup tables whenever a base point is an ACIR constant equal to
-# one of its precomputed generators, which `G` and `H` are; `commit` and
-# `scalar_mul` in `lib/src/lib.nr` pass them as witnesses to prevent that.
+# one of its precomputed generators, which `G` and `H` are; `commit`,
+# `commit_folded` and `scalar_mul` in `lib/src/lib.nr` pass them as witnesses
+# to prevent that.
 # This script inspects the compiled ACIR for the two ways that can regress: a
 # blackbox outside the plookup-free set below, or a MULTI_SCALAR_MUL base
 # point with a constant coordinate.
