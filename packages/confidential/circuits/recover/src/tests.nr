@@ -2,7 +2,7 @@ use crate::main;
 use stellar_confidential_lib::{
     commit, derive_transfer_blind, domain, ecdh, encrypt_amount, H, scalar_mul, sponge_squeeze_2,
 };
-use std::embedded_curve_ops::EmbeddedCurvePoint;
+use std::embedded_curve_ops::{EmbeddedCurvePoint, embedded_curve_add};
 
 // Fixture inputs.
 //
@@ -23,9 +23,11 @@ global ADDR_F: Field = 0xbeef;
 
 struct Inputs {
     v_s: Field,
-    r_s: Field,
+    r_s_lo: Field,
+    r_s_hi: Field,
     v_r: Field,
-    r_r: Field,
+    r_r_lo: Field,
+    r_r_hi: Field,
     r_e: Field,
     c_spend: EmbeddedCurvePoint,
     c_receive: EmbeddedCurvePoint,
@@ -38,7 +40,8 @@ struct Inputs {
     r_tilde_aud_r: Field,
 }
 
-// Builds the honest public inputs for the given source openings.
+// Builds the honest public inputs for the given source openings. Each
+// blinding is below 2^128, so its high limb is 0.
 fn honest(v_s: Field, r_s: Field, v_r: Field, r_r: Field) -> Inputs {
     let pvk_b = scalar_mul(VK_B, H);
     let k_aud_r = scalar_mul(K_AUD_R_SCALAR, H);
@@ -48,9 +51,11 @@ fn honest(v_s: Field, r_s: Field, v_r: Field, r_r: Field) -> Inputs {
     let m_r = sponge_squeeze_2(domain::AUDITOR_RECIPIENT, ecdh(R_E, k_aud_r), SIGMA);
     Inputs {
         v_s,
-        r_s,
+        r_s_lo: r_s,
+        r_s_hi: 0,
         v_r,
-        r_r,
+        r_r_lo: r_r,
+        r_r_hi: 0,
         r_e: R_E,
         c_spend: commit(v_s, r_s),
         c_receive: commit(v_r, r_r),
@@ -67,9 +72,11 @@ fn honest(v_s: Field, r_s: Field, v_r: Field, r_r: Field) -> Inputs {
 fn run(i: Inputs) {
     main(
         i.v_s,
-        i.r_s,
+        i.r_s_lo,
+        i.r_s_hi,
         i.v_r,
-        i.r_r,
+        i.r_r_lo,
+        i.r_r_hi,
         i.r_e,
         i.c_spend.x,
         i.c_spend.y,
@@ -135,7 +142,7 @@ fn wrong_spendable_opening_is_rejected() {
 #[test(should_fail)]
 fn wrong_receiving_opening_is_rejected() {
     let mut i = honest(V_S, R_S, V_R, R_R);
-    i.r_r = R_R + 1;
+    i.r_r_lo = R_R + 1;
     run(i);
 }
 
@@ -215,5 +222,26 @@ fn tampered_v_tilde_aud_r_is_rejected() {
 fn tampered_r_tilde_aud_r_is_rejected() {
     let mut i = honest(V_S, R_S, V_R, R_R);
     i.r_tilde_aud_r += 1;
+    run(i);
+}
+
+// Folded blindings above the F_r modulus `r`, as in the clawback fixtures:
+// `r_s = r + 4` (`r - 5` folded with 9) and `r_r = q - 1` (`r - 1` folded with
+// `q - r`), the largest accepted scalar. No `Field` encodes either.
+global R_S_FOLD_LO: Field = 0x2833e84879b9709143e1f593f0000005;
+global R_S_FOLD_HI: Field = 0x30644e72e131a029b85045b68181585d;
+global R_R_FOLD_LO: Field = 0x97816a916871ca8d3c208c16d87cfd46;
+global R_R_FOLD_HI: Field = 0x30644e72e131a029b85045b68181585d;
+global Q_MINUS_R: Field = 0x6f4d8248eeb859fbf83e9682e87cfd46;
+
+#[test]
+fn opens_folded_blindings_above_field_modulus() {
+    let mut i = honest(V_S, R_S, V_R, R_R);
+    i.c_spend = embedded_curve_add(commit(V_S, -5), commit(0, 9));
+    i.c_receive = embedded_curve_add(commit(V_R, -1), commit(0, Q_MINUS_R));
+    i.r_s_lo = R_S_FOLD_LO;
+    i.r_s_hi = R_S_FOLD_HI;
+    i.r_r_lo = R_R_FOLD_LO;
+    i.r_r_hi = R_R_FOLD_HI;
     run(i);
 }

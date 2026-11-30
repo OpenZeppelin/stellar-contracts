@@ -1,6 +1,6 @@
 use stellar_confidential_lib::{
-    H, assert_on_curve_non_identity, commit, derive_transfer_blind, domain, ecdh, encrypt_amount,
-    scalar_mul, sponge_squeeze_2,
+    H, assert_on_curve_non_identity, commit, commit_folded, derive_transfer_blind, domain, ecdh,
+    encrypt_amount, scalar_mul, sponge_squeeze_2,
 };
 use std::embedded_curve_ops::EmbeddedCurvePoint;
 
@@ -84,18 +84,24 @@ mod tests;
 //
 // Private witnesses
 // -----------------
-//   v_s   Plaintext spendable-balance value.
-//   r_s   Plaintext blinding factor for C_spend.
-//   v_r   Plaintext receiving-balance value.
-//   r_r   Plaintext blinding factor for C_receive.
-//   r_e   Ephemeral scalar for recipient + auditor ECDH; must satisfy
-//         r_e != 0 (RV9).
+//   v_s     Plaintext spendable-balance value.
+//   r_s_lo  Limbs of C_spend's blinding factor r_s, r_s = r_s_hi * 2^128
+//   r_s_hi  + r_s_lo < q. Both blindings are fold sums over F_q and can
+//           exceed the F_r modulus, so neither is witnessed as one Field
+//           (lib `commit_folded`).
+//   v_r     Plaintext receiving-balance value.
+//   r_r_lo  Limbs of C_receive's blinding factor r_r, r_r = r_r_hi *
+//   r_r_hi  2^128 + r_r_lo < q.
+//   r_e     Ephemeral scalar for recipient + auditor ECDH; must satisfy
+//           r_e != 0 (RV9).
 
 fn main(
     v_s: Field,
-    r_s: Field,
+    r_s_lo: Field,
+    r_s_hi: Field,
     v_r: Field,
-    r_r: Field,
+    r_r_lo: Field,
+    r_r_hi: Field,
     r_e: Field,
     c_spend_x: pub Field,
     c_spend_y: pub Field,
@@ -122,12 +128,12 @@ fn main(
     assert(r_e != 0);
 
     // RV1
-    let c_spend_derived = commit(v_s, r_s);
+    let c_spend_derived = commit_folded(v_s, r_s_lo, r_s_hi);
     assert(c_spend_derived.x == c_spend_x);
     assert(c_spend_derived.y == c_spend_y);
 
     // RV2
-    let c_receive_derived = commit(v_r, r_r);
+    let c_receive_derived = commit_folded(v_r, r_r_lo, r_r_hi);
     assert(c_receive_derived.x == c_receive_x);
     assert(c_receive_derived.y == c_receive_y);
 

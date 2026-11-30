@@ -358,7 +358,7 @@ The recover circuit proves that `C_transfer` commits to the source's committed t
 
 `addr_f` is referenced by no gate; its membership binds the proof to one contract, on the `register` / `acct_f` precedent ([Registration](protocol/operations/register.md)).
 
-**Private witnesses:** `v_s`, `r_s`, `v_r`, `r_r`, `r_e`. The witness holds no long-term key; its amount and openings are of the kind every transfer proof witnesses ([Zero-knowledge setting](../README.md#zero-knowledge-setting)).
+**Private witnesses:** `v_s`, `r_s`, `v_r`, `r_r`, `r_e`, with `r_s` and `r_r` each witnessed as two limbs ([Folded openings](protocol/proof-system.md#folded-openings)). The witness holds no long-term key; its amount and openings are of the kind every transfer proof witnesses ([Zero-knowledge setting](../README.md#zero-knowledge-setting)).
 
 #### Recovery Flow
 
