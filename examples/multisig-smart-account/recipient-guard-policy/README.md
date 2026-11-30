@@ -40,9 +40,9 @@ A.add_context_rule(CallContract(USDC), "agent", None, [ak], { P: {
 | The function is `transfer` with exactly three arguments | `NotAllowed` (3244) |
 | `from` is the smart account itself, not a muxed variant | `NotAllowed` (3244) |
 | `amount` is an `i128` greater than zero | `InvalidAmount` (3245), or `NotAllowed` (3244) if it is not an `i128` |
-| `to` is on the allowlist | `RecipientNotAllowed` (3246) |
+| `to` is on the allowlist | `RecipientNotAllowed` (3246), or `NotAllowed` (3244) if `to` is not an address |
 
-A recipient matches exactly. `{ address: X, id: None }` matches a transfer to `X` and not to any muxed address based on `X`. `{ address: X, id: Some(n) }` matches only the muxed address `(X, n)`. List both entries when a recipient should be payable either way.
+A recipient matches exactly. `{ address: X, id: None }` matches a transfer to `X` and not to any muxed address based on `X`. `{ address: X, id: Some(n) }` matches only the muxed address `(X, n)`. List both entries when a recipient should be payable either way. Only account (`G...`) addresses have muxed variants, so an entry with a contract address and `id: Some(n)` never matches.
 
 ## 1. Build and Deploy the Policy
 
@@ -66,7 +66,7 @@ AGENT_KEY=...          # the agent's ed25519 public key, hex
 
 ## 2. Add the Agent Rule
 
-The owner calls `add_context_rule` on the account, authorized through its admin rule. The policy's install parameters are an untyped `Val` in the account's `policies` map, so the stellar CLI takes them as XDR JSON:
+The owner calls `add_context_rule` on the account, authorized through its admin rule. The policy's install parameters are an untyped `Val` in the account's `policies` map, so the CLI takes them as raw `ScVal` JSON, with the field names as map keys in sorted order:
 
 ```bash
 PARAMS='{"map":[
@@ -112,6 +112,7 @@ account_client.add_context_rule(
 | The rule's target | Neither the smart account nor the policy contract | `InvalidRuleTarget` (3243) |
 | `recipients` | At most 20 entries | `TooManyRecipients` (3249) |
 | `recipients` | No entry listed twice | `RecipientAlreadyListed` (3247) |
+| `recipients` | Every entry is a `Recipient` | `NotAllowed` (3244) |
 
 An empty list is accepted and rejects every transfer. The rule should hold the agent's key and nothing else: every signer of the rule can pay a listed recipient. When an agent rule needs several signers, add a threshold policy to it, since this policy only requires that one signer authenticated.
 
@@ -155,7 +156,7 @@ To stop the agent, the owner removes its rule through the admin rule:
 stellar contract invoke --id $ACCOUNT -- remove_context_rule --context_rule_id 1
 ```
 
-The account calls `uninstall` on the policy, which deletes the allowlist. Removing only the policy with `remove_policy` leaves the rule in place without it: the rule then falls back to plain signer matching, and the agent can call any function of the token, `approve` included, and pay anyone. Remove the rule or the agent's signer in the same transaction.
+The account calls `uninstall` on the policy, which deletes the allowlist. Removing only the policy with `remove_policy` leaves the rule in place without it: the rule then falls back to plain signer matching, and the agent can call any function of the token, `approve` included, and pay anyone. Remove the whole rule instead.
 
 ## Safety
 
@@ -174,5 +175,5 @@ The account calls `uninstall` on the policy, which deletes the allowlist. Removi
 | Listing `{ address: X, id: None }` for an exchange deposit with a muxed ID | Payments to the muxed address fail with `RecipientNotAllowed` (3246) | List `{ address: X, id: Some(n) }` |
 | Installing the policy on a `Default` rule | `OnlyCallContractAllowed` (3242) | Scope the agent rule to `CallContract(token)` |
 | Expecting the policy to cap amounts | A listed recipient can receive the whole balance of the token | Add a spending limit policy to the agent rule |
-| Removing the policy with `remove_policy` and keeping the rule | The agent can pay anyone and call `approve` | Remove the agent rule, or its signer, in the same transaction |
+| Removing the policy with `remove_policy` and keeping the rule | The agent can pay anyone and call `approve` | Remove the agent rule with `remove_context_rule` |
 | Using a deployment that someone can upgrade | The upgrader controls the checks for every account using it | Deploy this crate, which has no upgrade path, and verify a shared deployment's Wasm |

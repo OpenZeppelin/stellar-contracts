@@ -33,8 +33,9 @@
 //! token where `from` is the smart account, `amount` is positive and `to` is on
 //! the allowlist. A [`Recipient`] matches exactly: `id: None` matches only a
 //! non-muxed `to`, and `id: Some(n)` matches only the muxed address with that
-//! ID. Every other context is rejected, including `approve` and
-//! `transfer_from` on the same token.
+//! ID. Only account (`G...`) addresses have muxed variants, so an entry with a
+//! contract address and `id: Some(n)` never matches. Every other context is
+//! rejected, including `approve` and `transfer_from` on the same token.
 //!
 //! The allowlist holds at most [`MAX_RECIPIENTS`] entries. The smart account
 //! changes it with [`add_recipient`] and [`remove_recipient`], both effective
@@ -61,7 +62,7 @@
 //!   `External` key.
 //! - **Removal.** After `remove_policy` the rule falls back to plain signer
 //!   matching, and its signers can call any function of the token. Remove the
-//!   agent's rule or signer in the same transaction.
+//!   agent's rule with `remove_context_rule` instead.
 use soroban_sdk::{
     auth::{Context, ContractContext},
     contracterror, contractevent, contracttype, panic_with_error, symbol_short, Address, Env,
@@ -80,7 +81,9 @@ pub struct Recipient {
     /// The address of the recipient.
     pub address: Address,
     /// The muxed ID of the recipient. `None` matches only a non-muxed `to`,
-    /// and `Some(n)` matches only the muxed address with ID `n`.
+    /// and `Some(n)` matches only the muxed address with ID `n`. Only account
+    /// addresses have muxed variants, so `Some(n)` with a contract address
+    /// never matches.
     pub id: Option<u64>,
 }
 
@@ -114,7 +117,8 @@ pub enum RecipientGuardError {
     OnlyCallContractAllowed = 3242,
     /// The context rule targets the smart account or this policy contract.
     InvalidRuleTarget = 3243,
-    /// The context is not an allowed transfer, or no signer authenticated.
+    /// The context is not an allowed transfer, no signer authenticated, or an
+    /// allowlist entry is malformed.
     NotAllowed = 3244,
     /// The transfer amount is not positive.
     InvalidAmount = 3245,
@@ -385,8 +389,10 @@ pub fn get_recipients(e: &Env, context_rule_id: u32, smart_account: &Address) ->
 /// # Errors
 ///
 /// * [`RecipientGuardError::NotAllowed`] - When there are no authenticated
-///   signers, or the context is not a well-formed `transfer` of the rule's
-///   token from the smart account.
+///   signers, the context is not a well-formed `transfer` of the rule's token
+///   from the smart account, or `to` is not an address. `to` is decoded last,
+///   so a non-address `to` with a non-positive amount fails with
+///   [`RecipientGuardError::InvalidAmount`].
 /// * [`RecipientGuardError::InvalidAmount`] - When the amount is not positive.
 /// * [`RecipientGuardError::RecipientNotAllowed`] - When `to` is not on the
 ///   allowlist.

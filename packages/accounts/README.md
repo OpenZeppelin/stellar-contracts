@@ -325,6 +325,8 @@ create_context_rule(
 )
 ```
 
+For an agent that pays with a token, see [Recipient Allowlist](#6-recipient-allowlist).
+
 ### 4. Multisig
 
 ```rust

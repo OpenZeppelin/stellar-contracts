@@ -12,7 +12,8 @@ use soroban_sdk::{
         InvokeContractArgs, ScVal, SorobanAddressCredentials, SorobanAuthorizationEntry,
         SorobanAuthorizedFunction, SorobanAuthorizedInvocation, SorobanCredentials, VecM,
     },
-    Address, Bytes, BytesN, Env, Event, IntoVal, Map, MuxedAddress, String, TryFromVal, Val, Vec,
+    Address, Bytes, BytesN, Env, Event, IntoVal, Map, MuxedAddress, String, Symbol, TryFromVal,
+    Val, Vec,
 };
 use stellar_accounts::{
     policies::{
@@ -1206,7 +1207,7 @@ fn agent_pays_listed_recipient() {
         context_rule_id: g.agent_rule.get(),
         context: EnforcedContext::CallContract(
             g.token.address.clone(),
-            soroban_sdk::Symbol::new(&g.e, "transfer"),
+            Symbol::new(&g.e, "transfer"),
         ),
         recipient: g.plain(&g.shop),
         amount: 10,
@@ -1229,7 +1230,20 @@ fn agent_pays_listed_muxed_recipient() {
     let g = Guard::bare_with_mock_token();
     let exchange = MuxedAddress::generate(&g.e).address();
     g.add_agent_rule(&vec![&g.e, Recipient { address: exchange.clone(), id: Some(5) }], None);
-    g.pay(MuxedAddress::new(exchange, 5), 10);
+    g.pay(MuxedAddress::new(exchange.clone(), 5), 10);
+
+    let enforced = RecipientGuardEnforced {
+        smart_account: g.account.clone(),
+        context_rule_id: g.agent_rule.get(),
+        context: EnforcedContext::CallContract(
+            g.token.address.clone(),
+            Symbol::new(&g.e, "transfer"),
+        ),
+        recipient: Recipient { address: exchange, id: Some(5) },
+        amount: 10,
+    }
+    .to_xdr(&g.e, &g.policy);
+    assert!(g.e.events().all().events().contains(&enforced));
 }
 
 #[test]
