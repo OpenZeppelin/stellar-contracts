@@ -500,6 +500,15 @@ The `simple_enforced`, `weighted_enforced`, and `spending_limit_enforced` events
 - `context: Context` is replaced by `context: EnforcedContext`. A contract call keeps its target and function name (`CallContract`), and a deployment keeps its executable and salt (`CreateContract`). Call and constructor arguments are dropped, and an `ExternalRef` executable keeps its owner and the SHA-256 hash of its tag (`EnforcedExecutable::ExternalRef`).
 - In `simple_enforced` and `weighted_enforced`, `authenticated_signers: Vec<Signer>` is replaced by `signer_ids: Vec<u32>`, the registry IDs of the authenticated signers.
 
+### Spending limit storage (breaking change)
+
+The spending limit policy tracks its rolling window in a fixed ring of at most 25 buckets instead of a per-transfer history, so its storage entry has a fixed size (at most 676 bytes) and the number of transfers per window is no longer capped:
+
+- `SpendingLimitData` holds `bucket_width`, `buckets` and `latest_bucket` in place of `spending_history` and `cached_total_spent`. `SpendingEntry`, `MAX_HISTORY_ENTRIES` and `SpendingLimitError::HistoryCapacityExceeded` (`#3224`) are removed.
+- `get_spent_in_period` returns the amount spent in the window that ends at the current ledger.
+- A transfer counts against the limit for at least `period_ledgers` ledgers and is released when its bucket leaves the ring, less than two buckets after `period_ledgers` have passed. For a one-day period that is at most one 720-ledger bucket, about an hour.
+- A policy contract built from this version cannot decode entries written by earlier versions. After a deployed spending limit policy is upgraded in place, `enforce` fails for accounts that installed it before the upgrade while `uninstall` keeps working, so those accounts remove the policy from the rule and add it again, which starts a fresh budget.
+
 ## Migration Guide: from v0.7.x to 0.8.0
 
 ### Signed message now binds the smart account address (breaking change)

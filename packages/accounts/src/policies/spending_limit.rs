@@ -16,22 +16,35 @@
 //!
 //! ## Rolling window semantics
 //!
-//! The rolling window keeps only the last `period_ledgers` worth of ledger
-//! entries. Entries whose ledger sequence is **less than or equal to**
-//! `current_ledger - period_ledgers` are evicted before new transfers are
-//! evaluated, ensuring the cached totals match the live window.
+//! Spending is tracked in a ring of fixed-width buckets, so the stored data
+//! keeps the same size however many transfers are made. At install, the
+//! period is split into buckets `W` ledgers wide, where `W` is
+//! `period_ledgers` divided by [`MAX_PERIOD_BUCKETS`] and rounded up. The ring
+//! gets the fewest buckets that keep every transfer counted for a whole
+//! period, which is `period_ledgers - 1` divided by `W`, rounded up, plus one.
+//! A transfer at ledger `L` is added to bucket `L / W`, and the amount spent
+//! in the window is the sum of the buckets in the ring.
 //!
-//! Example where `P` = `period_ledgers`, `C` = `current_ledger`:
+//! A transfer counts against the limit for at least `period_ledgers` ledgers,
+//! so no more than `spending_limit` is spent within any `period_ledgers`
+//! window. It is released when its bucket leaves the ring, which is less than
+//! two buckets after `L + period_ledgers`, and at most one bucket after it
+//! when `period_ledgers` is a multiple of [`MAX_PERIOD_BUCKETS`]. Periods of
+//! up to [`MAX_PERIOD_BUCKETS`] ledgers use one-ledger buckets and release a
+//! transfer exactly `period_ledgers` ledgers after it was made.
+//!
+//! Example with `period_ledgers = 100`, so `W = 5` and the ring holds 21
+//! buckets:
 //!
 //! ```text
-//!   ...  C-P-2   C-P-1   C-P   C-P+1   ...   C-1   C
-//!         [evicted] [evicted]   |<------ kept ----->|
-//!                         ^ cutoff (exclusive window start)
-//!
-//!   ...    78      79      80      81   ...    99   100
-//!             [<=80 evicted]    |<------- kept ------>|
-//!                          ^ cutoff when `C = 100`, `P = 20`
+//!   bucket    200        201        ...  219        220        221
+//!   ledgers   1000-1004  1005-1009  ...  1095-1099  1100-1104  1105-1109
+//!             |<------------ ring at ledger 1102 ---------->|
+//!                        |<------------ ring at ledger 1105 ---------->|
 //! ```
+//!
+//! A transfer made at ledger 1000 still counts at ledger 1104 and is released
+//! at ledger 1105, when bucket 221 replaces bucket 200.
 //!
 //! ## Example Usage
 //!
@@ -115,20 +128,15 @@ pub struct SpendingLimitData {
     pub spending_limit: i128,
     /// The period in ledgers over which the spending limit applies.
     pub period_ledgers: u32,
-    /// History of spending transactions with their ledger sequences.
-    pub spending_history: Vec<SpendingEntry>,
-    /// Cached total of all amounts in spending_history.
-    pub cached_total_spent: i128,
-}
-
-/// Individual spending entry for tracking purposes.
-#[contracttype]
-#[derive(Clone, Debug, PartialEq)]
-pub struct SpendingEntry {
-    /// The amount spent in this transaction.
-    pub amount: i128,
-    /// The ledger sequence when this transaction occurred.
-    pub ledger_sequence: u32,
+    /// The number of ledgers each bucket covers.
+    pub bucket_width: u32,
+    /// The amount spent in each bucket of the ring. Bucket `b` covers ledgers
+    /// `b * bucket_width` to `(b + 1) * bucket_width - 1` and is stored at
+    /// index `b % buckets.len()`.
+    pub buckets: Vec<i128>,
+    /// The most recent bucket in the ring. The ring holds buckets
+    /// `latest_bucket - buckets.len() + 1` to `latest_bucket`.
+    pub latest_bucket: u32,
 }
 
 /// Error codes for spending limit policy operations.
@@ -144,8 +152,6 @@ pub enum SpendingLimitError {
     InvalidLimitOrPeriod = 3222,
     /// The transaction is not allowed by this policy.
     NotAllowed = 3223,
-    /// The spending history has reached maximum capacity.
-    HistoryCapacityExceeded = 3224,
     /// The context rule for the smart account has been already installed.
     AlreadyInstalled = 3225,
     /// The transfer amount is negative.
@@ -167,20 +173,11 @@ const DAY_IN_LEDGERS: u32 = 17280;
 pub const SPENDING_LIMIT_EXTEND_AMOUNT: u32 = 30 * DAY_IN_LEDGERS;
 pub const SPENDING_LIMIT_TTL_THRESHOLD: u32 = SPENDING_LIMIT_EXTEND_AMOUNT - DAY_IN_LEDGERS;
 
-/// Maximum number of spending entries to keep in history.
-/// This prevents storage DoS by capping the vector size.
-///
-/// # Notes
-///
-/// The cap is the largest history that still fits in a single ledger entry. A
-/// `SpendingLimitData` holding 816 entries serializes to 65,592 bytes, past the
-/// mainnet `contractDataEntrySizeBytes` limit of 65,536, so a higher cap could
-/// never be enforced: [`enforce`] would fail with an untyped host budget error
-/// before [`SpendingLimitError::HistoryCapacityExceeded`] could be returned.
-/// Raising this value therefore requires a smaller entry or a larger network
-/// limit, which
-/// `spending_history_past_the_cap_exceeds_the_ledger_entry_limit` pins.
-pub const MAX_HISTORY_ENTRIES: u32 = 815;
+/// Maximum number of buckets a period is split into. The ring holds at most
+/// one more, so [`SpendingLimitData::buckets`] never exceeds
+/// `MAX_PERIOD_BUCKETS + 1` entries. A one-day period of 17,280 ledgers gets
+/// 25 buckets of 720 ledgers (about an hour).
+pub const MAX_PERIOD_BUCKETS: u32 = 24;
 
 // ################## QUERY STATE ##################
 
@@ -216,10 +213,28 @@ pub fn get_spending_limit_data(
         .unwrap_or_else(|| panic_with_error!(e, SpendingLimitError::SmartAccountNotInstalled))
 }
 
+/// Returns the amount a smart account has spent under a context rule within
+/// the rolling window that ends at the current ledger.
+///
+/// # Arguments
+///
+/// * `e` - Access to the Soroban environment.
+/// * `context_rule_id` - The context rule ID for this policy.
+/// * `smart_account` - The address of the smart account.
+///
+/// # Errors
+///
+/// * refer to [`get_spending_limit_data`] errors.
+pub fn get_spent_in_period(e: &Env, context_rule_id: u32, smart_account: &Address) -> i128 {
+    let mut data = get_spending_limit_data(e, context_rule_id, smart_account);
+    advance_window(&mut data, e.ledger().sequence());
+    data.buckets.iter().sum()
+}
+
 // ################## CHANGE STATE ##################
 
-/// Enforces the spending limit policy and updates the spending history.
-/// Requires authorization from the smart account.
+/// Enforces the spending limit policy and adds the transfer amount to the
+/// current bucket. Requires authorization from the smart account.
 ///
 /// # Arguments
 ///
@@ -273,42 +288,23 @@ pub fn enforce(
                         }
 
                         // A zero-amount transfer moves no funds and has no
-                        // effect on the
-                        // spending budget, so it is always permitted. Without
-                        // this guard a zero transfer
-                        // would be rejected whenever `cached_total_spent`
-                        // exceeds `spending_limit` (reachable after
-                        // `set_spending_limit`
-                        // lowers the limit below the amount already spent in
-                        // the window).
+                        // effect on the spending budget, so it is always
+                        // permitted, even after `set_spending_limit` lowers
+                        // the limit below the amount already spent in the
+                        // window.
                         if amount == 0 {
                             return;
                         }
 
-                        // Clean up old entries outside the rolling window
-                        // BEFORE checking limit
-                        let removed_amount = cleanup_old_entries(
-                            &mut data.spending_history,
-                            current_ledger,
-                            data.period_ledgers,
-                        );
-                        data.cached_total_spent -= removed_amount;
+                        advance_window(&mut data, current_ledger);
 
-                        // Now check if the transaction exceeds the spending
-                        // limit using updated
-                        // cached total
-                        if data.cached_total_spent + amount > data.spending_limit {
+                        let total_spent = data.buckets.iter().sum::<i128>() + amount;
+                        if total_spent > data.spending_limit {
                             panic_with_error!(e, SpendingLimitError::SpendingLimitExceeded)
                         }
 
-                        if data.spending_history.len() >= MAX_HISTORY_ENTRIES {
-                            panic_with_error!(e, SpendingLimitError::HistoryCapacityExceeded)
-                        }
-
-                        // Add the new spending entry
-                        let new_entry = SpendingEntry { amount, ledger_sequence: current_ledger };
-                        data.spending_history.push_back(new_entry);
-                        data.cached_total_spent += amount;
+                        let index = data.latest_bucket % data.buckets.len();
+                        data.buckets.set(index, data.buckets.get_unchecked(index) + amount);
 
                         e.storage().persistent().set(&key, &data);
 
@@ -317,7 +313,7 @@ pub fn enforce(
                             context_rule_id: context_rule.id,
                             context: EnforcedContext::new(e, context),
                             amount,
-                            total_spent_in_period: data.cached_total_spent,
+                            total_spent_in_period: total_spent,
                         }
                         .publish(e);
 
@@ -427,11 +423,19 @@ pub fn install(
         panic_with_error!(e, SpendingLimitError::AlreadyInstalled)
     }
 
+    let bucket_width = params.period_ledgers.div_ceil(MAX_PERIOD_BUCKETS);
+    let bucket_count = (params.period_ledgers - 1).div_ceil(bucket_width) + 1;
+    let mut buckets = Vec::new(e);
+    for _ in 0..bucket_count {
+        buckets.push_back(0);
+    }
+
     let data = SpendingLimitData {
         spending_limit: params.spending_limit,
         period_ledgers: params.period_ledgers,
-        spending_history: Vec::new(e),
-        cached_total_spent: 0,
+        bucket_width,
+        buckets,
+        latest_bucket: e.ledger().sequence() / bucket_width,
     };
 
     e.storage().persistent().set(&key, &data);
@@ -485,38 +489,22 @@ pub fn uninstall(e: &Env, context_rule: &ContextRule, smart_account: &Address) {
 
 // ################## HELPER FUNCTIONS ##################
 
-/// Removes spending entries that are outside the rolling window period.
-/// Returns the total amount removed, which should be subtracted from
-/// cached_total_spent.
+/// Moves the ring forward to the bucket that holds `ledger`, clearing the
+/// buckets that leave the window.
 ///
 /// # Arguments
 ///
-/// * `spending_history` - The mutable history of spending transactions.
-/// * `current_ledger` - The current ledger sequence.
-/// * `period_ledgers` - The period in ledgers for the rolling window.
-///
-/// # Returns
-///
-/// The total amount of all removed entries.
-fn cleanup_old_entries(
-    spending_history: &mut Vec<SpendingEntry>,
-    current_ledger: u32,
-    period_ledgers: u32,
-) -> i128 {
-    let cutoff_ledger = current_ledger.saturating_sub(period_ledgers);
-    let mut removed_total = 0i128;
+/// * `data` - The spending limit data whose ring is advanced.
+/// * `ledger` - The ledger sequence the window ends at.
+fn advance_window(data: &mut SpendingLimitData, ledger: u32) {
+    let len = data.buckets.len();
+    let bucket = ledger / data.bucket_width;
+    let start = data.latest_bucket % len;
+    let expired = bucket.saturating_sub(data.latest_bucket).min(len);
 
-    // Remove entries older than the cutoff ledger
-    // We iterate from the front and remove old entries since they're at the
-    // beginning
-    while let Some(entry) = spending_history.get(0) {
-        if entry.ledger_sequence <= cutoff_ledger {
-            removed_total += entry.amount;
-            spending_history.pop_front();
-        } else {
-            break;
-        }
+    for i in 1..=expired {
+        data.buckets.set((start + i) % len, 0);
     }
 
-    removed_total
+    data.latest_bucket = data.latest_bucket.max(bucket);
 }
