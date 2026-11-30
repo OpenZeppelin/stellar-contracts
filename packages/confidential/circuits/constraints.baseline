@@ -57,6 +57,10 @@
 | gadget_commit               | lte_hint         | N/A                  | N/A          | 33              |
 | gadget_commit               | main             | Bounded { width: 4 } | 31           | 91              |
 | gadget_commit               | point_hint       | N/A                  | N/A          | 28              |
+| gadget_commit_folded        | decompose_hint   | N/A                  | N/A          | 30              |
+| gadget_commit_folded        | lte_hint         | N/A                  | N/A          | 33              |
+| gadget_commit_folded        | main             | Bounded { width: 4 } | 21           | 91              |
+| gadget_commit_folded        | point_hint       | N/A                  | N/A          | 28              |
 | gadget_ecdh                 | decompose_hint   | N/A                  | N/A          | 30              |
 | gadget_ecdh                 | lte_hint         | N/A                  | N/A          | 33              |
 | gadget_ecdh                 | main             | Bounded { width: 4 } | 21           | 91              |

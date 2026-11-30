@@ -1,0 +1,6 @@
+# Blinding x = 1 encoded as the limbs of q + 1: C = 7*G + H.
+v = "7"
+r_lo = "0x97816a916871ca8d3c208c16d87cfd48"
+r_hi = "0x30644e72e131a029b85045b68181585d"
+cx = "0x15c2d13f15cc54c246d6c87563f9e4dc4aa4b490af8417ead81f176eaa9d96fd"
+cy = "0x2da5801abbbda5ae28feef5cf90b9e2e7e20714025c4f21db5769cf6594f15eb"

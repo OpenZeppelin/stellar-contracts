@@ -10,6 +10,7 @@ members = [
     "recover",
     "gadgets/assert_on_curve",
     "gadgets/commit",
+    "gadgets/commit_folded",
     "gadgets/ecdh",
     "gadgets/vk_from_sk",
     "gadgets/encrypt_amount",
