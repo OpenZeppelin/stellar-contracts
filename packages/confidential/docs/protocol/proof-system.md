@@ -114,7 +114,7 @@ Receiving-balance credits and the proofless folds -- `Merge` ([Merge](operations
 
 Barretenberg's multi-scalar multiplication range-checks $$r\_{\text{lo}}$$ to 128 bits and $$r\_{\text{hi}}$$ to 126 bits and rejects a scalar with $$r\_{\text{hi}} \cdot 2^{128} + r\_{\text{lo}} > q$$, so every $$x \in [1, q)$$ has exactly one accepted encoding and the circuits carry no check of their own. The limbs of $$q$$ are accepted and open as $$x = 0$$, which is sound because $$q \cdot H$$ is the identity. The limbs change only how the blinding is witnessed; the opening relation and its binding are those of [Pedersen Commitments](primitives.md#pedersen-commitments).
 
-Acceptance of $$[r, q)$$ is a property of the pinned Barretenberg version rather than of the circuit source, and `nargo test` runs the ACVM solver, which does not apply Barretenberg's checks. A Barretenberg upgrade has to prove and verify an opening with $$x \in [r, q)$$ before its verification keys replace the current ones.
+Acceptance of $$[r, q)$$ is a property of the pinned Barretenberg version rather than of the circuit source, and `nargo test` runs the ACVM solver, which does not apply Barretenberg's checks. A Barretenberg upgrade has to prove and verify an opening with $$x \in [r, q)$$ before its verification keys replace the current ones; `circuits/scripts/check_folded_openings.sh` does so in CI at $$r + 4$$ and $$q - 1$$, and checks that the limbs of $$q + 1$$ fail verification.
 
 ## Verification Flow
 
