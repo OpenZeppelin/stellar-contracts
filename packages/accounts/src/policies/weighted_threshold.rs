@@ -50,8 +50,11 @@
 //! ## Required Operation Ordering
 //!
 //! Both `set_threshold()` and `set_signer_weight()` enforce the invariant
-//! `threshold <= total signer weight` on **every individual call**. Because
-//! each call is validated in isolation, reconfiguration is order-sensitive:
+//! `threshold <= total signer weight` on **every individual call**, where the
+//! total signer weight sums only the weights of the ContextRule's signers.
+//! Weights assigned to other signers are stored but do not count until those
+//! signers join the ContextRule. Because each call is validated in isolation,
+//! reconfiguration is order-sensitive:
 //!
 //! - **When adding weight and raising the threshold**: call
 //!   `set_signer_weight()` **first** to increase the total weight, then
@@ -278,17 +281,7 @@ pub fn calculate_weight(
     smart_account: &Address,
 ) -> u32 {
     let signer_weights = get_signer_weights(e, context_rule, smart_account);
-
-    let mut total_weight: u32 = 0;
-    for signer in signers.iter() {
-        // if no signer skip
-        if let Some(weight) = signer_weights.get(signer.clone()) {
-            total_weight = total_weight
-                .checked_add(weight)
-                .unwrap_or_else(|| panic_with_error!(e, WeightedThresholdError::MathOverflow));
-        }
-    }
-    total_weight
+    sum_signer_weights(e, signers, &signer_weights)
 }
 
 // ################## CHANGE STATE ##################
@@ -367,13 +360,17 @@ pub fn enforce(
 ///
 /// * `e` - Access to the Soroban environment.
 /// * `threshold` - The minimum total weight required for authorization.
-/// * `context_rule` - The context rule for this policy.
+/// * `context_rule` - The context rule for this policy. The threshold is
+///   checked against its signers, so it must match the context rule stored on
+///   the smart account.
 /// * `smart_account` - The address of the smart account.
 ///
 /// # Errors
 ///
 /// * [`WeightedThresholdError::InvalidThreshold`] - When threshold is 0, or
-///   when it exceeds the current total signer weight.
+///   when it exceeds the total weight of the context rule's signers.
+/// * [`WeightedThresholdError::MathOverflow`] - When the total weight
+///   calculation would overflow.
 /// * [`WeightedThresholdError::SmartAccountNotInstalled`] - When the policy is
 ///   not installed.
 ///
@@ -398,7 +395,7 @@ pub fn set_threshold(e: &Env, threshold: u32, context_rule: &ContextRule, smart_
     params.threshold = threshold;
 
     // Check if threshold is reachable with current signer weights
-    let total_weight = calculate_total_weight(e, &params.signer_weights);
+    let total_weight = sum_signer_weights(e, &context_rule.signers, &params.signer_weights);
 
     if threshold > total_weight {
         panic_with_error!(e, WeightedThresholdError::InvalidThreshold);
@@ -432,7 +429,9 @@ pub fn set_threshold(e: &Env, threshold: u32, context_rule: &ContextRule, smart_
 /// * `e` - Access to the Soroban environment.
 /// * `signer` - The signer to set the weight for.
 /// * `weight` - The weight value to assign to the signer.
-/// * `context_rule` - The context rule for this policy.
+/// * `context_rule` - The context rule for this policy. The threshold is
+///   checked against its signers, so it must match the context rule stored on
+///   the smart account.
 /// * `smart_account` - The address of the smart account.
 ///
 /// # Errors
@@ -440,7 +439,9 @@ pub fn set_threshold(e: &Env, threshold: u32, context_rule: &ContextRule, smart_
 /// * [`WeightedThresholdError::SmartAccountNotInstalled`] - When the smart
 ///   account does not have a weighted threshold policy installed.
 /// * [`WeightedThresholdError::InvalidThreshold`] - When the threshold would
-///   exceed the new total weight.
+///   exceed the new total weight of the context rule's signers.
+/// * [`WeightedThresholdError::MathOverflow`] - When the total weight
+///   calculation would overflow.
 ///
 /// # Events
 ///
@@ -465,7 +466,7 @@ pub fn set_signer_weight(
     params.signer_weights.set(signer.clone(), weight);
 
     // Check if threshold is still reachable with updated signer weights
-    let total_weight = calculate_total_weight(e, &params.signer_weights);
+    let total_weight = sum_signer_weights(e, &context_rule.signers, &params.signer_weights);
 
     if params.threshold > total_weight {
         panic_with_error!(e, WeightedThresholdError::InvalidThreshold);
@@ -504,7 +505,7 @@ pub fn set_signer_weight(
 /// # Errors
 ///
 /// * [`WeightedThresholdError::InvalidThreshold`] - When threshold is 0 or
-///   exceeds the total weight of all signers.
+///   exceeds the total weight of the context rule's signers.
 /// * [`WeightedThresholdError::MathOverflow`] - When the total weight
 ///   calculation would overflow.
 /// * [`WeightedThresholdError::AlreadyInstalled`] - When policy was already
@@ -530,7 +531,7 @@ pub fn install(
         panic_with_error!(e, WeightedThresholdError::AlreadyInstalled)
     }
 
-    let total_weight = calculate_total_weight(e, &params.signer_weights);
+    let total_weight = sum_signer_weights(e, &context_rule.signers, &params.signer_weights);
 
     if params.threshold == 0 || params.threshold > total_weight {
         panic_with_error!(e, WeightedThresholdError::InvalidThreshold);
@@ -581,23 +582,27 @@ pub fn uninstall(e: &Env, context_rule: &ContextRule, smart_account: &Address) {
         .publish(e);
 }
 
-/// Helper to calculate the total weight from a map of signer weights.
+/// Helper to sum the weights of the given signers. Signers without a weight in
+/// `signer_weights` are skipped.
 ///
 /// # Arguments
 ///
 /// * `e` - Access to the Soroban environment.
+/// * `signers` - The signers whose weights are summed.
 /// * `signer_weights` - Map of signers to their weights.
 ///
 /// # Errors
 ///
 /// * [`WeightedThresholdError::MathOverflow`] - When the total weight
 ///   calculation would overflow.
-fn calculate_total_weight(e: &Env, signer_weights: &Map<Signer, u32>) -> u32 {
+fn sum_signer_weights(e: &Env, signers: &Vec<Signer>, signer_weights: &Map<Signer, u32>) -> u32 {
     let mut total_weight: u32 = 0;
-    for weight in signer_weights.values() {
-        total_weight = total_weight
-            .checked_add(weight)
-            .unwrap_or_else(|| panic_with_error!(e, WeightedThresholdError::MathOverflow));
+    for signer in signers.iter() {
+        if let Some(weight) = signer_weights.get(signer) {
+            total_weight = total_weight
+                .checked_add(weight)
+                .unwrap_or_else(|| panic_with_error!(e, WeightedThresholdError::MathOverflow));
+        }
     }
     total_weight
 }
