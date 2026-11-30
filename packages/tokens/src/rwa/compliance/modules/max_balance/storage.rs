@@ -1,14 +1,17 @@
 use soroban_sdk::{contracttype, panic_with_error, Address, Env, Vec};
 
-use crate::rwa::compliance::{
-    modules::{
-        max_balance::{emit_id_balance_preset, emit_max_balance_set, emit_preset_completed},
-        storage::{
-            add_i128_or_panic, get_irs_client, require_non_negative_amount, sub_i128_or_panic,
+use crate::rwa::{
+    compliance::{
+        modules::{
+            max_balance::{emit_id_balance_preset, emit_max_balance_set, emit_preset_completed},
+            storage::{
+                add_i128_or_panic, get_irs_client, require_non_negative_amount, sub_i128_or_panic,
+            },
+            ComplianceModuleError, MODULE_EXTEND_AMOUNT, MODULE_TTL_THRESHOLD,
         },
-        ComplianceModuleError, MODULE_EXTEND_AMOUNT, MODULE_TTL_THRESHOLD,
+        TransferKind,
     },
-    TransferKind,
+    identity_registry_storage::IdentityRegistryStorageClient,
 };
 
 #[contracttype]
@@ -276,24 +279,7 @@ pub fn on_transfer(
 
     let irs = get_irs_client(e, token);
     let id_to = irs.stored_identity(to);
-
-    // `from`'s live identity entry may have been removed by account recovery
-    // (`recover_identity` moves the identity to the new wallet and deletes the
-    // old mapping). When the live lookup fails with a contract error, resolve
-    // the sender through the recovery record so a forced/recovery transfer
-    // stays bookkeeping-correct instead of reverting here. A sender that
-    // was never registered (failed lookup, no recovery record) re-raises
-    // the IRS error.
-    let id_from = match irs.try_stored_identity(from) {
-        Ok(Ok(id)) => id,
-        Err(Ok(err)) => match irs.get_recovered_to(from) {
-            Some(recovered_wallet) => irs.stored_identity(&recovered_wallet),
-            None => panic_with_error!(e, err),
-        },
-        // A conversion failure or host-level invoke error is unreachable with a
-        // correctly configured IRS; terminate by re-issuing the call.
-        _ => irs.stored_identity(from),
-    };
+    let id_from = resolve_source_identity(e, &irs, from);
 
     if id_from == id_to {
         return;
@@ -341,6 +327,12 @@ pub fn on_created(e: &Env, to: &Address, amount: i128, token: &Address) {
 /// Records a burn from `from`: debits the sender's identity. The cap is not
 /// re-checked because burning can only lower the aggregate balance.
 ///
+/// When `from`'s live identity entry has already been removed by account
+/// recovery, the identity is resolved through the IRS recovery record, the
+/// same way [`on_transfer`] resolves its sender. A burn from the old wallet
+/// before its balance is recovered therefore debits the recovered identity
+/// instead of reverting.
+///
 /// # Arguments
 ///
 /// * `e` - Access to the Soroban environment.
@@ -360,11 +352,49 @@ pub fn on_created(e: &Env, to: &Address, amount: i128, token: &Address) {
 /// This helper performs no authorization checks.
 pub fn on_destroyed(e: &Env, from: &Address, amount: i128, token: &Address) {
     require_non_negative_amount(e, amount);
-    let identity = get_irs_client(e, token).stored_identity(from);
+    let irs = get_irs_client(e, token);
+    let identity = resolve_source_identity(e, &irs, from);
     debit_identity(e, token, &identity, amount);
 }
 
 // ################## LOW-LEVEL HELPERS ##################
+
+/// Resolves the identity that tokens leaving `from` are debited from.
+///
+/// `recover_identity` moves the identity to the new wallet and deletes the old
+/// wallet's mapping, while the old wallet keeps its tokens until
+/// `recover_balance` runs. When the live lookup fails with a contract error,
+/// the identity is resolved through the IRS recovery record, so tokens leaving
+/// the old wallet (by forced transfer, recovery, or burn) are still debited
+/// from the right identity. A wallet that was never registered (failed lookup,
+/// no recovery record) re-raises the IRS error.
+///
+/// # Arguments
+///
+/// * `e` - Access to the Soroban environment.
+/// * `irs` - The IRS client bound to the token.
+/// * `from` - The wallet tokens are leaving.
+///
+/// # Errors
+///
+/// * The IRS error from the live lookup (e.g. `IdentityNotFound`) - When `from`
+///   has no identity and no recovery record.
+fn resolve_source_identity(
+    e: &Env,
+    irs: &IdentityRegistryStorageClient,
+    from: &Address,
+) -> Address {
+    match irs.try_stored_identity(from) {
+        Ok(Ok(id)) => id,
+        Err(Ok(err)) => match irs.get_recovered_to(from) {
+            Some(recovered_wallet) => irs.stored_identity(&recovered_wallet),
+            None => panic_with_error!(e, err),
+        },
+        // A conversion failure or host-level invoke error is unreachable with a
+        // correctly configured IRS; terminate by re-issuing the call.
+        _ => irs.stored_identity(from),
+    }
+}
 
 /// Writes the aggregate balance entry for `(token, identity)` directly to
 /// persistent storage, replacing any existing value.
