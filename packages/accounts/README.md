@@ -167,6 +167,7 @@ Policies follow a well-defined lifecycle that integrates with context rule manag
 - Multisig: Threshold-based authorization
 - Session Policies: Temporary, scoped permissions
 - Recovery Policies: Account recovery mechanisms
+- Recipient Allowlists: Limits on who a token transfer may pay
 
 #### Caveats
 
@@ -356,6 +357,25 @@ create_context_rule(
 ```
 
 The `social_recovery` policy lets a quorum of guardians restore access when the owner's keys are lost. Guardians approve a new signer set on the policy contract, and once `threshold` of them agree and `delay_ledgers` pass, anyone can add a `Default` rule named `recovered` with those signers and no policies, selecting the recovery rule with no signatures. The owner can cancel during the delay. The policy covers lost keys only, since anyone holding the old keys can also cancel or remove it. See the [social recovery policy example](../../examples/multisig-smart-account/social-recovery-policy/README.md) for the full flow.
+
+### 6. Recipient Allowlist
+
+```rust
+// An AI agent that may only pay listed recipients
+create_context_rule(
+    context_type: CallContract(token),
+    name: "Agent",
+    valid_until: None,
+    signers: vec![&e, agent_key],
+    policies: map![
+        &e,
+        (recipient_guard_policy, allowlist_params),
+        (spending_limit_policy, spending_params)
+    ]
+)
+```
+
+The `recipient_guard` policy admits only `transfer` calls on the rule's token, from the smart account, with a positive amount, to a recipient on the rule's allowlist of at most 20 entries. A recipient matches exactly, including its muxed ID. The smart account adds and removes recipients on the policy contract, and the changes take effect immediately. Combine it with `spending_limit` to also cap the amounts. See the [recipient guard policy example](../../examples/multisig-smart-account/recipient-guard-policy/README.md) for the full flow.
 
 ## Getting Started
 
@@ -660,5 +680,5 @@ This crate is organized into three submodules that provide building blocks for i
 - `ed25519` and `webauthn` (passkey authentication) utility functions for implementing the `Verifier` trait
 
 3. **policies**
-- `simple_threshold`, `weighted_threshold`, `spending_limit` and `social_recovery` utility functions for implementing the `Policy` trait
+- `simple_threshold`, `weighted_threshold`, `spending_limit`, `social_recovery` and `recipient_guard` utility functions for implementing the `Policy` trait
 
