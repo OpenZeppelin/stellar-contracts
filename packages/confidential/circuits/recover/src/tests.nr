@@ -227,7 +227,7 @@ fn tampered_r_tilde_aud_r_is_rejected() {
 
 // Folded blindings above the F_r modulus `r`, as in the clawback fixtures:
 // `r_s = r + 4` (`r - 5` folded with 9) and `r_r = q - 1` (`r - 1` folded with
-// `q - r`), the largest accepted scalar. No `Field` encodes either.
+// `q - r`), the largest canonical scalar. No `Field` encodes either.
 global R_S_FOLD_LO: Field = 0x2833e84879b9709143e1f593f0000005;
 global R_S_FOLD_HI: Field = 0x30644e72e131a029b85045b68181585d;
 global R_R_FOLD_LO: Field = 0x97816a916871ca8d3c208c16d87cfd46;
