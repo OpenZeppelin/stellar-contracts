@@ -16,33 +16,31 @@ use crate::{
 #[contract]
 struct MockContract;
 
-fn create_test_weights(e: &Env) -> (Map<Signer, u32>, Address, Address) {
-    let addr1 = Address::generate(e);
-    let addr2 = Address::generate(e);
-
-    let mut weights = Map::new(e);
-    weights.set(Signer::Delegated(addr1.clone()), 100u32);
-    weights.set(Signer::Delegated(addr2.clone()), 50u32);
-
-    (weights, addr1, addr2)
-}
-
 fn create_test_context_rule(e: &Env) -> ContextRule {
-    let (_, addr1, addr2) = create_test_weights(e);
-    let mut signers = Vec::new(e);
-    signers.push_back(Signer::Delegated(addr1));
-    signers.push_back(Signer::Delegated(addr2));
-    let policies = Vec::new(e);
+    let signers = Vec::from_array(
+        e,
+        [Signer::Delegated(Address::generate(e)), Signer::Delegated(Address::generate(e))],
+    );
     ContextRule {
         id: 1,
         context_type: ContextRuleType::Default,
         name: soroban_sdk::String::from_str(e, "test_rule"),
         signers,
         signer_ids: Vec::from_array(e, [1, 2]),
-        policies,
+        policies: Vec::new(e),
         policy_ids: Vec::new(e),
         valid_until: None,
     }
+}
+
+fn create_test_weights(e: &Env, context_rule: &ContextRule) -> Map<Signer, u32> {
+    Map::from_array(
+        e,
+        [
+            (context_rule.signers.get_unchecked(0), 100u32),
+            (context_rule.signers.get_unchecked(1), 50u32),
+        ],
+    )
 }
 
 #[test]
@@ -50,13 +48,13 @@ fn install_success() {
     let e = Env::default();
     let address = e.register(MockContract, ());
     let smart_account = Address::generate(&e);
+    let context_rule = create_test_context_rule(&e);
+    let weights = create_test_weights(&e, &context_rule);
 
     e.mock_all_auths();
 
     e.as_contract(&address, || {
-        let (weights, _, _) = create_test_weights(&e);
         let params = WeightedThresholdAccountParams { signer_weights: weights, threshold: 75 };
-        let context_rule = create_test_context_rule(&e);
 
         install(&e, &params, &context_rule, &smart_account);
 
@@ -77,9 +75,9 @@ fn install_already_installed_fails() {
     let smart_account = Address::generate(&e);
 
     e.mock_all_auths();
-    let (weights, _, _) = create_test_weights(&e);
-    let params = WeightedThresholdAccountParams { signer_weights: weights, threshold: 75 };
     let context_rule = create_test_context_rule(&e);
+    let weights = create_test_weights(&e, &context_rule);
+    let params = WeightedThresholdAccountParams { signer_weights: weights, threshold: 75 };
 
     e.as_contract(&address, || {
         install(&e, &params, &context_rule, &smart_account);
@@ -96,16 +94,16 @@ fn install_zero_threshold_fails() {
     let e = Env::default();
     let address = e.register(MockContract, ());
     let smart_account = Address::generate(&e);
+    let context_rule = create_test_context_rule(&e);
+    let weights = create_test_weights(&e, &context_rule);
 
     e.mock_all_auths();
 
     e.as_contract(&address, || {
-        let (weights, _, _) = create_test_weights(&e);
         let params = WeightedThresholdAccountParams {
             signer_weights: weights,
             threshold: 0, // Invalid
         };
-        let context_rule = create_test_context_rule(&e);
 
         install(&e, &params, &context_rule, &smart_account);
     });
@@ -117,18 +115,59 @@ fn install_threshold_exceeds_total_weight_fails() {
     let e = Env::default();
     let address = e.register(MockContract, ());
     let smart_account = Address::generate(&e);
+    let context_rule = create_test_context_rule(&e);
+    let weights = create_test_weights(&e, &context_rule);
 
     e.mock_all_auths();
 
     e.as_contract(&address, || {
-        let (weights, _, _) = create_test_weights(&e);
         let params = WeightedThresholdAccountParams {
             signer_weights: weights,
             threshold: 200, // Exceeds total weight of 150
         };
-        let context_rule = create_test_context_rule(&e);
 
         install(&e, &params, &context_rule, &smart_account);
+    });
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #3211)")]
+fn install_threshold_reachable_only_with_non_signer_weight_fails() {
+    let e = Env::default();
+    let address = e.register(MockContract, ());
+    let smart_account = Address::generate(&e);
+    let context_rule = create_test_context_rule(&e);
+    let mut weights = create_test_weights(&e, &context_rule);
+    weights.set(Signer::Delegated(Address::generate(&e)), 100);
+
+    e.mock_all_auths();
+
+    e.as_contract(&address, || {
+        // All weights sum to 250, but the rule's signers only reach 150
+        let params = WeightedThresholdAccountParams { signer_weights: weights, threshold: 200 };
+
+        install(&e, &params, &context_rule, &smart_account);
+    });
+}
+
+#[test]
+fn install_with_non_signer_weight_success() {
+    let e = Env::default();
+    let address = e.register(MockContract, ());
+    let smart_account = Address::generate(&e);
+    let context_rule = create_test_context_rule(&e);
+    let mut weights = create_test_weights(&e, &context_rule);
+    weights.set(Signer::Delegated(Address::generate(&e)), 100);
+
+    e.mock_all_auths();
+
+    e.as_contract(&address, || {
+        let params = WeightedThresholdAccountParams { signer_weights: weights, threshold: 150 };
+
+        install(&e, &params, &context_rule, &smart_account);
+
+        assert_eq!(get_threshold(&e, context_rule.id, &smart_account), 150);
+        assert_eq!(get_signer_weights(&e, &context_rule, &smart_account).len(), 3);
     });
 }
 
@@ -137,18 +176,18 @@ fn calculate_weight_success() {
     let e = Env::default();
     let address = e.register(MockContract, ());
     let smart_account = Address::generate(&e);
+    let context_rule = create_test_context_rule(&e);
+    let weights = create_test_weights(&e, &context_rule);
 
     e.mock_all_auths();
 
     e.as_contract(&address, || {
-        let (weights, addr1, addr2) = create_test_weights(&e);
         let params = WeightedThresholdAccountParams { signer_weights: weights, threshold: 75 };
-        let context_rule = create_test_context_rule(&e);
 
         install(&e, &params, &context_rule, &smart_account);
 
-        let signers = Vec::from_array(&e, [Signer::Delegated(addr1), Signer::Delegated(addr2)]);
-        let total_weight = calculate_weight(&e, &signers, &context_rule, &smart_account);
+        let total_weight =
+            calculate_weight(&e, &context_rule.signers, &context_rule, &smart_account);
 
         assert_eq!(total_weight, 150);
     });
@@ -159,17 +198,17 @@ fn calculate_weight_partial_signers() {
     let e = Env::default();
     let address = e.register(MockContract, ());
     let smart_account = Address::generate(&e);
+    let context_rule = create_test_context_rule(&e);
+    let weights = create_test_weights(&e, &context_rule);
 
     e.mock_all_auths();
 
     e.as_contract(&address, || {
-        let (weights, addr1, _) = create_test_weights(&e);
         let params = WeightedThresholdAccountParams { signer_weights: weights, threshold: 75 };
-        let context_rule = create_test_context_rule(&e);
 
         install(&e, &params, &context_rule, &smart_account);
 
-        let signers = Vec::from_array(&e, [Signer::Delegated(addr1)]);
+        let signers = Vec::from_array(&e, [context_rule.signers.get_unchecked(0)]);
         let total_weight = calculate_weight(&e, &signers, &context_rule, &smart_account);
 
         assert_eq!(total_weight, 100);
@@ -181,13 +220,13 @@ fn calculate_weight_signer_without_weight() {
     let e = Env::default();
     let address = e.register(MockContract, ());
     let smart_account = Address::generate(&e);
+    let context_rule = create_test_context_rule(&e);
+    let weights = create_test_weights(&e, &context_rule);
 
     e.mock_all_auths();
 
     e.as_contract(&address, || {
-        let (weights, addr1, _) = create_test_weights(&e);
         let params = WeightedThresholdAccountParams { signer_weights: weights, threshold: 75 };
-        let context_rule = create_test_context_rule(&e);
 
         install(&e, &params, &context_rule, &smart_account);
 
@@ -196,14 +235,15 @@ fn calculate_weight_signer_without_weight() {
         let signers = Vec::from_array(
             &e,
             [
-                Signer::Delegated(addr1),          // This has weight 100
-                Signer::Delegated(unknown_signer), // This has no weight assigned
+                context_rule.signers.get_unchecked(0), // This has weight 100
+                Signer::Delegated(unknown_signer),     // This has no weight assigned
             ],
         );
 
         let total_weight = calculate_weight(&e, &signers, &context_rule, &smart_account);
 
-        // Should only count addr1's weight (100), unknown_signer is skipped
+        // Should only count the first signer's weight (100), unknown_signer is
+        // skipped
         assert_eq!(total_weight, 100);
     });
 }
@@ -228,34 +268,20 @@ fn calculate_weight_overflow_fails() {
     let e = Env::default();
     let address = e.register(MockContract, ());
     let smart_account = Address::generate(&e);
+    let context_rule = create_test_context_rule(&e);
+    let signer = context_rule.signers.get_unchecked(0);
 
     e.mock_all_auths();
 
-    let (addr1, addr2) = e.as_contract(&address, || {
-        let addr1 = Address::generate(&e);
-        let addr2 = Address::generate(&e);
-
-        let mut weights = Map::new(&e);
-        weights.set(Signer::Delegated(addr1.clone()), u32::MAX);
-        weights.set(Signer::Delegated(addr2.clone()), 1u32);
-
+    e.as_contract(&address, || {
+        let weights = Map::from_array(&e, [(signer.clone(), u32::MAX)]);
         let params = WeightedThresholdAccountParams { signer_weights: weights, threshold: 100 };
-        let context_rule = create_test_context_rule(&e);
         install(&e, &params, &context_rule, &smart_account);
-
-        (addr1, addr2)
     });
 
     e.as_contract(&address, || {
-        // Try to calculate weight with signers that will cause overflow
-        let signers = Vec::from_array(
-            &e,
-            [
-                Signer::Delegated(addr1), // This will have weight u32::MAX
-                Signer::Delegated(addr2), // This will have weight 1
-            ],
-        );
-        let context_rule = create_test_context_rule(&e);
+        // A repeated signer is counted once per occurrence
+        let signers = Vec::from_array(&e, [signer.clone(), signer]);
         calculate_weight(&e, &signers, &context_rule, &smart_account);
     });
 }
@@ -297,19 +323,18 @@ fn set_threshold_success() {
     let e = Env::default();
     let address = e.register(MockContract, ());
     let smart_account = Address::generate(&e);
+    let context_rule = create_test_context_rule(&e);
+    let weights = create_test_weights(&e, &context_rule);
 
     e.mock_all_auths();
 
     e.as_contract(&address, || {
-        let (weights, _, _) = create_test_weights(&e);
         let params = WeightedThresholdAccountParams { signer_weights: weights, threshold: 75 };
-        let context_rule = create_test_context_rule(&e);
 
         install(&e, &params, &context_rule, &smart_account);
     });
 
     e.as_contract(&address, || {
-        let context_rule = create_test_context_rule(&e);
         set_threshold(&e, 100, &context_rule, &smart_account);
         assert_eq!(get_threshold(&e, context_rule.id, &smart_account), 100);
         assert_eq!(e.events().all().events().len(), 1);
@@ -322,19 +347,18 @@ fn set_threshold_zero_fails() {
     let e = Env::default();
     let address = e.register(MockContract, ());
     let smart_account = Address::generate(&e);
+    let context_rule = create_test_context_rule(&e);
+    let weights = create_test_weights(&e, &context_rule);
 
     e.mock_all_auths();
 
     e.as_contract(&address, || {
-        let (weights, _, _) = create_test_weights(&e);
         let params = WeightedThresholdAccountParams { signer_weights: weights, threshold: 75 };
-        let context_rule = create_test_context_rule(&e);
 
         install(&e, &params, &context_rule, &smart_account);
     });
 
     e.as_contract(&address, || {
-        let context_rule = create_test_context_rule(&e);
         set_threshold(&e, 0, &context_rule, &smart_account); // Invalid threshold
     });
 }
@@ -345,17 +369,47 @@ fn install_math_overflow_fails() {
     let e = Env::default();
     let address = e.register(MockContract, ());
     let smart_account = Address::generate(&e);
+    let context_rule = create_test_context_rule(&e);
 
     e.mock_all_auths();
 
     e.as_contract(&address, || {
-        let mut weights = Map::new(&e);
         // Create weights that will overflow when added together
-        weights.set(Signer::Delegated(Address::generate(&e)), u32::MAX);
-        weights.set(Signer::Delegated(Address::generate(&e)), 1u32);
+        let weights = Map::from_array(
+            &e,
+            [
+                (context_rule.signers.get_unchecked(0), u32::MAX),
+                (context_rule.signers.get_unchecked(1), 1u32),
+            ],
+        );
 
         let params = WeightedThresholdAccountParams { signer_weights: weights, threshold: 100 };
-        let context_rule = create_test_context_rule(&e);
+
+        install(&e, &params, &context_rule, &smart_account);
+    });
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #3212)")]
+fn install_non_signer_weight_overflow_fails() {
+    let e = Env::default();
+    let address = e.register(MockContract, ());
+    let smart_account = Address::generate(&e);
+    let context_rule = create_test_context_rule(&e);
+
+    e.mock_all_auths();
+
+    e.as_contract(&address, || {
+        // The rule's signers alone sum to u32::MAX
+        let weights = Map::from_array(
+            &e,
+            [
+                (context_rule.signers.get_unchecked(0), u32::MAX),
+                (Signer::Delegated(Address::generate(&e)), 1u32),
+            ],
+        );
+
+        let params = WeightedThresholdAccountParams { signer_weights: weights, threshold: 100 };
 
         install(&e, &params, &context_rule, &smart_account);
     });
@@ -366,19 +420,18 @@ fn set_signer_weight_success() {
     let e = Env::default();
     let address = e.register(MockContract, ());
     let smart_account = Address::generate(&e);
+    let context_rule = create_test_context_rule(&e);
+    let weights = create_test_weights(&e, &context_rule);
 
     e.mock_all_auths();
 
     e.as_contract(&address, || {
-        let (weights, _, _) = create_test_weights(&e);
         let params = WeightedThresholdAccountParams { signer_weights: weights, threshold: 75 };
-        let context_rule = create_test_context_rule(&e);
 
         install(&e, &params, &context_rule, &smart_account);
     });
 
     e.as_contract(&address, || {
-        let context_rule = create_test_context_rule(&e);
         let new_signer = Signer::Delegated(Address::generate(&e));
         set_signer_weight(&e, &new_signer, 25, &context_rule, &smart_account);
 
@@ -428,13 +481,13 @@ fn uninstall_success() {
     let e = Env::default();
     let address = e.register(MockContract, ());
     let smart_account = Address::generate(&e);
+    let context_rule = create_test_context_rule(&e);
+    let weights = create_test_weights(&e, &context_rule);
 
     e.mock_all_auths();
 
     e.as_contract(&address, || {
-        let (weights, _, _) = create_test_weights(&e);
         let params = WeightedThresholdAccountParams { signer_weights: weights, threshold: 75 };
-        let context_rule = create_test_context_rule(&e);
 
         install(&e, &params, &context_rule, &smart_account);
 
@@ -443,7 +496,6 @@ fn uninstall_success() {
     });
 
     e.as_contract(&address, || {
-        let context_rule = create_test_context_rule(&e);
         uninstall(&e, &context_rule, &smart_account);
 
         // Verify uninstall event
@@ -475,7 +527,7 @@ fn set_threshold_unreachable_fails() {
     let address = e.register(MockContract, ());
     let smart_account = Address::generate(&e);
     let context_rule = create_test_context_rule(&e);
-    let (weights, _, _) = create_test_weights(&e);
+    let weights = create_test_weights(&e, &context_rule);
 
     e.as_contract(&address, || {
         let params = WeightedThresholdAccountParams { signer_weights: weights, threshold: 75 };
@@ -498,8 +550,7 @@ fn set_signer_weight_makes_threshold_unreachable_fails() {
     let address = e.register(MockContract, ());
     let smart_account = Address::generate(&e);
     let context_rule = create_test_context_rule(&e);
-
-    let (weights, signer1, _) = create_test_weights(&e);
+    let weights = create_test_weights(&e, &context_rule);
 
     e.as_contract(&address, || {
         let params = WeightedThresholdAccountParams { signer_weights: weights, threshold: 75 };
@@ -510,7 +561,142 @@ fn set_signer_weight_makes_threshold_unreachable_fails() {
     e.as_contract(&address, || {
         // Reduce signer1's weight from 100 to 10, making total weight 60
         // (10+50) This makes threshold 75 unreachable
-        set_signer_weight(&e, &Signer::Delegated(signer1), 10, &context_rule, &smart_account);
+        let signer1 = context_rule.signers.get_unchecked(0);
+        set_signer_weight(&e, &signer1, 10, &context_rule, &smart_account);
+    });
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #3211)")]
+fn set_threshold_reachable_only_with_non_signer_weight_fails() {
+    let e = Env::default();
+    e.mock_all_auths();
+
+    let address = e.register(MockContract, ());
+    let smart_account = Address::generate(&e);
+    let context_rule = create_test_context_rule(&e);
+    let weights = create_test_weights(&e, &context_rule);
+
+    e.as_contract(&address, || {
+        let params = WeightedThresholdAccountParams { signer_weights: weights, threshold: 75 };
+
+        install(&e, &params, &context_rule, &smart_account);
+    });
+
+    e.as_contract(&address, || {
+        let non_rule_signer = Signer::Delegated(Address::generate(&e));
+        set_signer_weight(&e, &non_rule_signer, 100, &context_rule, &smart_account);
+    });
+
+    e.as_contract(&address, || {
+        // All weights sum to 250, but the rule's signers only reach 150
+        set_threshold(&e, 200, &context_rule, &smart_account);
+    });
+}
+
+#[test]
+fn set_threshold_with_joined_signer_weight_success() {
+    let e = Env::default();
+    e.mock_all_auths();
+
+    let address = e.register(MockContract, ());
+    let smart_account = Address::generate(&e);
+    let context_rule = create_test_context_rule(&e);
+    let weights = create_test_weights(&e, &context_rule);
+    let new_signer = Signer::Delegated(Address::generate(&e));
+
+    e.as_contract(&address, || {
+        let params = WeightedThresholdAccountParams { signer_weights: weights, threshold: 75 };
+
+        install(&e, &params, &context_rule, &smart_account);
+    });
+
+    e.as_contract(&address, || {
+        set_signer_weight(&e, &new_signer, 100, &context_rule, &smart_account);
+    });
+
+    let mut joined_rule = context_rule.clone();
+    joined_rule.signers.push_back(new_signer);
+    joined_rule.signer_ids.push_back(3);
+
+    e.as_contract(&address, || {
+        // 250 is reachable only with the new signer's weight
+        set_threshold(&e, 250, &joined_rule, &smart_account);
+        assert_eq!(get_threshold(&e, joined_rule.id, &smart_account), 250);
+    });
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #3212)")]
+fn set_threshold_math_overflow_fails() {
+    let e = Env::default();
+    e.mock_all_auths();
+
+    let address = e.register(MockContract, ());
+    let smart_account = Address::generate(&e);
+    let mut context_rule = create_test_context_rule(&e);
+    let signer = context_rule.signers.get_unchecked(0);
+
+    e.as_contract(&address, || {
+        let weights = Map::from_array(&e, [(signer.clone(), u32::MAX)]);
+        let params = WeightedThresholdAccountParams { signer_weights: weights, threshold: 100 };
+
+        install(&e, &params, &context_rule, &smart_account);
+    });
+
+    // A repeated signer is counted once per occurrence
+    context_rule.signers.push_back(signer);
+
+    e.as_contract(&address, || {
+        set_threshold(&e, 100, &context_rule, &smart_account);
+    });
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #3212)")]
+fn set_signer_weight_non_signer_weight_overflow_fails() {
+    let e = Env::default();
+    e.mock_all_auths();
+
+    let address = e.register(MockContract, ());
+    let smart_account = Address::generate(&e);
+    let context_rule = create_test_context_rule(&e);
+    let weights = create_test_weights(&e, &context_rule);
+
+    e.as_contract(&address, || {
+        let params = WeightedThresholdAccountParams { signer_weights: weights, threshold: 75 };
+
+        install(&e, &params, &context_rule, &smart_account);
+    });
+
+    e.as_contract(&address, || {
+        let non_rule_signer = Signer::Delegated(Address::generate(&e));
+        set_signer_weight(&e, &non_rule_signer, u32::MAX, &context_rule, &smart_account);
+    });
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #3211)")]
+fn set_signer_weight_with_non_signer_weight_makes_threshold_unreachable_fails() {
+    let e = Env::default();
+    e.mock_all_auths();
+
+    let address = e.register(MockContract, ());
+    let smart_account = Address::generate(&e);
+    let context_rule = create_test_context_rule(&e);
+    let mut weights = create_test_weights(&e, &context_rule);
+    weights.set(Signer::Delegated(Address::generate(&e)), 100);
+
+    e.as_contract(&address, || {
+        let params = WeightedThresholdAccountParams { signer_weights: weights, threshold: 75 };
+
+        install(&e, &params, &context_rule, &smart_account);
+    });
+
+    e.as_contract(&address, || {
+        // All weights would sum to 160, but the rule's signers only reach 60
+        let signer1 = context_rule.signers.get_unchecked(0);
+        set_signer_weight(&e, &signer1, 10, &context_rule, &smart_account);
     });
 }
 
@@ -524,10 +710,8 @@ fn enforce_not_installed_fails() {
     e.mock_all_auths();
 
     e.as_contract(&address, || {
-        let (_, addr1, addr2) = create_test_weights(&e);
-        let authenticated_signers =
-            Vec::from_array(&e, [Signer::Delegated(addr1), Signer::Delegated(addr2)]);
         let context_rule = create_test_context_rule(&e);
+        let authenticated_signers = context_rule.signers.clone();
 
         let context = Context::Contract(soroban_sdk::auth::ContractContext {
             contract: Address::generate(&e),
@@ -546,22 +730,21 @@ fn enforce_threshold_not_met_fails() {
     let e = Env::default();
     let address = e.register(MockContract, ());
     let smart_account = Address::generate(&e);
+    let context_rule = create_test_context_rule(&e);
+    let weights = create_test_weights(&e, &context_rule);
 
     e.mock_all_auths();
 
     e.as_contract(&address, || {
-        let (weights, _, _) = create_test_weights(&e);
         let params = WeightedThresholdAccountParams { signer_weights: weights, threshold: 75 };
-        let context_rule = create_test_context_rule(&e);
 
         install(&e, &params, &context_rule, &smart_account);
     });
 
     e.as_contract(&address, || {
-        let (_, _, addr2) = create_test_weights(&e);
-        // Only addr2 authenticated with weight 50, but threshold is 75
-        let authenticated_signers = Vec::from_array(&e, [Signer::Delegated(addr2)]);
-        let context_rule = create_test_context_rule(&e);
+        // Only the second signer authenticated with weight 50, but threshold is
+        // 75
+        let authenticated_signers = Vec::from_array(&e, [context_rule.signers.get_unchecked(1)]);
 
         let context = Context::Contract(soroban_sdk::auth::ContractContext {
             contract: Address::generate(&e),
