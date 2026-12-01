@@ -842,6 +842,7 @@ fn many_small_transfers_within_one_period() {
         install(&e, &params, &context_rule, &smart_account);
         get_spending_limit_data(&e, context_rule.id, &smart_account).to_xdr(&e).len()
     });
+    assert_eq!(installed_size, 676);
 
     for i in 0..1_000 {
         e.ledger().with_mut(|li| {
@@ -1129,4 +1130,62 @@ fn enforce_with_large_trailing_argument_succeeds() {
     });
 
     assert_events_and_return_within(&e, (), LIBRARY_HEADROOM_PERCENT);
+}
+
+#[test]
+fn enforce_event_reports_total_spent_in_window() {
+    let e = Env::default();
+    let address = e.register(MockContract, ());
+    let smart_account = Address::generate(&e);
+    let context_rule = create_context_rule(&e);
+    let contract = Address::generate(&e);
+    let fn_name = symbol_short!("transfer");
+
+    e.mock_all_auths();
+    e.ledger().with_mut(|li| {
+        li.sequence_number = 1000;
+    });
+
+    e.as_contract(&address, || {
+        let params = SpendingLimitAccountParams { spending_limit: 1_000_000, period_ledgers: 100 };
+        install(&e, &params, &context_rule, &smart_account);
+    });
+
+    // Ledger 1000 is in bucket 200 and ledger 1010 in bucket 202. At ledger
+    // 1105 bucket 200 has left the 21-bucket ring and bucket 202 is still in.
+    for (ledger, amount, total_spent_in_period) in
+        [(1000, 300_000, 300_000), (1010, 200_000, 500_000), (1105, 100_000, 300_000)]
+    {
+        e.ledger().with_mut(|li| {
+            li.sequence_number = ledger;
+        });
+
+        e.as_contract(&address, || {
+            let mut args = Vec::new(&e);
+            args.push_back(Address::generate(&e).into_val(&e));
+            args.push_back(Address::generate(&e).into_val(&e));
+            args.push_back(amount.into_val(&e));
+            let context = Context::Contract(ContractContext {
+                contract: contract.clone(),
+                fn_name: fn_name.clone(),
+                args,
+            });
+
+            enforce(&e, &context, &context_rule.signers, &context_rule, &smart_account);
+
+            let events = e.events().all();
+            assert_eq!(events.events().len(), 1);
+            assert_eq!(
+                events.events().first().unwrap(),
+                &SpendingLimitEnforced {
+                    smart_account: smart_account.clone(),
+                    context_rule_id: context_rule.id,
+                    context: EnforcedContext::CallContract(contract.clone(), fn_name.clone()),
+                    amount,
+                    total_spent_in_period,
+                }
+                .to_xdr(&e, &address),
+            );
+        });
+    }
 }

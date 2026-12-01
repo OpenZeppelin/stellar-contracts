@@ -502,12 +502,12 @@ The `simple_enforced`, `weighted_enforced`, and `spending_limit_enforced` events
 
 ### Spending limit storage (breaking change)
 
-The spending limit policy tracks its rolling window in a fixed ring of at most 25 buckets instead of a per-transfer history, so its storage entry has a fixed size (at most 676 bytes) and the number of transfers per window is no longer capped:
+The spending limit policy tracks its rolling window in a fixed ring of at most 25 buckets instead of a per-transfer history, so the stored `SpendingLimitData` has a fixed size (at most 676 bytes) and the number of transfers per window is no longer capped:
 
 - `SpendingLimitData` holds `bucket_width`, `buckets` and `latest_bucket` in place of `spending_history` and `cached_total_spent`. `SpendingEntry`, `MAX_HISTORY_ENTRIES` and `SpendingLimitError::HistoryCapacityExceeded` (`#3224`) are removed.
 - `get_spent_in_period` returns the amount spent in the window that ends at the current ledger.
 - A transfer counts against the limit for at least `period_ledgers` ledgers and is released when its bucket leaves the ring, less than two buckets after `period_ledgers` have passed. For a one-day period that is at most one 720-ledger bucket, about an hour.
-- A policy contract built from this version cannot decode entries written by earlier versions. After a deployed spending limit policy is upgraded in place, `enforce` fails for accounts that installed it before the upgrade while `uninstall` keeps working, so those accounts remove the policy from the rule and add it again, which starts a fresh budget.
+- A policy contract built from this version cannot decode entries written by earlier versions. After a deployed spending limit policy is upgraded in place, `enforce` fails for accounts that installed it before the upgrade while `uninstall` keeps working. Those accounts add a new context rule with the same signers and the policy, which starts a fresh budget under a new rule ID, and then remove the old rule. Removing the policy from the old rule instead leaves its signers without a limit until the policy is added back.
 
 ## Migration Guide: from v0.7.x to 0.8.0
 
