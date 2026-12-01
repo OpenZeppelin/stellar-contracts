@@ -1,8 +1,9 @@
 //! # Spending Limit Policy Module
 //!
-//! This policy implements spending limit functionality where transactions above
-//! the specified amount are blocked. It intersects transfer operations and
-//! enforces spending limits over a configurable rolling time window.
+//! This policy caps the total amount of `transfer` calls a smart account
+//! authorizes within a configurable rolling window of ledgers. It intercepts
+//! transfer operations and rejects any that would take the total over the
+//! limit.
 //!
 //! ## Signer requirements
 //!
@@ -16,22 +17,22 @@
 //!
 //! ## Rolling window semantics
 //!
-//! Spending is tracked in a ring of fixed-width buckets, so the stored data
-//! keeps the same size however many transfers are made. At install, the
-//! period is split into buckets `W` ledgers wide, where `W` is
-//! `period_ledgers` divided by [`MAX_PERIOD_BUCKETS`] and rounded up. The ring
-//! gets the fewest buckets that keep every transfer counted for a whole
+//! Authorized amounts are tracked in a ring of fixed-width buckets, so the
+//! stored data keeps the same size however many transfers are authorized. At
+//! install, the period is split into buckets `W` ledgers wide, where `W` is
+//! `period_ledgers` divided by [`MAX_PERIOD_BUCKETS`] and rounded up. The
+//! ring gets the fewest buckets that keep every transfer counted for a whole
 //! period, which is `period_ledgers - 1` divided by `W`, rounded up, plus one.
-//! A transfer at ledger `L` is added to bucket `L / W`, and the amount spent
-//! in the window is the sum of the buckets in the ring.
+//! A transfer authorized at ledger `L` is added to bucket `L / W`, and the
+//! total for the window is the sum of the buckets in the ring.
 //!
 //! A transfer counts against the limit for at least `period_ledgers` ledgers,
-//! so no more than `spending_limit` is spent within any `period_ledgers`
+//! so no more than `spending_limit` is authorized within any `period_ledgers`
 //! window. It is released when its bucket leaves the ring, which is less than
 //! two buckets after `L + period_ledgers`, and at most one bucket after it
 //! when `period_ledgers` is a multiple of [`MAX_PERIOD_BUCKETS`]. Periods of
 //! up to [`MAX_PERIOD_BUCKETS`] ledgers use one-ledger buckets and release a
-//! transfer exactly `period_ledgers` ledgers after it was made.
+//! transfer exactly `period_ledgers` ledgers after it was authorized.
 //!
 //! Example with `period_ledgers = 100`, so `W = 5` and the ring holds 21
 //! buckets:
@@ -43,8 +44,27 @@
 //!                        |<------------ ring at ledger 1105 ---------->|
 //! ```
 //!
-//! A transfer made at ledger 1000 still counts at ledger 1104 and is released
-//! at ledger 1105, when bucket 221 replaces bucket 200.
+//! A transfer authorized at ledger 1000 still counts at ledger 1104 and is
+//! released at ledger 1105, when bucket 221 replaces bucket 200.
+//!
+//! ## Budget is consumed at authorization
+//!
+//! The policy runs inside the smart account's `__check_auth`, before the root
+//! invocation executes, and counts every `transfer` the authorization tree
+//! declares. Nothing requires a declared sub-invocation to run, and the
+//! account cannot observe whether it did, so a declared transfer that never
+//! executes still uses budget until its bucket leaves the ring.
+//!
+//! A contract that calls a declared `transfer` only when its own mutable state
+//! allows it should fail otherwise, rather than return successfully without
+//! the transfer. Authorization entries handed to a relayer should carry a
+//! short `signature_expiration_ledger`, so the relayer cannot hold an entry
+//! until that state makes the root skip the transfer.
+//!
+//! [`set_spending_limit`] changes the cap but keeps the amounts already
+//! counted. To start from an empty ring, add a context rule with the same
+//! signers and the policy, then remove the old rule. Removing the policy and
+//! adding it back would leave the rule's signers without a limit in between.
 //!
 //! ## Example Usage
 //!
@@ -113,8 +133,8 @@ pub struct SpendingLimitUninstalled {
 #[contracttype]
 #[derive(Clone, Debug, PartialEq)]
 pub struct SpendingLimitAccountParams {
-    /// The maximum amount that can be spent within the specified period (in
-    /// stroops).
+    /// The maximum total amount of transfers the smart account can authorize
+    /// within the specified period (in stroops).
     pub spending_limit: i128,
     /// The period in ledgers over which the spending limit applies.
     pub period_ledgers: u32,
@@ -130,9 +150,9 @@ pub struct SpendingLimitData {
     pub period_ledgers: u32,
     /// The number of ledgers each bucket covers.
     pub bucket_width: u32,
-    /// The amount spent in each bucket of the ring. Bucket `b` covers ledgers
-    /// `b * bucket_width` to `(b + 1) * bucket_width - 1` and is stored at
-    /// index `b % buckets.len()`.
+    /// The transfer amount authorized in each bucket of the ring. Bucket `b`
+    /// covers ledgers `b * bucket_width` to `(b + 1) * bucket_width - 1` and
+    /// is stored at index `b % buckets.len()`.
     pub buckets: Vec<i128>,
     /// The most recent bucket in the ring. The ring holds buckets
     /// `latest_bucket - buckets.len() + 1` to `latest_bucket`.
@@ -213,8 +233,8 @@ pub fn get_spending_limit_data(
         .unwrap_or_else(|| panic_with_error!(e, SpendingLimitError::SmartAccountNotInstalled))
 }
 
-/// Returns the amount a smart account has spent under a context rule within
-/// the rolling window that ends at the current ledger.
+/// Returns the total transfer amount a smart account has authorized under a
+/// context rule within the rolling window that ends at the current ledger.
 ///
 /// # Arguments
 ///
@@ -234,7 +254,8 @@ pub fn get_spent_in_period(e: &Env, context_rule_id: u32, smart_account: &Addres
 // ################## CHANGE STATE ##################
 
 /// Enforces the spending limit policy and adds the transfer amount to the
-/// current bucket. Requires authorization from the smart account.
+/// current bucket. The amount counts from authorization, whether or not the
+/// transfer later executes. Requires authorization from the smart account.
 ///
 /// # Arguments
 ///

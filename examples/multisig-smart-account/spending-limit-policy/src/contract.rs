@@ -75,7 +75,8 @@ impl SpendingLimitPolicyContract {
         spending_limit::get_spending_limit_data(&e, context_rule_id, &smart_account)
     }
 
-    /// Get the amount a smart account has spent in the current rolling window
+    /// Get the total transfer amount a smart account has authorized in the
+    /// current rolling window
     pub fn get_spent_in_period(e: Env, context_rule_id: u32, smart_account: Address) -> i128 {
         spending_limit::get_spent_in_period(&e, context_rule_id, &smart_account)
     }
