@@ -68,8 +68,8 @@ impl Verifier for TestEd25519Verifier {
 ///
 /// Each check calls the account's real `__check_auth` directly, with a
 /// synthetic host payload and a single supplied authorization context. Policy
-/// state persists across successful checks. Use a fresh [`Env`] without
-/// mocked authorization.
+/// state persists across successful checks, and failed checks roll back their
+/// state changes. Use a fresh [`Env`] without mocked authorization.
 pub struct PolicyTestHarness {
     env: Env,
     account: Address,

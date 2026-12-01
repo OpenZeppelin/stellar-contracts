@@ -3,7 +3,7 @@ extern crate std;
 use soroban_sdk::{
     auth::{Context, ContractContext},
     contract, contracterror, contractimpl, map, panic_with_error, symbol_short,
-    testutils::Address as _,
+    testutils::{Address as _, Ledger as _},
     vec, Address, Env, IntoVal, Vec,
 };
 
@@ -16,6 +16,10 @@ use crate::{
     smart_account::{get_context_rule, ContextRule, ContextRuleType, Signer},
     testutils::PolicyTestHarness,
 };
+
+const SIGNER_SEEDS: [[u8; 32]; 3] = [[1; 32], [2; 32], [3; 32]];
+const SPENDING_PARAMS: SpendingLimitAccountParams =
+    SpendingLimitAccountParams { spending_limit: 10, period_ledgers: 100 };
 
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
@@ -71,7 +75,7 @@ fn policy_receives_only_the_selected_signers() {
     let harness = PolicyTestHarness::new(
         &e,
         &ContextRuleType::CallContract(target.clone()),
-        &[[1; 32], [2; 32], [3; 32]],
+        &SIGNER_SEEDS,
         |signers| map![&e, (policy.clone(), signers.get(2).unwrap().into_val(&e))],
     );
     let rule = e.as_contract(harness.account(), || get_context_rule(&e, harness.context_rule_id()));
@@ -142,6 +146,20 @@ impl Policy for SimpleThresholdPolicy {
     }
 }
 
+fn transfer_context(
+    e: &Env,
+    token: &Address,
+    sender: &Address,
+    recipient: &Address,
+    amount: i128,
+) -> Context {
+    Context::Contract(ContractContext {
+        contract: token.clone(),
+        fn_name: symbol_short!("transfer"),
+        args: vec![e, sender.into_val(e), recipient.into_val(e), amount.into_val(e)],
+    })
+}
+
 #[test]
 fn spending_limit_composes_with_signer_quorum() {
     let e = Env::default();
@@ -149,19 +167,11 @@ fn spending_limit_composes_with_signer_quorum() {
     let threshold = e.register(SimpleThresholdPolicy, ());
     let token = Address::generate(&e);
     let recipient = Address::generate(&e);
-    let transfer = |account: &Address| {
-        Context::Contract(ContractContext {
-            contract: token.clone(),
-            fn_name: symbol_short!("transfer"),
-            args: vec![&e, account.into_val(&e), recipient.into_val(&e), 1i128.into_val(&e)],
-        })
-    };
+    let transfer = |account: &Address| transfer_context(&e, &token, account, &recipient, 1);
 
     let rule_type = ContextRuleType::CallContract(token.clone());
-    let seeds = [[1; 32], [2; 32], [3; 32]];
-    let spending_params = SpendingLimitAccountParams { spending_limit: 10, period_ledgers: 100 };
-    let mut policies = map![&e, (spending, spending_params.into_val(&e))];
-    let spending_only = PolicyTestHarness::new(&e, &rule_type, &seeds, |_| policies.clone());
+    let mut policies = map![&e, (spending, SPENDING_PARAMS.into_val(&e))];
+    let spending_only = PolicyTestHarness::new(&e, &rule_type, &SIGNER_SEEDS, |_| policies.clone());
     assert_eq!(
         spending_only.try_check_auth(transfer(spending_only.account()), &[]),
         Err(SpendingLimitError::NotAllowed.into())
@@ -169,10 +179,70 @@ fn spending_limit_composes_with_signer_quorum() {
     assert_eq!(spending_only.try_check_auth(transfer(spending_only.account()), &[2]), Ok(()));
 
     policies.set(threshold, SimpleThresholdAccountParams { threshold: 2 }.into_val(&e));
-    let with_quorum = PolicyTestHarness::new(&e, &rule_type, &seeds, |_| policies);
+    let with_quorum = PolicyTestHarness::new(&e, &rule_type, &SIGNER_SEEDS, |_| policies);
     assert_eq!(
         with_quorum.try_check_auth(transfer(with_quorum.account()), &[2]),
         Err(SimpleThresholdError::NotAllowed.into())
     );
     assert_eq!(with_quorum.try_check_auth(transfer(with_quorum.account()), &[0, 2]), Ok(()));
+}
+
+#[test]
+fn spending_limit_persists_spending_between_checks() {
+    let e = Env::default();
+    e.ledger().set_sequence_number(100);
+    let spending = e.register(SpendingLimitPolicy, ());
+    let token = Address::generate(&e);
+    let recipient = Address::generate(&e);
+    let harness = PolicyTestHarness::new(
+        &e,
+        &ContextRuleType::CallContract(token.clone()),
+        &SIGNER_SEEDS,
+        |_| map![&e, (spending, SPENDING_PARAMS.into_val(&e))],
+    );
+    let transfer = |amount| transfer_context(&e, &token, harness.account(), &recipient, amount);
+
+    assert_eq!(harness.try_check_auth(transfer(6), &[2]), Ok(()));
+    assert_eq!(
+        harness.try_check_auth(transfer(5), &[2]),
+        Err(SpendingLimitError::SpendingLimitExceeded.into())
+    );
+}
+
+#[test]
+fn threshold_rejection_rolls_back_spending_limit() {
+    let e = Env::default();
+    e.ledger().set_sequence_number(100);
+    // Rule creation takes policy addresses in map key order. Register the
+    // spending policy at the lower address so it writes before the rejection.
+    let mut policy_addresses = [Address::generate(&e), Address::generate(&e)];
+    policy_addresses.sort();
+    let [spending, threshold] = policy_addresses;
+    e.register_at(&spending, SpendingLimitPolicy, ());
+    e.register_at(&threshold, SimpleThresholdPolicy, ());
+
+    let token = Address::generate(&e);
+    let recipient = Address::generate(&e);
+    let harness = PolicyTestHarness::new(
+        &e,
+        &ContextRuleType::CallContract(token.clone()),
+        &SIGNER_SEEDS,
+        |_| {
+            map![
+                &e,
+                (spending.clone(), SPENDING_PARAMS.into_val(&e)),
+                (threshold.clone(), SimpleThresholdAccountParams { threshold: 2 }.into_val(&e)),
+            ]
+        },
+    );
+    let rule = e.as_contract(harness.account(), || get_context_rule(&e, harness.context_rule_id()));
+    assert_eq!(rule.policies, vec![&e, spending, threshold]);
+
+    let transfer =
+        transfer_context(&e, &token, harness.account(), &recipient, SPENDING_PARAMS.spending_limit);
+    assert_eq!(
+        harness.try_check_auth(transfer.clone(), &[2]),
+        Err(SimpleThresholdError::NotAllowed.into())
+    );
+    assert_eq!(harness.try_check_auth(transfer, &[0, 2]), Ok(()));
 }
