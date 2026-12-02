@@ -423,12 +423,12 @@ pub trait ConfidentialPermissioned:
     ///
     /// # Security Warning
     ///
-    /// Implementations MUST authorize `operator` before calling
-    /// [`storage::recover`]. The method has no default body because the trait
-    /// does not prescribe an access-control model.
-    ///
-    /// [`storage::recover`] does not compare `operator` with the approver, so
-    /// one address holding both recovers alone (`docs/compliance.md#recovery`).
+    /// Implementations MUST authorize `operator` itself before calling
+    /// [`storage::recover`], which rejects an approver equal to `operator`
+    /// (`docs/compliance.md#recovery`). With `#[only_owner]`, `operator` is
+    /// unauthenticated and the owner recovers alone if it is the approver.
+    /// The method has no default body because the trait does not prescribe an
+    /// access-control model.
     fn recover(e: &Env, from: Address, to: Address, data: Bytes, operator: Address);
 }
 

@@ -552,6 +552,7 @@ pub fn set_permissioned_config(e: &Env, auditor_id: u32, approver: &Option<Addre
 /// * `to` - The registered account credited with it.
 /// * `payload` - The decoded [`RecoverPayload`].
 /// * `proof` - The raw UltraHonk proof bytes.
+/// * `operator` - The address the entry point authorized.
 ///
 /// # Errors
 ///
@@ -577,8 +578,16 @@ pub fn set_permissioned_config(e: &Env, auditor_id: u32, approver: &Option<Addre
 ///
 /// **IMPORTANT**: This function bypasses the operator's authorization. The
 /// trait entry point [`crate::compliance::ConfidentialPermissioned::recover`]
-/// is responsible for authorizing `operator`.
-pub fn recover(e: &Env, from: &Address, to: &Address, payload: &RecoverPayload, proof: &Bytes) {
+/// is responsible for authorizing `operator`, and the approver check below
+/// holds only for an `operator` it authorized.
+pub fn recover(
+    e: &Env,
+    from: &Address,
+    to: &Address,
+    payload: &RecoverPayload,
+    proof: &Bytes,
+    operator: &Address,
+) {
     let (config, permissioned) = permissioned_context(e);
     if permissioned.approver.is_none() {
         panic_with_error!(e, ComplianceError::RecoveryRequiresApprover);
@@ -588,7 +597,12 @@ pub fn recover(e: &Env, from: &Address, to: &Address, payload: &RecoverPayload, 
     }
     // Also rejects `to == from`, which is frozen.
     gate_account(e, to, &config);
-    require_approval(e, &permissioned, &[from, to], recover_approval_args(e, from, to, payload));
+    require_approval(
+        e,
+        &permissioned,
+        &[from, to, operator],
+        recover_approval_args(e, from, to, payload),
+    );
 
     let source = get_account(e, from);
     let recipient = get_account(e, to);
@@ -667,15 +681,15 @@ pub fn permissioned_context(e: &Env) -> (ComplianceConfig, PermissionedConfig) {
 /// `args`. A no-op when `permissioned.approver` is `None`.
 ///
 /// The host binds the authorization to this contract and to the entry point
-/// being executed; `args` bind the parties and the operation's payload
+/// being executed; `args` bind the accounts and the operation's payload
 /// (`docs/compliance.md#approval-gate`).
 ///
 /// # Arguments
 ///
 /// * `e` - Access to the Soroban environment.
 /// * `permissioned` - The active [`PermissionedConfig`].
-/// * `parties` - Every address the operation names (`from`, `to`, and `spender`
-///   for a delegated transfer).
+/// * `parties` - Every address the operation names (`from`, `to`, `spender` for
+///   a delegated transfer, and `operator` for a recovery).
 /// * `args` - The approval arguments.
 ///
 /// # Errors

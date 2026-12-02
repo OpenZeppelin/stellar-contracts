@@ -588,6 +588,39 @@ fn recovery_approval_for_another_account_fails() {
 }
 
 #[test]
+fn approver_holding_the_clawback_role_cannot_recover_alone() {
+    let (h, approver, lost) = approved_deployment();
+    let e = &h.e;
+    h.token.grant_role(&approver, &Symbol::new(e, "clawback"), &h.admin);
+    let fresh = h.investor();
+    h.token.freeze(&lost, &h.freezer);
+
+    let data = recover_data(e);
+    let operator = MockAuthInvoke {
+        contract: &h.token.address,
+        fn_name: "recover",
+        args: (lost.clone(), fresh.clone(), data.clone(), approver.clone()).into_val(e),
+        sub_invokes: &[],
+    };
+    let approval = MockAuthInvoke {
+        contract: &h.token.address,
+        fn_name: "recover",
+        args: e.as_contract(&h.token.address, || {
+            recover_approval_args(e, &lost, &fresh, &recover_payload(e))
+        }),
+        sub_invokes: &[],
+    };
+    let res = h
+        .token
+        .mock_auths(&[
+            MockAuth { address: &approver, invoke: &operator },
+            MockAuth { address: &approver, invoke: &approval },
+        ])
+        .try_recover(&lost, &fresh, &data, &approver);
+    assert_eq!(res.unwrap_err().unwrap(), contract_error(ComplianceError::ApproverIsParty as u32));
+}
+
+#[test]
 fn admin_is_not_the_approver() {
     // Holding every role does not satisfy the approval gate.
     let (h, _approver, alice) = approved_deployment();

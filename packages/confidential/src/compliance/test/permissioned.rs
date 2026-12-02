@@ -86,7 +86,7 @@ impl ConfidentialPermissioned for PermissionedHost {
     fn recover(e: &Env, from: Address, to: Address, data: Bytes, admin: Address) {
         admin.require_auth();
         let decoded: RecoverData = decode_data(e, &data);
-        storage::recover(e, &from, &to, &decoded.payload, &decoded.proof);
+        storage::recover(e, &from, &to, &decoded.payload, &decoded.proof, &admin);
     }
 }
 
@@ -2138,7 +2138,7 @@ fn recovery<'a>() -> Recovery<'a> {
 fn try_recover_into(r: &Recovery, to: &Address) -> Result<(), Error> {
     let e = &r.h.e;
     let payload = recover_payload(e);
-    try_in_host(&r.h, || storage::recover(e, &r.lost, to, &payload, &Bytes::new(e)))
+    try_in_host(&r.h, || storage::recover(e, &r.lost, to, &payload, &Bytes::new(e), &r.h.admin))
 }
 
 fn try_recover(r: &Recovery) -> Result<(), Error> {
@@ -2334,6 +2334,14 @@ fn recover_rejects_the_approver_as_recipient() {
     let r = recovery();
     store_account(&r.h, &r.approver, AUDITOR, 0, 0);
     assert_eq!(try_recover_into(&r, &r.approver), err(ComplianceError::ApproverIsParty));
+}
+
+#[test]
+fn recover_rejects_the_approver_as_operator() {
+    let h = setup();
+    let approver = h.admin.clone();
+    let r = recovery_with(h, Some(approver));
+    assert_eq!(try_recover(&r), err(ComplianceError::ApproverIsParty));
 }
 
 #[test]

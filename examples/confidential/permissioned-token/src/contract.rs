@@ -31,8 +31,7 @@
 //! The constructor grants none of them; the admin grants each role after
 //! deployment. The approver is not a role: it is the address set through
 //! `set_permissioned_config`, and it must not be the sender, recipient, or
-//! spender of an operation it approves. An approver that also holds the
-//! `clawback` role recovers alone, so the two are best kept apart.
+//! spender of an operation it approves, nor the operator of a `recover`.
 //!
 //! `clawback` takes a proof whose witness includes the auditor's secret key.
 //! Do not use it on a public network before the verifier accepts
@@ -134,7 +133,7 @@ impl ConfidentialPermissioned for PermissionedTokenContract {
     #[only_role(operator, "clawback")]
     fn recover(e: &Env, from: Address, to: Address, data: Bytes, operator: Address) {
         let decoded: RecoverData = confidential::decode_data(e, &data);
-        compliance::recover(e, &from, &to, &decoded.payload, &decoded.proof);
+        compliance::recover(e, &from, &to, &decoded.payload, &decoded.proof, &operator);
     }
 }
 

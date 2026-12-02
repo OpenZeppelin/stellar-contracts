@@ -310,7 +310,7 @@ The approval is additional. The operation's own authorizer, its proof and every 
 
 **Outstanding authorizations.** An authorization binds the account state the approver evaluated. An operation that debits an account carries a proof over the commitment it debits, so of two debits approved against the same commitment only the first settles. A credit adds to the recipient's `C_receive` whatever it holds and binds `sequence` instead, so of two credits approved against the same sequence only the first settles and the other needs a fresh authorization: of two approved deposits of 8 into an account holding 90 under a limit of 100, one settles. Authorizations for consecutive sequences, issued ahead of settlement, settle in that order; otherwise an account receives one approved credit per authorization round trip. The sequence is per account, so a rule over several accounts, such as a limit on the combined holdings of one holder's wallets or on the number of holders, holds only if the approver counts each authorization it issues against the rule until the authorization is spent or lapses.
 
-**Who the approver may be.** The approver must not be a party to the operation it approves (`from`, `to`, or `spender` for a delegated transfer): the hook reverts with `ApproverIsParty`. A party approving its own operation gives no independent check, and an approver that also authorized the invocation would authorize it twice. `set_permissioned_config` rejects this contract's own address with `InvalidApprover`. Three host behaviours bound the guarantee above:
+**Who the approver may be.** The approver must not be a party to the operation it approves (`from`, `to`, `spender` for a delegated transfer, or `operator` for a recovery): the hook reverts with `ApproverIsParty`. A party approving its own operation gives no independent check, and an approver that also authorized the invocation would authorize it twice. `set_permissioned_config` rejects this contract's own address with `InvalidApprover`. Three host behaviours bound the guarantee above:
 
 - A detached address credential binds `args`, a nonce and an expiry ledger. This is the form an approver service should issue.
 - A transaction whose source account is the approver satisfies the gate through that account's signature on the envelope. The entry still carries `args`, but has no expiry of its own; such envelopes need time bounds.
@@ -324,7 +324,7 @@ A holder that has lost its spending key holds a balance no owner proof can move.
 
 The operator first freezes `from` and runs `force_revoke_spender` for each of its delegations, including expired ones, which the contract cannot enumerate and the operator takes from the event archive ([Forced Revocation](#forced-revocation)); an allowance left in escrow stays with `from` for a later `recover`. The designated auditor builds the proof from the openings it holds by the standing capability of [Per-Transfer Auditor Ciphertexts](protocol/auditing.md#per-transfer-auditor-ciphertexts).
 
-The proof authorizes nothing. Anyone holding the openings can build it, which for an account with zero blinding is anyone ([Roles and Separation](#roles-and-separation)), so the decision rests with the operator and the approver: `recover` reverts with `RecoveryRequiresApprover` in a deployment without an approver, and the approver authorizes the `recover` arguments of the [Approval Gate](#approval-gate). `recover` does not compare the two, so one address can supply both authorizations and recover alone; keeping the approver apart from the authority checked on `operator` keeps the decision with two parties. A replay needs the same source commitments and a fresh approval, and moves the same value to the same recipient.
+The proof authorizes nothing. Anyone holding the openings can build it, which for an account with zero blinding is anyone ([Roles and Separation](#roles-and-separation)), so the decision rests with the operator and the approver: `recover` reverts with `RecoveryRequiresApprover` in a deployment without an approver, and the approver authorizes the `recover` arguments of the [Approval Gate](#approval-gate). Since the approver cannot be `operator`, the two authorizations come from two addresses wherever the access-control check authenticates `operator` itself; an `only_owner` check ignores the argument, so an owner that is also the approver recovers alone. A replay needs the same source commitments and a fresh approval, and moves the same value to the same recipient.
 
 #### Recovery Circuit
 
@@ -363,7 +363,7 @@ The recover circuit proves that `C_transfer` commits to the source's committed t
 
 `recover(from, to, data, operator)` runs, after the deployment's access-control check on `operator`:
 
-1. **Preconditions.** Both configurations are set and keep an eligibility gate, as for `PermissionedHooks` ([Permissioned Profile](#permissioned-profile)); an approver is configured, else `RecoveryRequiresApprover`; `is_frozen(from)`, else `AccountNotFrozen`; `to` passes the freeze, policy and SAC gates, which also rejects `to = from`; the approver authorizes `(from, to, payload, sequence)` and is neither `from` nor `to`, else `ApproverIsParty`.
+1. **Preconditions.** Both configurations are set and keep an eligibility gate, as for `PermissionedHooks` ([Permissioned Profile](#permissioned-profile)); an approver is configured, else `RecoveryRequiresApprover`; `is_frozen(from)`, else `AccountNotFrozen`; `to` passes the freeze, policy and SAC gates, which also rejects `to = from`; the approver authorizes `(from, to, payload, sequence)` and is none of `from`, `to` and `operator`, else `ApproverIsParty`.
 2. **Public inputs.** Assembled in the [Recovery Circuit](#recovery-circuit) order through `append_point` / `append_field`. `data` decodes to `RecoverData { payload, proof }`.
 3. **Verification** against `CircuitType::Recover`.
 4. **State update.** `from`: `C_spend <- O`, `C_receive <- O`, and `ClawbackNonce(from) <- ClawbackNonce(from) + 1` ([Anti-Replay and the Freeze](#anti-replay-and-the-freeze)). `to`: `C_receive <- C_receive + C_transfer` and `CreditSequence(to) <- CreditSequence(to) + 1`.
@@ -452,7 +452,7 @@ The permissioned profile adds:
 | `AuditorNotAllowed` | 3608 | `register` names an auditor other than the designated one |
 | `AuditorAlreadySet` | 3609 | `set_permissioned_config` names an auditor other than the stored one |
 | `InvalidApprover` | 3610 | the approver is the contract's own address |
-| `ApproverIsParty` | 3611 | the approver is `from`, `to` or `spender` of the operation |
+| `ApproverIsParty` | 3611 | the approver is `from`, `to` or `spender` of the operation, or `operator` of a `recover` |
 | `EligibilityRequired` | 3612 | the compliance configuration of a permissioned deployment has neither a policy nor SAC passthrough |
 | `RecoveryRequiresApprover` | 3613 | `recover` runs in a deployment without an approver |
 
