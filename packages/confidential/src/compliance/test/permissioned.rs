@@ -15,7 +15,6 @@ use crate::{
             self, compliance_config, deposit_approval_args, freeze, permissioned_config,
             recover_approval_args, set_compliance_config, set_permissioned_config,
             spender_transfer_approval_args, transfer_approval_args, unfreeze,
-            withdraw_approval_args,
         },
         ComplianceConfig, ComplianceError, ComplianceStorageKey, ConfidentialCompliance,
         ConfidentialComplianceClient, ConfidentialPermissioned, ConfidentialPermissionedClient,
@@ -948,6 +947,22 @@ fn current_deposit_args(f: &Flow, amount: i128) -> Vec<Val> {
     f.h.e.as_contract(&f.h.host, || deposit_approval_args(&f.h.e, &f.alice, &f.bob, amount))
 }
 
+/// Runs `withdraw(alice, alice, 100, data)` with exactly the sender's
+/// authorization.
+fn withdraw_unapproved(f: &Flow) {
+    let e = &f.h.e;
+    let data = withdraw_data(e);
+    let sender = invoke(
+        &f.h.host,
+        "withdraw",
+        (f.alice.clone(), f.alice.clone(), 100i128, data.clone()).into_val(e),
+        &[],
+    );
+    ConfidentialTokenClient::new(e, &f.h.host)
+        .mock_auths(&[MockAuth { address: &f.alice, invoke: &sender }])
+        .withdraw(&f.alice, &f.alice, &100, &data);
+}
+
 #[test]
 fn deposit_with_exact_approval_succeeds() {
     let f = approval_flow();
@@ -997,57 +1012,6 @@ fn approval_does_not_survive_approver_replacement() {
         &f.h.admin,
     );
     deposit_with(&f, 100, Some(stale));
-}
-
-#[test]
-#[should_panic(expected = "Error(Auth, InvalidAction)")]
-fn withdraw_approval_under_another_function_name_fails() {
-    // The exact `withdraw` tuple, authorized for `deposit`: only the
-    // function name differs from the passing case
-    // (`withdraw_approval_tuple_is_from_to_amount_payload`).
-    let f = approval_flow();
-    let e = &f.h.e;
-    let data = withdraw_data(e);
-    let sender = invoke(
-        &f.h.host,
-        "withdraw",
-        (f.alice.clone(), f.alice.clone(), 100i128, data.clone()).into_val(e),
-        &[],
-    );
-    let args: Vec<Val> =
-        (f.alice.clone(), f.alice.clone(), 100i128, withdraw_payload(e)).into_val(e);
-    let approval = invoke(&f.h.host, "deposit", args, &[]);
-    ConfidentialTokenClient::new(e, &f.h.host)
-        .mock_auths(&[
-            MockAuth { address: &f.alice, invoke: &sender },
-            MockAuth { address: &f.approver, invoke: &approval },
-        ])
-        .withdraw(&f.alice, &f.alice, &100, &data);
-}
-
-#[test]
-fn withdraw_with_exact_approval_succeeds() {
-    let f = approval_flow();
-    let e = &f.h.e;
-    let data = withdraw_data(e);
-    let sender = invoke(
-        &f.h.host,
-        "withdraw",
-        (f.alice.clone(), f.alice.clone(), 100i128, data.clone()).into_val(e),
-        &[],
-    );
-    let args = e.as_contract(&f.h.host, || {
-        withdraw_approval_args(e, &f.alice, &f.alice, 100, &withdraw_payload(e))
-    });
-    let approval = invoke(&f.h.host, "withdraw", args, &[]);
-    ConfidentialTokenClient::new(e, &f.h.host)
-        .mock_auths(&[
-            MockAuth { address: &f.alice, invoke: &sender },
-            MockAuth { address: &f.approver, invoke: &approval },
-        ])
-        .withdraw(&f.alice, &f.alice, &100, &data);
-
-    assert_eq!(StellarAssetClient::new(e, &f.h.sac_addr).balance(&f.alice), 1_100);
 }
 
 fn transfer_with(f: &Flow, approver_args: Option<Vec<Val>>) {
@@ -1181,26 +1145,6 @@ fn spender_transfer_with_exact_approval_succeeds() {
     });
 }
 
-/// Runs `withdraw(alice, alice, 100, data)` with the sender's authorization
-/// and an approver authorization over `approver_args`.
-fn withdraw_with(f: &Flow, approver_args: Vec<Val>) {
-    let e = &f.h.e;
-    let data = withdraw_data(e);
-    let sender = invoke(
-        &f.h.host,
-        "withdraw",
-        (f.alice.clone(), f.alice.clone(), 100i128, data.clone()).into_val(e),
-        &[],
-    );
-    let approval = invoke(&f.h.host, "withdraw", approver_args, &[]);
-    ConfidentialTokenClient::new(e, &f.h.host)
-        .mock_auths(&[
-            MockAuth { address: &f.alice, invoke: &sender },
-            MockAuth { address: &f.approver, invoke: &approval },
-        ])
-        .withdraw(&f.alice, &f.alice, &100, &data);
-}
-
 /// Runs `confidential_transfer_from(spender, alice, bob, data)` with the
 /// spender's authorization and an approver authorization over
 /// `approver_args`.
@@ -1241,15 +1185,6 @@ fn deposit_approval_tuple_is_from_to_amount_sequence() {
 }
 
 #[test]
-fn withdraw_approval_tuple_is_from_to_amount_payload() {
-    let f = approval_flow();
-    let e = &f.h.e;
-    let args: Vec<Val> =
-        (f.alice.clone(), f.alice.clone(), 100i128, withdraw_payload(e)).into_val(e);
-    withdraw_with(&f, args);
-}
-
-#[test]
 fn transfer_approval_tuple_is_from_to_payload_sequence() {
     let f = approval_flow();
     let e = &f.h.e;
@@ -1265,45 +1200,6 @@ fn spender_transfer_approval_tuple_is_spender_from_to_payload_sequence() {
         (spender.clone(), f.alice.clone(), f.bob.clone(), spender_transfer_payload(e), 0u32)
             .into_val(e);
     spender_transfer_with(&f, &spender, args);
-}
-
-#[test]
-#[should_panic(expected = "Error(Auth, InvalidAction)")]
-fn withdraw_approval_for_other_amount_fails() {
-    let f = approval_flow();
-    let e = &f.h.e;
-    let args: Vec<Val> =
-        (f.alice.clone(), f.alice.clone(), 99i128, withdraw_payload(e)).into_val(e);
-    withdraw_with(&f, args);
-}
-
-#[test]
-#[should_panic(expected = "Error(Auth, InvalidAction)")]
-fn withdraw_approval_for_other_recipient_fails() {
-    let f = approval_flow();
-    let e = &f.h.e;
-    let args: Vec<Val> = (f.alice.clone(), f.bob.clone(), 100i128, withdraw_payload(e)).into_val(e);
-    withdraw_with(&f, args);
-}
-
-#[test]
-#[should_panic(expected = "Error(Auth, InvalidAction)")]
-fn withdraw_approval_for_other_payload_fails() {
-    let f = approval_flow();
-    let e = &f.h.e;
-    let mut other = withdraw_payload(e);
-    other.c_spend_new = g_times(e, 2);
-    let args: Vec<Val> = (f.alice.clone(), f.alice.clone(), 100i128, other).into_val(e);
-    withdraw_with(&f, args);
-}
-
-#[test]
-#[should_panic(expected = "Error(Auth, InvalidAction)")]
-fn withdraw_approval_without_payload_fails() {
-    let f = approval_flow();
-    let e = &f.h.e;
-    let args: Vec<Val> = (f.alice.clone(), f.alice.clone(), 100i128).into_val(e);
-    withdraw_with(&f, args);
 }
 
 #[test]
@@ -1381,6 +1277,14 @@ fn deposit_approval_for_other_depositor_fails() {
 }
 
 #[test]
+fn withdraw_needs_no_approval() {
+    let f = approval_flow();
+    withdraw_unapproved(&f);
+
+    assert_eq!(StellarAssetClient::new(&f.h.e, &f.h.sac_addr).balance(&f.alice), 1_100);
+}
+
+#[test]
 fn set_spender_merge_and_revoke_need_no_approval() {
     let f = approval_flow();
     let e = &f.h.e;
@@ -1431,18 +1335,6 @@ fn approver_cannot_be_the_depositor() {
 
 #[test]
 #[should_panic(expected = "Error(Contract, #3611)")]
-fn approver_cannot_be_the_withdrawer() {
-    let h = setup();
-    let alice = Address::generate(&h.e);
-    configure(&h, Some(alice.clone()));
-    store_account(&h, &alice, AUDITOR, 1_000, 0);
-    // A distinct recipient, so the rule is triggered by `from` alone.
-    let other = Address::generate(&h.e);
-    run_hook(&h, 3, &alice, &other);
-}
-
-#[test]
-#[should_panic(expected = "Error(Contract, #3611)")]
 fn approver_cannot_be_the_spender() {
     let h = setup();
     let spender = Address::generate(&h.e);
@@ -1481,16 +1373,6 @@ fn approver_cannot_be_the_deposit_recipient() {
     store_account(&h, &approver, AUDITOR, 0, 0);
     let depositor = Address::generate(&h.e);
     run_hook(&h, 1, &depositor, &approver);
-}
-
-#[test]
-#[should_panic(expected = "Error(Contract, #3611)")]
-fn approver_cannot_be_the_withdraw_recipient() {
-    let h = setup();
-    let approver = Address::generate(&h.e);
-    configure(&h, Some(approver.clone()));
-    let alice = account(&h, AUDITOR);
-    run_hook(&h, 3, &alice, &approver);
 }
 
 #[test]
@@ -1535,12 +1417,15 @@ fn approver_cannot_be_the_spender_transfer_recipient() {
 
 #[test]
 fn approver_may_take_part_in_operations_outside_the_gate() {
-    // `set_spender`, `merge` and `revoke_spender` do not consult the approver.
+    // `withdraw`, `set_spender`, `merge` and `revoke_spender` do not consult
+    // the approver.
     let h = setup();
     let approver = Address::generate(&h.e);
     configure(&h, Some(approver.clone()));
     store_account(&h, &approver, AUDITOR, 0, 0);
     let other = account(&h, AUDITOR);
+    run_hook(&h, 3, &approver, &other);
+    run_hook(&h, 3, &other, &approver);
     run_hook(&h, 6, &approver, &other);
     run_hook(&h, 2, &approver, &other);
     run_hook(&h, 7, &approver, &other);
@@ -1561,46 +1446,6 @@ fn rejected_hook_leaves_commitments_unchanged() {
         assert_eq!(get_account(&h.e, &alice).spendable_commitment, g_times(&h.e, 1_000));
         assert_eq!(get_account(&h.e, &frozen).receiving_commitment, Grumpkin::identity(&h.e));
     });
-}
-
-/// Runs `withdraw(alice, recipient, 100, data)` with the sender's
-/// authorization and an approver authorization over `approver_args`.
-fn withdraw_to_with(f: &Flow, recipient: &Address, approver_args: Vec<Val>) {
-    let e = &f.h.e;
-    let data = withdraw_data(e);
-    let sender = invoke(
-        &f.h.host,
-        "withdraw",
-        (f.alice.clone(), recipient.clone(), 100i128, data.clone()).into_val(e),
-        &[],
-    );
-    let approval = invoke(&f.h.host, "withdraw", approver_args, &[]);
-    ConfidentialTokenClient::new(e, &f.h.host)
-        .mock_auths(&[
-            MockAuth { address: &f.alice, invoke: &sender },
-            MockAuth { address: &f.approver, invoke: &approval },
-        ])
-        .withdraw(&f.alice, recipient, &100, &data);
-}
-
-#[test]
-fn withdraw_to_another_address_binds_from_then_to() {
-    let f = approval_flow();
-    let e = &f.h.e;
-    let carol = Address::generate(e);
-    let args: Vec<Val> = (f.alice.clone(), carol.clone(), 100i128, withdraw_payload(e)).into_val(e);
-    withdraw_to_with(&f, &carol, args);
-    assert_eq!(StellarAssetClient::new(e, &f.h.sac_addr).balance(&carol), 100);
-}
-
-#[test]
-#[should_panic(expected = "Error(Auth, InvalidAction)")]
-fn withdraw_approval_with_from_and_to_swapped_fails() {
-    let f = approval_flow();
-    let e = &f.h.e;
-    let carol = Address::generate(e);
-    let args: Vec<Val> = (carol.clone(), f.alice.clone(), 100i128, withdraw_payload(e)).into_val(e);
-    withdraw_to_with(&f, &carol, args);
 }
 
 #[test]
@@ -1728,11 +1573,7 @@ fn recover_advances_only_the_recipient_sequence() {
 #[test]
 fn withdraw_advances_no_sequence() {
     let f = approval_flow();
-    let e = &f.h.e;
-    let args = e.as_contract(&f.h.host, || {
-        withdraw_approval_args(e, &f.alice, &f.alice, 100, &withdraw_payload(e))
-    });
-    withdraw_with(&f, args);
+    withdraw_unapproved(&f);
 
     assert_eq!(credit_sequence_of(&f.h, &f.alice), 0);
 }
@@ -1840,62 +1681,6 @@ fn try_hook(h: &Harness, op: Op, p: &Parties) -> Result<(), Error> {
 }
 
 // ################## P1: APPROVAL GATE ##################
-
-/// `withdraw(alice, alice, 100, data)` with the sender's entry and, when
-/// given, `approval` (entry point name, arguments) signed by `signer`.
-fn gate_withdraw(f: &Flow, signer: &Address, approval: Option<(&str, Vec<Val>)>) {
-    let e = &f.h.e;
-    let data = withdraw_data(e);
-    let sender = invoke(
-        &f.h.host,
-        "withdraw",
-        (f.alice.clone(), f.alice.clone(), 100i128, data.clone()).into_val(e),
-        &[],
-    );
-    let token = ConfidentialTokenClient::new(e, &f.h.host);
-    match approval {
-        None => token
-            .mock_auths(&[MockAuth { address: &f.alice, invoke: &sender }])
-            .withdraw(&f.alice, &f.alice, &100, &data),
-        Some((fn_name, args)) => {
-            let approval = invoke(&f.h.host, fn_name, args, &[]);
-            token
-                .mock_auths(&[
-                    MockAuth { address: &f.alice, invoke: &sender },
-                    MockAuth { address: signer, invoke: &approval },
-                ])
-                .withdraw(&f.alice, &f.alice, &100, &data)
-        }
-    }
-}
-
-fn exact_withdraw_args(f: &Flow) -> Vec<Val> {
-    let e = &f.h.e;
-    e.as_contract(&f.h.host, || {
-        withdraw_approval_args(e, &f.alice, &f.alice, 100, &withdraw_payload(e))
-    })
-}
-
-// Pins branch: on_withdraw -> require_approval / approver configured, no
-//   approver entry / Error(Auth, InvalidAction)
-// Verifies: INV-14
-#[test]
-#[should_panic(expected = "Error(Auth, InvalidAction)")]
-fn withdraw_without_approval_fails() {
-    let f = approval_flow();
-    gate_withdraw(&f, &f.approver, None);
-}
-
-// Pins branch: on_withdraw -> require_approval / the exact tuple signed by
-//   an address that is not the approver / Error(Auth, InvalidAction)
-// Verifies: INV-14
-#[test]
-#[should_panic(expected = "Error(Auth, InvalidAction)")]
-fn withdraw_approval_signed_by_another_address_fails() {
-    let f = approval_flow();
-    let outsider = Address::generate(&f.h.e);
-    gate_withdraw(&f, &outsider, Some(("withdraw", exact_withdraw_args(&f))));
-}
 
 /// `confidential_transfer_from(spender, alice, bob, data)` with the
 /// spender's entry and, when given, `approval` signed by `signer`.

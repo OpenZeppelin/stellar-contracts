@@ -271,7 +271,7 @@ A recovery resets the source to `(O, O)` ([Recovery Flow](#recovery-flow)), from
 
 The permissioned profile is the configuration for regulated assets whose issuer must see every balance and may have to enforce rules on them. It is delivered as `PermissionedHooks`, a `Hooks` implementation a deployment wires instead of `ComplianceHooks`, plus the `ConfidentialPermissioned` trait, which accepts only a `Hooks` type that implements the `PermissionedHooksType` marker. It adds one circuit, for [Recovery](#recovery), and changes no core entry point.
 
-The profile splits compliance by what the chain can see. Rules over public addresses (eligibility, freeze) run on-chain. Rules over hidden balances and amounts are evaluated off-chain by the issuer's compliance service, which holds the designated auditor key and therefore decrypts every operation; it either monitors and remediates, or, when configured as the approver, authorizes each deposit, withdrawal and transfer before it settles.
+The profile splits compliance by what the chain can see. Rules over public addresses (eligibility, freeze) run on-chain. Rules over hidden balances and amounts are evaluated off-chain by the issuer's compliance service, which holds the designated auditor key and therefore decrypts every operation; it either monitors and remediates, or, when configured as the approver, authorizes each deposit and transfer before it settles.
 
 ```rust
 struct PermissionedConfig {
@@ -293,19 +293,18 @@ The compliance service can monitor, approve and seize only what it can decrypt, 
 
 ### Approval Gate
 
-When `PermissionedConfig.approver` is set, `deposit`, `withdraw`, `confidential_transfer` and `confidential_transfer_from` additionally require the approver's authorization. The hook calls `approver.require_auth_for_args(args)` inside the token's own invocation, so the host binds the authorization to the network, to this contract and to the entry point being executed; `args` bind the rest:
+When `PermissionedConfig.approver` is set, `deposit`, `confidential_transfer` and `confidential_transfer_from` additionally require the approver's authorization. The hook calls `approver.require_auth_for_args(args)` inside the token's own invocation, so the host binds the authorization to the network, to this contract and to the entry point being executed; `args` bind the rest:
 
 | Entry point | `args` |
 |:---|:---|
 | `deposit` | `(from, to, amount, sequence)` |
-| `withdraw` | `(from, to, amount, payload)` |
 | `confidential_transfer` | `(from, to, payload, sequence)` |
 | `confidential_transfer_from` | `(spender, from, to, payload, sequence)` |
 | `recover` | `(from, to, payload, sequence)` |
 
 `payload` is the operation's decoded payload ([Interface](protocol/interface.md)), so an authorization covers one statement: any valid proof of it is acceptable, and no other payload is. The approver obtains the amount of a transfer from the recipient-auditor ciphertexts in that payload ([Per-Transfer Auditor Ciphertexts](protocol/auditing.md#per-transfer-auditor-ciphertexts)). `sequence` is `credit_sequence(to)`, the number of credits settled into `to` while an approver was set; every operation that carries it advances it.
 
-The approval is additional. The operation's own authorizer, its proof and every other gate are still required, and an approver cannot move, create or destroy value. `set_spender`, `merge` and `revoke_spender` change no ownership and require no approval. `clawback` is an administrative override and requires none either. `recover` requires it unconditionally ([Recovery](#recovery)).
+The approval is additional. The operation's own authorizer, its proof and every other gate are still required, and an approver cannot move, create or destroy value. `set_spender`, `merge` and `revoke_spender` change no ownership and require no approval. `withdraw` credits no confidential account and requires none either, so holders can exit while the approver is unavailable; a rule over outgoing value, such as a lockup or a limit on outgoing volume, therefore binds transfers but not withdrawals. A deployment that needs it on withdrawals calls `require_approval` from its own `on_withdraw` ([Customizing the Hooks Trait](#customizing-the-hooks-trait)); such a `Hooks` type keeps every check of `PermissionedHooks` and may implement `PermissionedHooksType`. `clawback` is an administrative override and requires no approval. `recover` requires it unconditionally ([Recovery](#recovery)).
 
 **Revocation.** The contract keeps no record of authorizations: an authorization is spent by its nonce and lapses at its expiry ledger, both chosen by the approver. To void outstanding authorizations before they lapse, the deployment replaces the approver through `set_permissioned_config`, or the approver rotates the key its authorizations are checked against, since the host checks them against the approver's signers when the operation executes. Disabling and re-enabling the same approver does not void them, and credits settled while the gate is disabled advance no sequence. A change of the compliance configuration voids nothing either; the freeze, policy and SAC gates are evaluated at execution.
 

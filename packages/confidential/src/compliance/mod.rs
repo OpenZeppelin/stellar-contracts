@@ -25,9 +25,9 @@
 //! A regulated deployment wires [`PermissionedHooks`] instead of
 //! [`ComplianceHooks`] and implements [`ConfidentialPermissioned`]. The profile
 //! adds a designated auditor every account must bind to, an optional approver
-//! whose authorization deposits, withdrawals and transfers additionally
-//! require, and the recovery of a frozen account's whole balance into another
-//! account without revealing it. See `docs/compliance.md#permissioned-profile`.
+//! whose authorization deposits and transfers additionally require, and the
+//! recovery of a frozen account's whole balance into another account without
+//! revealing it. See `docs/compliance.md#permissioned-profile`.
 //!
 //! Deployments that never write a configuration pay one instance-storage read
 //! per operation: [`ComplianceHooks`] returns early when
@@ -338,9 +338,9 @@ pub trait ConfidentialPermissioned:
     ///
     /// * `e` - Access to the Soroban environment.
     /// * `auditor_id` - The only auditor id accounts may be bound to.
-    /// * `approver` - The address whose authorization deposits, withdrawals,
-    ///   transfers and recoveries additionally require, or `None` to disable
-    ///   the approval gate and recovery.
+    /// * `approver` - The address whose authorization deposits, transfers and
+    ///   recoveries additionally require, or `None` to disable the approval
+    ///   gate and recovery.
     /// * `operator` - The address authorizing this call.
     ///
     /// # Errors
@@ -579,11 +579,12 @@ impl Hooks for ComplianceHooks {
 ///    accounts registered must freeze those bound to another auditor first
 ///    (`docs/compliance.md#designated-auditor`).
 /// 3. **Approval gate.** When an approver is configured, `on_deposit`,
-///    `on_withdraw`, `on_transfer` and `on_spender_transfer` additionally
-///    require its authorization over the parties, the operation's payload and,
-///    for a credit, the recipient's credit sequence, which the credit then
-///    advances (see [`storage::require_approval`] and
-///    [`storage::advance_credit_sequence`]).
+///    `on_transfer` and `on_spender_transfer` additionally require its
+///    authorization over the parties, the operation's payload and the
+///    recipient's credit sequence, which the credit then advances (see
+///    [`storage::require_approval`] and [`storage::advance_credit_sequence`]).
+///    `on_withdraw` credits no confidential account and requires none, so
+///    holders can exit while the approver is unavailable.
 /// 4. **Spender.** The spender of a delegated flow passes the freeze, policy
 ///    and SAC gates, not the policy gate alone: a frozen or unauthorized party
 ///    must not direct regulated value. `on_revoke_spender` still gates only the
@@ -621,16 +622,16 @@ impl Hooks for PermissionedHooks {
         storage::gate_account(e, account, &config);
     }
 
-    fn on_withdraw(e: &Env, from: &Address, to: &Address, amount: i128, payload: &WithdrawPayload) {
-        let (config, permissioned) = storage::permissioned_context(e);
+    fn on_withdraw(
+        e: &Env,
+        from: &Address,
+        to: &Address,
+        _amount: i128,
+        _payload: &WithdrawPayload,
+    ) {
+        let (config, _) = storage::permissioned_context(e);
         storage::gate_account(e, from, &config);
         storage::gate_account(e, to, &config);
-        storage::require_approval(
-            e,
-            &permissioned,
-            &[from, to],
-            storage::withdraw_approval_args(e, from, to, amount, payload),
-        );
     }
 
     fn on_transfer(e: &Env, from: &Address, to: &Address, payload: &TransferPayload) {

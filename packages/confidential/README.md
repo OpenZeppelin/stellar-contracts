@@ -77,7 +77,7 @@ Stores one UltraHonk verification key per [`CircuitType`]. Updating a VK is **so
 
 A turnkey [`Hooks`] implementation layering deployer-configurable controls on top of the token: per-account freezing, SAC `authorized()` passthrough, and an optional external authorization policy. Wire as `type Hooks = ComplianceHooks;`. See [`docs/compliance.md`](./docs/compliance.md) for the specification.
 
-For regulated assets the module also provides the permissioned profile: `PermissionedHooks`, which binds every account to a designated auditor and can require an approver's authorization for deposits, withdrawals and transfers. See [Permissioned Profile](./docs/compliance.md#permissioned-profile).
+For regulated assets the module also provides the permissioned profile: `PermissionedHooks`, which binds every account to a designated auditor and can require an approver's authorization for deposits and transfers. See [Permissioned Profile](./docs/compliance.md#permissioned-profile).
 
 ### `circuits`
 

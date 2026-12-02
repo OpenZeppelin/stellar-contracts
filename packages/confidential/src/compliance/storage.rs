@@ -18,7 +18,7 @@ use crate::{
         set_commitments, verify,
     },
     verifier::CircuitType,
-    SpenderTransferPayload, TransferPayload, WithdrawPayload,
+    SpenderTransferPayload, TransferPayload,
 };
 
 // ################## TYPES ##################
@@ -83,9 +83,8 @@ pub struct PermissionedConfig {
     /// The only auditor id accounts of this token may be bound to. Set by
     /// the first [`set_permissioned_config`] call and immutable afterwards.
     pub auditor_id: u32,
-    /// Address whose authorization deposits, withdrawals, transfers and
-    /// recoveries additionally require. `None` disables the approval gate and
-    /// recovery.
+    /// Address whose authorization deposits, transfers and recoveries
+    /// additionally require. `None` disables the approval gate and recovery.
     pub approver: Option<Address>,
 }
 
@@ -475,9 +474,9 @@ pub fn force_revoke_spender(e: &Env, account: &Address, spender: &Address) {
 ///
 /// * `e` - Access to the Soroban environment.
 /// * `auditor_id` - The only auditor id accounts of this token may be bound to.
-/// * `approver` - The address whose authorization deposits, withdrawals,
-///   transfers and recoveries additionally require, or `None` to disable the
-///   approval gate and recovery.
+/// * `approver` - The address whose authorization deposits, transfers and
+///   recoveries additionally require, or `None` to disable the approval gate
+///   and recovery.
 ///
 /// # Errors
 ///
@@ -735,26 +734,6 @@ pub fn advance_credit_sequence(e: &Env, permissioned: &PermissionedConfig, accou
 /// * `amount` - The public amount.
 pub fn deposit_approval_args(e: &Env, from: &Address, to: &Address, amount: i128) -> Vec<Val> {
     (from.clone(), to.clone(), amount, credit_sequence(e, to)).into_val(e)
-}
-
-/// Approval arguments of a `withdraw`: `(from, to, amount, payload)`.
-/// See [`deposit_approval_args`].
-///
-/// # Arguments
-///
-/// * `e` - Access to the Soroban environment.
-/// * `from` - The debited confidential account.
-/// * `to` - The address receiving the underlying asset.
-/// * `amount` - The public amount.
-/// * `payload` - The decoded withdraw payload.
-pub fn withdraw_approval_args(
-    e: &Env,
-    from: &Address,
-    to: &Address,
-    amount: i128,
-    payload: &WithdrawPayload,
-) -> Vec<Val> {
-    (from.clone(), to.clone(), amount, payload.clone()).into_val(e)
 }
 
 /// Approval arguments of a `confidential_transfer`:
