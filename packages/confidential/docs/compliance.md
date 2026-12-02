@@ -96,7 +96,7 @@ The policy address is rotatable via `set_compliance_config` ([Interface Summary]
 
 ## Customizing the Hooks Trait
 
-The compliance surface of [Contract-Level Freeze](#contract-level-freeze) and [Policy Contract](#policy-contract) is delivered as `ComplianceHooks`, a turnkey implementation of the contract's `Hooks` trait. Deployments that need behaviour beyond the default gating — for example, the deposit-side policies sketched below — replace `ComplianceHooks` with a bespoke `Hooks` impl. The custom impl typically delegates to the same primitives the default uses (`storage::gate_account`, `storage::check_policy`, `storage::check_sac`) and only overrides the callbacks that require non-default semantics.
+The compliance surface of [Contract-Level Freeze](#contract-level-freeze) and [Policy Contract](#policy-contract) is delivered as `ComplianceHooks`, a turnkey implementation of the contract's `Hooks` trait. Deployments that need behaviour beyond the default gating — for example, the deposit-side policies sketched below — replace `ComplianceHooks` with a bespoke `Hooks` impl. The custom impl typically delegates to the same primitives the default uses (`storage::gate_account`, `storage::check_policy`, `storage::check_sac`). `Hooks` has no default bodies, so every callback that keeps the default gating forwards to `ComplianceHooks` explicitly.
 
 `deposit` is the canonical entry point for customization because it is the only operation where `from` may legitimately be an address that has never registered with the contract (the depositor only needs to hold the underlying SEP-41). The default `ComplianceHooks::on_deposit` gates both `from` and `to` unconditionally, which means every depositor must first register and pass the policy gate. Deployments that need other semantics override `on_deposit`.
 
@@ -118,7 +118,45 @@ impl Hooks for PermissiveDepositHooks {
         storage::gate_account(e, to, &config);
     }
 
-    // …other callbacks delegate to ComplianceHooks defaults…
+    fn on_register(e: &Env, account: &Address, auditor_id: u32, payload: &RegisterPayload) {
+        ComplianceHooks::on_register(e, account, auditor_id, payload);
+    }
+
+    fn on_merge(e: &Env, account: &Address) {
+        ComplianceHooks::on_merge(e, account);
+    }
+
+    fn on_withdraw(e: &Env, from: &Address, to: &Address, amount: i128, payload: &WithdrawPayload) {
+        ComplianceHooks::on_withdraw(e, from, to, amount, payload);
+    }
+
+    fn on_transfer(e: &Env, from: &Address, to: &Address, payload: &TransferPayload) {
+        ComplianceHooks::on_transfer(e, from, to, payload);
+    }
+
+    fn on_spender_transfer(
+        e: &Env,
+        spender: &Address,
+        from: &Address,
+        to: &Address,
+        payload: &SpenderTransferPayload,
+    ) {
+        ComplianceHooks::on_spender_transfer(e, spender, from, to, payload);
+    }
+
+    fn on_set_spender(
+        e: &Env,
+        account: &Address,
+        spender: &Address,
+        live_until_ledger: u32,
+        payload: &SetSpenderPayload,
+    ) {
+        ComplianceHooks::on_set_spender(e, account, spender, live_until_ledger, payload);
+    }
+
+    fn on_revoke_spender(e: &Env, account: &Address, spender: &Address) {
+        ComplianceHooks::on_revoke_spender(e, account, spender);
+    }
 }
 ```
 
@@ -137,7 +175,7 @@ impl Hooks for SelfDepositOnlyHooks {
         ComplianceHooks::on_deposit(e, from, to, amount);
     }
 
-    // …other callbacks delegate to ComplianceHooks defaults…
+    // …the other seven callbacks forward to ComplianceHooks, as in Permit Unregistered Deposits…
 }
 ```
 
@@ -151,7 +189,7 @@ At `register`, the account owner chooses which `auditor_id` the account binds to
 
 ```rust
 impl Hooks for ApprovedAuditorHooks {
-    fn on_register(e: &Env, account: &Address, auditor_id: u32, payload: Val) {
+    fn on_register(e: &Env, account: &Address, auditor_id: u32, payload: &RegisterPayload) {
         let approved: Vec<u32> = e
             .storage()
             .instance()
@@ -163,11 +201,15 @@ impl Hooks for ApprovedAuditorHooks {
         ComplianceHooks::on_register(e, account, auditor_id, payload);
     }
 
-    // …other callbacks delegate to ComplianceHooks defaults…
+    // …the other seven callbacks forward to ComplianceHooks, as in Permit Unregistered Deposits…
 }
 ```
 
 `ApprovedAuditors` is a deployment-maintained instance-storage allowlist (populated at construction or through an admin entry point) and `AuditorNotApproved` a deployment-defined error. Because `auditor_id` is immutable once the account is registered ([Account Data Model](protocol/account-state.md#account-data-model)), this gate is the single point where a deployment controls which auditors may ever observe an account's flows.
+
+### Overriding Entry Points
+
+Hooks run before the state change, so logic that must run after it requires overriding the `ConfidentialToken` entry point instead. The override calls the matching `Self::Hooks` callback before the `storage` function, as the default body does. One that omits the call runs the operation ungated, and no trait bound detects it: the `PermissionedHooksType` bound of `ConfidentialPermissioned` constrains the wired type, not the calls.
 
 ---
 

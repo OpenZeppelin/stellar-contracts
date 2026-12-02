@@ -690,7 +690,9 @@ impl Hooks for PermissionedHooks {
 /// [`ConfidentialToken::Hooks`].
 ///
 /// A custom [`Hooks`] type implements it only when it keeps every check of
-/// [`PermissionedHooks`].
+/// [`PermissionedHooks`]. The bound constrains the wired type, not the calls:
+/// an overridden [`ConfidentialToken`] entry point must still invoke
+/// `Self::Hooks`.
 pub trait PermissionedHooksType {}
 
 impl PermissionedHooksType for PermissionedHooks {}
