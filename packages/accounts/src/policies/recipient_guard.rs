@@ -55,9 +55,8 @@
 //!   recipient, including one added to the rule later. This policy only
 //!   requires that at least one signer authenticated; combine it with a
 //!   threshold policy when a rule has several signers. A `Delegated` signer
-//!   that is itself the direct caller, or that authorizes back into the smart
-//!   account, can pass without a signature, so the agent's signer should be an
-//!   `External` key.
+//!   that authorizes back into the smart account can pass without a signature,
+//!   so the agent's signer should be an `External` key.
 //! - **Removal.** After `remove_policy` the rule falls back to plain signer
 //!   matching, and its signers can call any function of the token. Remove the
 //!   agent's rule with `remove_context_rule` instead.

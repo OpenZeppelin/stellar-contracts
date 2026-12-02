@@ -162,7 +162,7 @@ The account calls `uninstall` on the policy, which deletes the allowlist. Removi
 
 - **Only the agent's rule.** The policy restricts the rule it is installed on. If the agent's key is also a signer of another rule, such as a `Default` rule without this policy, the agent can pay anyone through that rule. Keep the agent's key in its own rule only.
 - **Rules on the policy contract.** A rule that admits a call on the policy contract can call `add_recipient`, `remove_recipient` and `uninstall`, so it can list any address and holds the agent's full spending authority. Keep such a rule at least as strict as the admin rule, and never give it the agent's key.
-- **Signers.** Every authenticated signer of the agent rule can pay a listed recipient, including one added to the rule later. The policy only requires one authenticated signer, so add a threshold policy when the rule has several. A `Delegated` signer that is itself the direct caller, or that authorizes back into the account, can pass without a signature, so give the agent an `External` key.
+- **Signers.** Every authenticated signer of the agent rule can pay a listed recipient, including one added to the rule later. The policy only requires one authenticated signer, so add a threshold policy when the rule has several. A `Delegated` signer that authorizes back into the account can pass without a signature, so give the agent an `External` key.
 - **Amounts.** The policy does not limit how much the agent pays a listed recipient. Add a spending limit policy to the same rule to cap it.
 - **Upgrades.** The example contract is not upgradeable. Whoever can upgrade a deployment of this policy can change the checks for every smart account that uses it.
 
