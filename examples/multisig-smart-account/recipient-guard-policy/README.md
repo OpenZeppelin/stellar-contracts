@@ -127,7 +127,7 @@ AuthPayload {
 }
 ```
 
-The account verifies the signature and runs every policy of rule 1. When this policy rejects the transfer inside `__check_auth`, simulation fails with `Error(Auth, InvalidAction)`, and the diagnostic events show the policy's code, usually `RecipientNotAllowed` (3246). No funds move.
+The account verifies the signature and runs every policy of rule 1. When this policy rejects the transfer inside `__check_auth`, simulation fails with an auth error. No funds move.
 
 A successful payment emits `recipient_guard_enforced` with the account, the rule ID, the token and function, the matched recipient and the amount, next to the token's own `transfer` event.
 
@@ -156,7 +156,7 @@ To stop the agent, the owner removes its rule through the admin rule:
 stellar contract invoke --id $ACCOUNT -- remove_context_rule --context_rule_id 1
 ```
 
-The account calls `uninstall` on the policy, which deletes the allowlist. Removing only the policy with `remove_policy` leaves the rule in place without it: the rule then falls back to plain signer matching, and the agent can call any function of the token, `approve` included, and pay anyone. Remove the whole rule instead.
+The account calls `uninstall` on the policy, which deletes the allowlist. Removing only the policy with `remove_policy` leaves the rule in place without it. If it was the rule's only policy, the rule then falls back to plain signer matching, and the agent can call any function of the token, `approve` included, and pay anyone. Other policies on the rule, such as `spending_limit`, keep applying, but `spending_limit` does not limit the recipients, so the agent can pay anyone up to the limit. Remove the whole rule instead.
 
 ## Safety
 
@@ -175,5 +175,5 @@ The account calls `uninstall` on the policy, which deletes the allowlist. Removi
 | Listing `{ address: X, id: None }` for an exchange deposit with a muxed ID | Payments to the muxed address fail with `RecipientNotAllowed` (3246) | List `{ address: X, id: Some(n) }` |
 | Installing the policy on a `Default` rule | `OnlyCallContractAllowed` (3242) | Scope the agent rule to `CallContract(token)` |
 | Expecting the policy to cap amounts | A listed recipient can receive the whole balance of the token | Add a spending limit policy to the agent rule |
-| Removing the policy with `remove_policy` and keeping the rule | The agent can pay anyone and call `approve` | Remove the agent rule with `remove_context_rule` |
+| Removing the policy with `remove_policy` and keeping the rule | If it was the rule's only policy, the agent can pay anyone and call `approve`. Other policies, such as `spending_limit`, keep applying, but the agent can pay anyone those policies allow | Remove the agent rule with `remove_context_rule` |
 | Using a deployment that someone can upgrade | The upgrader controls the checks for every account using it | Deploy this crate, which has no upgrade path, and verify a shared deployment's Wasm |

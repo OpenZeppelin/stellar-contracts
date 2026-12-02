@@ -57,9 +57,11 @@
 //!   threshold policy when a rule has several signers. A `Delegated` signer
 //!   that authorizes back into the smart account can pass without a signature,
 //!   so the agent's signer should be an `External` key.
-//! - **Removal.** After `remove_policy` the rule falls back to plain signer
-//!   matching, and its signers can call any function of the token. Remove the
-//!   agent's rule with `remove_context_rule` instead.
+//! - **Removal.** When this policy is the rule's only policy, the rule falls
+//!   back to plain signer matching after `remove_policy`, and its signers can
+//!   call any function of the token. Other policies on the rule, such as
+//!   `spending_limit`, keep applying, but `spending_limit` does not limit the
+//!   recipients. Remove the agent's rule with `remove_context_rule` instead.
 use soroban_sdk::{
     auth::{Context, ContractContext},
     contracterror, contractevent, contracttype, panic_with_error, symbol_short, Address, Env,
@@ -96,7 +98,7 @@ pub struct RecipientGuardAccountParams {
 #[contracttype]
 pub enum RecipientGuardStorageKey {
     /// Allowlist of a smart account's context rule.
-    AccountContext(Address, u32), // Persistent
+    Recipients(Address, u32), // Persistent
 }
 
 // ################## ERRORS ##################
@@ -114,8 +116,12 @@ pub enum RecipientGuardError {
     OnlyCallContractAllowed = 3242,
     /// The context rule targets the smart account or this policy contract.
     InvalidRuleTarget = 3243,
-    /// The context is not an allowed transfer, no signer authenticated, or an
-    /// allowlist entry is malformed.
+    /// In [`enforce`]: no signer authenticated, the rule is not a
+    /// `CallContract` rule, or the context is not a `transfer` call on the
+    /// rule's token with three arguments, `from` equal to the smart account,
+    /// an `i128` amount and an address `to`. In [`install`]: an element of the
+    /// allowlist does not decode as a [`Recipient`]. An entry that decodes but
+    /// can never match, such as a contract address with an `id`, is accepted.
     NotAllowed = 3244,
     /// The transfer amount is not positive.
     InvalidAmount = 3245,
@@ -349,7 +355,7 @@ pub fn emit_recipient_removed(
 /// * [`RecipientGuardError::NotInstalled`] - When the policy is not installed
 ///   for the smart account and context rule.
 pub fn get_recipients(e: &Env, context_rule_id: u32, smart_account: &Address) -> Vec<Recipient> {
-    let key = RecipientGuardStorageKey::AccountContext(smart_account.clone(), context_rule_id);
+    let key = RecipientGuardStorageKey::Recipients(smart_account.clone(), context_rule_id);
     e.storage()
         .persistent()
         .get(&key)
@@ -475,8 +481,8 @@ pub fn enforce(
 ///   than [`MAX_RECIPIENTS`] entries.
 /// * [`RecipientGuardError::RecipientAlreadyListed`] - When the allowlist holds
 ///   a duplicate entry.
-/// * [`RecipientGuardError::NotAllowed`] - When an allowlist entry is not a
-///   valid [`Recipient`].
+/// * [`RecipientGuardError::NotAllowed`] - When an allowlist element does not
+///   decode as a [`Recipient`].
 ///
 /// # Events
 ///
@@ -503,7 +509,7 @@ pub fn install(
         panic_with_error!(e, RecipientGuardError::InvalidRuleTarget)
     }
 
-    let key = RecipientGuardStorageKey::AccountContext(smart_account.clone(), context_rule.id);
+    let key = RecipientGuardStorageKey::Recipients(smart_account.clone(), context_rule.id);
     if e.storage().persistent().has(&key) {
         panic_with_error!(e, RecipientGuardError::AlreadyInstalled)
     }
@@ -555,7 +561,7 @@ pub fn install(
 pub fn uninstall(e: &Env, context_rule: &ContextRule, smart_account: &Address) {
     smart_account.require_auth();
 
-    let key = RecipientGuardStorageKey::AccountContext(smart_account.clone(), context_rule.id);
+    let key = RecipientGuardStorageKey::Recipients(smart_account.clone(), context_rule.id);
     if !e.storage().persistent().has(&key) {
         panic_with_error!(e, RecipientGuardError::NotInstalled)
     }
@@ -610,7 +616,7 @@ pub fn add_recipient(
     }
     recipients.push_back(recipient.clone());
 
-    let key = RecipientGuardStorageKey::AccountContext(smart_account.clone(), context_rule_id);
+    let key = RecipientGuardStorageKey::Recipients(smart_account.clone(), context_rule_id);
     e.storage().persistent().set(&key, &recipients);
 
     emit_recipient_added(e, smart_account, context_rule_id, recipient);
@@ -655,7 +661,7 @@ pub fn remove_recipient(
         .unwrap_or_else(|| panic_with_error!(e, RecipientGuardError::RecipientNotListed));
     recipients.remove(index);
 
-    let key = RecipientGuardStorageKey::AccountContext(smart_account.clone(), context_rule_id);
+    let key = RecipientGuardStorageKey::Recipients(smart_account.clone(), context_rule_id);
     e.storage().persistent().set(&key, &recipients);
 
     emit_recipient_removed(e, smart_account, context_rule_id, recipient);

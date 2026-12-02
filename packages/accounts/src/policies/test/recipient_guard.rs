@@ -273,7 +273,7 @@ impl Fixture {
     }
 
     fn key(&self) -> RecipientGuardStorageKey {
-        RecipientGuardStorageKey::AccountContext(self.account.clone(), RULE_ID)
+        RecipientGuardStorageKey::Recipients(self.account.clone(), RULE_ID)
     }
 
     fn ttl(&self) -> u32 {
