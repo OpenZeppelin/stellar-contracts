@@ -5,7 +5,7 @@ use soroban_sdk::{
         Context, ContractContext, ContractExecutable, CreateContractHostFnContext,
         CreateContractWithConstructorHostFnContext,
     },
-    contract,
+    contract, contractimpl, map, symbol_short,
     testutils::{
         storage::{Instance as _, Persistent as _},
         Address as _, Events, Ledger, MuxedAddress as _,
@@ -17,8 +17,13 @@ use soroban_sdk::{
 use stellar_test_utils::{assert_events_and_return_within, LIBRARY_HEADROOM_PERCENT};
 
 use crate::{
-    policies::{recipient_guard::*, EnforcedContext},
-    smart_account::{ContextRule, ContextRuleType, Signer},
+    policies::{
+        recipient_guard::*,
+        spending_limit::{self, SpendingLimitAccountParams, SpendingLimitError},
+        EnforcedContext, Policy,
+    },
+    smart_account::{get_context_rule, ContextRule, ContextRuleType, Signer},
+    testutils::PolicyTestHarness,
 };
 
 #[contract]
@@ -26,6 +31,93 @@ struct MockContract;
 
 const RULE_ID: u32 = 1;
 const AMOUNT: i128 = 100;
+const SIGNER_SEEDS: [[u8; 32]; 2] = [[1; 32], [2; 32]];
+const SPENDING_PARAMS: SpendingLimitAccountParams =
+    SpendingLimitAccountParams { spending_limit: 10, period_ledgers: 100 };
+
+#[contract]
+struct RecipientGuardPolicy;
+
+#[contractimpl]
+impl Policy for RecipientGuardPolicy {
+    type AccountParams = RecipientGuardAccountParams;
+
+    fn install(e: &Env, params: Self::AccountParams, rule: ContextRule, account: Address) {
+        install(e, &params, &rule, &account);
+    }
+
+    fn enforce(
+        e: &Env,
+        context: Context,
+        signers: Vec<Signer>,
+        rule: ContextRule,
+        account: Address,
+    ) {
+        enforce(e, &context, &signers, &rule, &account);
+    }
+
+    fn uninstall(e: &Env, rule: ContextRule, account: Address) {
+        uninstall(e, &rule, &account);
+    }
+}
+
+#[contract]
+struct SpendingLimitPolicy;
+
+#[contractimpl]
+impl Policy for SpendingLimitPolicy {
+    type AccountParams = SpendingLimitAccountParams;
+
+    fn install(e: &Env, params: Self::AccountParams, rule: ContextRule, account: Address) {
+        spending_limit::install(e, &params, &rule, &account);
+    }
+
+    fn enforce(
+        e: &Env,
+        context: Context,
+        signers: Vec<Signer>,
+        rule: ContextRule,
+        account: Address,
+    ) {
+        spending_limit::enforce(e, &context, &signers, &rule, &account);
+    }
+
+    fn uninstall(e: &Env, rule: ContextRule, account: Address) {
+        spending_limit::uninstall(e, &rule, &account);
+    }
+}
+
+/// Installation parameters for the allowlist `[recipient]`.
+fn allowlist(e: &Env, recipient: &Address) -> Val {
+    RecipientGuardAccountParams { recipients: vec![e, plain(recipient)] }.into_val(e)
+}
+
+fn transfer_context(
+    e: &Env,
+    token: &Address,
+    sender: &Address,
+    recipient: &Address,
+    amount: i128,
+) -> Context {
+    Context::Contract(ContractContext {
+        contract: token.clone(),
+        fn_name: symbol_short!("transfer"),
+        args: vec![e, sender.into_val(e), recipient.into_val(e), amount.into_val(e)],
+    })
+}
+
+/// A test account whose rule on `token` has only recipient-guard, with the
+/// allowlist `[recipient]`.
+fn guarded_account(
+    e: &Env,
+    guard: &Address,
+    token: &Address,
+    recipient: &Address,
+) -> PolicyTestHarness {
+    PolicyTestHarness::new(e, &ContextRuleType::CallContract(token.clone()), &SIGNER_SEEDS, |_| {
+        map![e, (guard.clone(), allowlist(e, recipient))]
+    })
+}
 
 struct Fixture {
     e: Env,
@@ -491,18 +583,74 @@ fn enforce_on_default_rule_panics() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #3244)")] // RecipientGuardError::NotAllowed
-fn enforce_no_signers_panics() {
-    let f = Fixture::installed();
-    f.enforce_full(&f.transfer(f.to_plain(&f.x), AMOUNT), &Vec::new(&f.e), &f.rule, &f.account);
+fn enforce_no_signers_fails() {
+    let e = Env::default();
+    let guard = e.register(RecipientGuardPolicy, ());
+    let token = Address::generate(&e);
+    let x = account_address(&e);
+    let harness = guarded_account(&e, &guard, &token, &x);
+    let transfer = transfer_context(&e, &token, harness.account(), &x, AMOUNT);
+
+    assert_eq!(
+        harness.try_check_auth(transfer.clone(), &[]),
+        Err(RecipientGuardError::NotAllowed.into())
+    );
+    assert_eq!(harness.try_check_auth(transfer, &[0]), Ok(()));
 }
 
 #[test]
 fn enforce_two_signers_works() {
-    let f = Fixture::installed();
-    let mut signers = f.rule.signers.clone();
-    signers.push_back(Signer::Delegated(Address::generate(&f.e)));
-    f.enforce_full(&f.transfer(f.to_plain(&f.x), AMOUNT), &signers, &f.rule, &f.account);
+    let e = Env::default();
+    let guard = e.register(RecipientGuardPolicy, ());
+    let token = Address::generate(&e);
+    let x = account_address(&e);
+    let harness = guarded_account(&e, &guard, &token, &x);
+    let transfer = transfer_context(&e, &token, harness.account(), &x, AMOUNT);
+
+    assert_eq!(harness.try_check_auth(transfer, &[0, 1]), Ok(()));
+}
+
+#[test]
+fn enforce_composes_with_spending_limit() {
+    let e = Env::default();
+    e.ledger().set_sequence_number(100);
+    // Rule creation takes policy addresses in map key order. Register the
+    // spending policy at the lower address so it writes before the guard
+    // rejects.
+    let mut policy_addresses = [Address::generate(&e), Address::generate(&e)];
+    policy_addresses.sort();
+    let [spending, guard] = policy_addresses;
+    e.register_at(&spending, SpendingLimitPolicy, ());
+    e.register_at(&guard, RecipientGuardPolicy, ());
+
+    let token = Address::generate(&e);
+    let x = account_address(&e);
+    let y = account_address(&e);
+    let harness = PolicyTestHarness::new(
+        &e,
+        &ContextRuleType::CallContract(token.clone()),
+        &SIGNER_SEEDS,
+        |_| {
+            map![
+                &e,
+                (spending.clone(), SPENDING_PARAMS.into_val(&e)),
+                (guard.clone(), allowlist(&e, &x)),
+            ]
+        },
+    );
+    let rule = e.as_contract(harness.account(), || get_context_rule(&e, harness.context_rule_id()));
+    assert_eq!(rule.policies, vec![&e, spending, guard]);
+    let pay = |to: &Address, amount| {
+        harness.try_check_auth(transfer_context(&e, &token, harness.account(), to, amount), &[0])
+    };
+
+    assert_eq!(pay(&x, 6), Ok(()));
+    assert_eq!(pay(&x, 5), Err(SpendingLimitError::SpendingLimitExceeded.into()));
+    // spending_limit records 4 before the guard rejects; the failed check
+    // rolls that back, so 4 more to x still fits the limit of 10.
+    assert_eq!(pay(&y, 4), Err(RecipientGuardError::RecipientNotAllowed.into()));
+    assert_eq!(pay(&x, 4), Ok(()));
+    assert_eq!(pay(&x, 1), Err(SpendingLimitError::SpendingLimitExceeded.into()));
 }
 
 #[test]
@@ -592,10 +740,28 @@ fn enforce_uses_the_list_of_its_own_account() {
 // ################## ENFORCE ORDER ##################
 
 #[test]
-#[should_panic(expected = "Error(Contract, #3244)")] // RecipientGuardError::NotAllowed
 fn enforce_signers_checked_before_installation() {
-    let f = Fixture::new();
-    f.enforce_full(&f.transfer(f.to_plain(&f.x), AMOUNT), &Vec::new(&f.e), &f.rule, &f.account);
+    let e = Env::default();
+    let guard = e.register(RecipientGuardPolicy, ());
+    let token = Address::generate(&e);
+    let x = account_address(&e);
+    let harness = guarded_account(&e, &guard, &token, &x);
+    // Keep the policy on the rule but drop its entry, as a direct uninstall
+    // by the account does.
+    let rule = e.as_contract(harness.account(), || get_context_rule(&e, harness.context_rule_id()));
+    e.as_contract(harness.account(), || {
+        RecipientGuardPolicyClient::new(&e, &guard).uninstall(&rule, harness.account())
+    });
+    let transfer = transfer_context(&e, &token, harness.account(), &x, AMOUNT);
+
+    assert_eq!(
+        harness.try_check_auth(transfer.clone(), &[]),
+        Err(RecipientGuardError::NotAllowed.into())
+    );
+    assert_eq!(
+        harness.try_check_auth(transfer, &[0]),
+        Err(RecipientGuardError::NotInstalled.into())
+    );
 }
 
 #[test]
