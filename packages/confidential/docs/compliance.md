@@ -374,6 +374,17 @@ Like `clawback`, it invokes no `Hooks` callback.
 
 `to`'s owner and auditor apply the event as a `Transfer` received ([Wallet State and Recovery](protocol/wallet-state.md#update-rules)). `from`'s openings become `(0, 0)` on both sides, and its history restarts at the event as at `Register` ([Recovery](protocol/wallet-state.md#recovery)).
 
+### Differences from the RWA Token
+
+The profile shares no code with the library's RWA token (`stellar_tokens::rwa`): it has no identity registry, claim verification or compliance module, and eligibility is whatever the [Policy Contract](#policy-contract) or the SAC decides. Where both define the same behaviour, they differ:
+
+| | RWA token | Permissioned profile |
+|:---|:---|:---|
+| Freeze on recovery | The old account need not be frozen; its freeze, a partially frozen amount included, carries over to the new account | `from` must be frozen; `to` must be unfrozen and stays unfrozen |
+| Identity on recovery | The new account must be the recovery target the identity verifier holds for the old one | Not checked; the operator and the approver decide |
+| Authorization of recovery | The operator | The operator and the approver; a deployment without an approver cannot recover |
+| Frozen spender | Spends within its allowance | Rejected with `AccountFrozen` |
+
 ---
 
 ## Interface Summary
