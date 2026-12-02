@@ -169,9 +169,9 @@ pub use storage::{
 /// is not forwarded. The proofless ops [`Self::on_deposit`],
 /// [`Self::on_merge`] and [`Self::on_revoke_spender`] receive no `payload`.
 ///
-/// Default bodies are empty no-ops — overriding only the methods relevant
-/// to a given deployment is the expected pattern.
-#[allow(unused_variables)]
+/// Every callback is required. A custom impl that keeps another impl's
+/// behaviour for some operations forwards to it explicitly, e.g.
+/// `ComplianceHooks::on_merge(e, account)`.
 pub trait Hooks {
     /// Invoked after `register`'s auth and payload decode, before account
     /// creation. `auditor_id` is the caller-selected auditor key index —
@@ -179,21 +179,20 @@ pub trait Hooks {
     /// core checks only that the id exists in the auditor registry;
     /// restricting which auditors an account may bind to is the
     /// deployment's responsibility.
-    fn on_register(e: &Env, account: &Address, auditor_id: u32, payload: &RegisterPayload) {}
+    fn on_register(e: &Env, account: &Address, auditor_id: u32, payload: &RegisterPayload);
 
     /// Invoked after `deposit`'s auth, before SEP-41 transfer and balance
     /// update.
-    fn on_deposit(e: &Env, from: &Address, to: &Address, amount: i128) {}
+    fn on_deposit(e: &Env, from: &Address, to: &Address, amount: i128);
 
     /// Invoked after `merge`'s auth, before the receiving→spendable fold.
-    fn on_merge(e: &Env, account: &Address) {}
+    fn on_merge(e: &Env, account: &Address);
 
     /// Invoked after `withdraw`'s auth and decode, before proof verification.
-    fn on_withdraw(e: &Env, from: &Address, to: &Address, amount: i128, payload: &WithdrawPayload) {
-    }
+    fn on_withdraw(e: &Env, from: &Address, to: &Address, amount: i128, payload: &WithdrawPayload);
 
     /// Invoked after `confidential_transfer`'s auth and decode.
-    fn on_transfer(e: &Env, from: &Address, to: &Address, payload: &TransferPayload) {}
+    fn on_transfer(e: &Env, from: &Address, to: &Address, payload: &TransferPayload);
 
     /// Invoked after `confidential_transfer_from`'s auth and decode.
     fn on_spender_transfer(
@@ -202,8 +201,7 @@ pub trait Hooks {
         from: &Address,
         to: &Address,
         payload: &SpenderTransferPayload,
-    ) {
-    }
+    );
 
     /// Invoked after `set_spender`'s auth and decode.
     fn on_set_spender(
@@ -212,11 +210,10 @@ pub trait Hooks {
         spender: &Address,
         live_until_ledger: u32,
         payload: &SetSpenderPayload,
-    ) {
-    }
+    );
 
     /// Invoked after `revoke_spender`'s auth, before the allowance fold.
-    fn on_revoke_spender(e: &Env, account: &Address, spender: &Address) {}
+    fn on_revoke_spender(e: &Env, account: &Address, spender: &Address);
 }
 
 /// Zero-cost [`Hooks`] implementation whose every callback is an empty
@@ -224,7 +221,44 @@ pub trait Hooks {
 /// no extension behaviour.
 pub struct NoHooks;
 
-impl Hooks for NoHooks {}
+impl Hooks for NoHooks {
+    fn on_register(_e: &Env, _account: &Address, _auditor_id: u32, _payload: &RegisterPayload) {}
+
+    fn on_deposit(_e: &Env, _from: &Address, _to: &Address, _amount: i128) {}
+
+    fn on_merge(_e: &Env, _account: &Address) {}
+
+    fn on_withdraw(
+        _e: &Env,
+        _from: &Address,
+        _to: &Address,
+        _amount: i128,
+        _payload: &WithdrawPayload,
+    ) {
+    }
+
+    fn on_transfer(_e: &Env, _from: &Address, _to: &Address, _payload: &TransferPayload) {}
+
+    fn on_spender_transfer(
+        _e: &Env,
+        _spender: &Address,
+        _from: &Address,
+        _to: &Address,
+        _payload: &SpenderTransferPayload,
+    ) {
+    }
+
+    fn on_set_spender(
+        _e: &Env,
+        _account: &Address,
+        _spender: &Address,
+        _live_until_ledger: u32,
+        _payload: &SetSpenderPayload,
+    ) {
+    }
+
+    fn on_revoke_spender(_e: &Env, _account: &Address, _spender: &Address) {}
+}
 
 /// Trait for the confidential token.
 ///
@@ -236,6 +270,11 @@ impl Hooks for NoHooks {}
 /// blob in the prescribed order, calls
 /// [`ConfidentialVerifier::verify_proof`] cross-contract, applies the
 /// post-verification state mutation, and emits the event.
+///
+/// Customization belongs in [`Hooks`]. A contract that overrides an entry
+/// point, e.g. to run logic after the state change, calls the matching
+/// `Self::Hooks` callback before the [`storage`] function; an override that
+/// omits it runs the operation ungated, and no trait bound detects it.
 ///
 /// [`ConfidentialVerifier::verify_proof`]: verifier::ConfidentialVerifier::verify_proof
 #[contracttrait]

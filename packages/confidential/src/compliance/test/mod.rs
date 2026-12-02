@@ -1,5 +1,7 @@
 extern crate std;
 
+mod permissioned;
+
 use soroban_sdk::{
     contract, contractimpl, symbol_short,
     testutils::{Address as _, Events},

@@ -37,7 +37,7 @@ trait ConfidentialToken {
 
 A deployment that enables the optional compliance extension adds `compliance: Option<ComplianceConfig>` to this constructor and the freeze, configuration-rotation, read, and — when it opts into `ConfidentialClawback` — seizure entry points of [Interface Summary](../compliance.md#interface-summary) to this interface. The admin-gated ones are authorized by the deployment's own access-control module.
 
-**Hooks.** Every entry point invokes the deployment's `Hooks` implementation after authorization and payload decoding and before the storage-layer operation. Hooks for operations that carry `data` receive the decoded payload by reference; the proofless `on_deposit`, `on_merge`, and `on_revoke_spender` receive none. The two seizure entry points, `clawback` and `force_revoke_spender`, invoke no hook, since a gating hook rejects exactly their precondition — a frozen target ([Clawback](../compliance.md#clawback)).
+**Hooks.** Every entry point invokes the deployment's `Hooks` implementation after authorization and payload decoding and before the storage-layer operation. Hooks for operations that carry `data` receive the decoded payload by reference; the proofless `on_deposit`, `on_merge`, and `on_revoke_spender` receive none. The seizure entry points `clawback` and `force_revoke_spender` and the permissioned profile's `recover` invoke no hook, since a gating hook rejects exactly their precondition — a frozen account ([Clawback](../compliance.md#clawback), [Recovery](../compliance.md#recovery)).
 
 This table is authoritative: every entry is exactly the set of prover-supplied public inputs from the corresponding [Operations](operations/README.md) operation (the contract loads the remaining public inputs from trusted state per [Public Input Sources](operations/README.md#public-input-sources)), plus the `proof` blob. Names map directly to the [Operations](operations/README.md) symbols.
 
@@ -88,10 +88,11 @@ Each state-modifying operation emits a structured event. Events carry the data n
 | `SetSpender` | `account`, `spender`, `live_until_ledger`, $$R\_e$$, $$\sigma$$, $$\tilde{b}$$, $$\tilde{v}\_{\text{aud,s}}$$, $$\tilde{b}\_{\text{aud,s}}$$, $$\tilde{r}\_{\text{aud,s}}$$, $$\tilde{r}\_{a,\text{aud,s}}$$ |
 | `RevokeSpender` | `account`, `spender`, $$\tilde{a}$$, $$\sigma\_a$$ |
 | `Clawback` | `account`, `amount`, `destination` |
+| `Recovered` | `from`, `to`, $$R\_e$$, $$\tilde{v}$$, $$\sigma$$, $$\tilde{v}\_{\text{aud,r}}$$, $$\tilde{r}\_{\text{aud,r}}$$ |
 
 Amount fields in `Deposit`, `Withdraw`, and `Clawback` are typed `i128`, matching SEP-41.
 
-`Clawback` is emitted only by deployments that enable the optional compliance extension ([Clawback](../compliance.md#clawback)).
+`Clawback` and `Recovered` are emitted only by deployments that enable the optional compliance extension ([Clawback](../compliance.md#clawback), [Recovery](../compliance.md#recovery)).
 
 **Usage by consumers:**
 
