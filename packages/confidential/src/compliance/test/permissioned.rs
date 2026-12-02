@@ -1141,7 +1141,8 @@ fn spender_transfer_approval_under_another_function_name_fails() {
         &[],
     );
     let args: Vec<Val> =
-        (spender.clone(), f.alice.clone(), f.bob.clone(), spender_transfer_payload(e)).into_val(e);
+        (spender.clone(), f.alice.clone(), f.bob.clone(), spender_transfer_payload(e), 0u32)
+            .into_val(e);
     let approval = invoke(&f.h.host, "confidential_transfer", args, &[]);
     ConfidentialTokenClient::new(e, &f.h.host)
         .mock_auths(&[
@@ -1232,10 +1233,10 @@ fn delegated_flow<'a>() -> (Flow<'a>, Address) {
 // of each tuple is pinned independently of the library's own helpers.
 
 #[test]
-fn deposit_approval_tuple_is_from_to_amount() {
+fn deposit_approval_tuple_is_from_to_amount_sequence() {
     let f = approval_flow();
     let e = &f.h.e;
-    let args: Vec<Val> = (f.alice.clone(), f.bob.clone(), 100i128).into_val(e);
+    let args: Vec<Val> = (f.alice.clone(), f.bob.clone(), 100i128, 0u32).into_val(e);
     deposit_with(&f, 100, Some(args));
 }
 
@@ -1249,19 +1250,20 @@ fn withdraw_approval_tuple_is_from_to_amount_payload() {
 }
 
 #[test]
-fn transfer_approval_tuple_is_from_to_payload() {
+fn transfer_approval_tuple_is_from_to_payload_sequence() {
     let f = approval_flow();
     let e = &f.h.e;
-    let args: Vec<Val> = (f.alice.clone(), f.bob.clone(), transfer_payload(e)).into_val(e);
+    let args: Vec<Val> = (f.alice.clone(), f.bob.clone(), transfer_payload(e), 0u32).into_val(e);
     transfer_with(&f, Some(args));
 }
 
 #[test]
-fn spender_transfer_approval_tuple_is_spender_from_to_payload() {
+fn spender_transfer_approval_tuple_is_spender_from_to_payload_sequence() {
     let (f, spender) = delegated_flow();
     let e = &f.h.e;
     let args: Vec<Val> =
-        (spender.clone(), f.alice.clone(), f.bob.clone(), spender_transfer_payload(e)).into_val(e);
+        (spender.clone(), f.alice.clone(), f.bob.clone(), spender_transfer_payload(e), 0u32)
+            .into_val(e);
     spender_transfer_with(&f, &spender, args);
 }
 
@@ -1311,7 +1313,7 @@ fn spender_transfer_approval_for_other_spender_fails() {
     let e = &f.h.e;
     let other = account(&f.h, AUDITOR);
     let args: Vec<Val> =
-        (other, f.alice.clone(), f.bob.clone(), spender_transfer_payload(e)).into_val(e);
+        (other, f.alice.clone(), f.bob.clone(), spender_transfer_payload(e), 0u32).into_val(e);
     spender_transfer_with(&f, &spender, args);
 }
 
@@ -1322,7 +1324,7 @@ fn spender_transfer_approval_for_other_owner_fails() {
     let e = &f.h.e;
     let other = account(&f.h, AUDITOR);
     let args: Vec<Val> =
-        (spender.clone(), other, f.bob.clone(), spender_transfer_payload(e)).into_val(e);
+        (spender.clone(), other, f.bob.clone(), spender_transfer_payload(e), 0u32).into_val(e);
     spender_transfer_with(&f, &spender, args);
 }
 
@@ -1333,7 +1335,7 @@ fn spender_transfer_approval_for_other_recipient_fails() {
     let e = &f.h.e;
     let other = account(&f.h, AUDITOR);
     let args: Vec<Val> =
-        (spender.clone(), f.alice.clone(), other, spender_transfer_payload(e)).into_val(e);
+        (spender.clone(), f.alice.clone(), other, spender_transfer_payload(e), 0u32).into_val(e);
     spender_transfer_with(&f, &spender, args);
 }
 
@@ -1344,7 +1346,7 @@ fn spender_transfer_approval_for_other_payload_fails() {
     let e = &f.h.e;
     let mut other = spender_transfer_payload(e);
     other.c_transfer = g_times(e, 2);
-    let args: Vec<Val> = (spender.clone(), f.alice.clone(), f.bob.clone(), other).into_val(e);
+    let args: Vec<Val> = (spender.clone(), f.alice.clone(), f.bob.clone(), other, 0u32).into_val(e);
     spender_transfer_with(&f, &spender, args);
 }
 
@@ -1354,7 +1356,7 @@ fn transfer_approval_for_other_sender_fails() {
     let f = approval_flow();
     let e = &f.h.e;
     let other = account(&f.h, AUDITOR);
-    let args: Vec<Val> = (other, f.bob.clone(), transfer_payload(e)).into_val(e);
+    let args: Vec<Val> = (other, f.bob.clone(), transfer_payload(e), 0u32).into_val(e);
     transfer_with(&f, Some(args));
 }
 
@@ -1364,7 +1366,7 @@ fn transfer_approval_for_other_recipient_fails() {
     let f = approval_flow();
     let e = &f.h.e;
     let other = account(&f.h, AUDITOR);
-    let args: Vec<Val> = (f.alice.clone(), other, transfer_payload(e)).into_val(e);
+    let args: Vec<Val> = (f.alice.clone(), other, transfer_payload(e), 0u32).into_val(e);
     transfer_with(&f, Some(args));
 }
 
@@ -1374,7 +1376,7 @@ fn deposit_approval_for_other_depositor_fails() {
     let f = approval_flow();
     let e = &f.h.e;
     let other = Address::generate(e);
-    let args: Vec<Val> = (other, f.bob.clone(), 100i128).into_val(e);
+    let args: Vec<Val> = (other, f.bob.clone(), 100i128, 0u32).into_val(e);
     deposit_with(&f, 100, Some(args));
 }
 
@@ -1606,7 +1608,7 @@ fn withdraw_approval_with_from_and_to_swapped_fails() {
 fn deposit_approval_with_from_and_to_swapped_fails() {
     let f = approval_flow();
     let e = &f.h.e;
-    let args: Vec<Val> = (f.bob.clone(), f.alice.clone(), 100i128).into_val(e);
+    let args: Vec<Val> = (f.bob.clone(), f.alice.clone(), 100i128, 0u32).into_val(e);
     deposit_with(&f, 100, Some(args));
 }
 
@@ -1615,7 +1617,7 @@ fn deposit_approval_with_from_and_to_swapped_fails() {
 fn transfer_approval_with_from_and_to_swapped_fails() {
     let f = approval_flow();
     let e = &f.h.e;
-    let args: Vec<Val> = (f.bob.clone(), f.alice.clone(), transfer_payload(e)).into_val(e);
+    let args: Vec<Val> = (f.bob.clone(), f.alice.clone(), transfer_payload(e), 0u32).into_val(e);
     transfer_with(&f, Some(args));
 }
 
@@ -1625,8 +1627,126 @@ fn spender_transfer_approval_with_spender_and_owner_swapped_fails() {
     let (f, spender) = delegated_flow();
     let e = &f.h.e;
     let args: Vec<Val> =
-        (f.alice.clone(), spender.clone(), f.bob.clone(), spender_transfer_payload(e)).into_val(e);
+        (f.alice.clone(), spender.clone(), f.bob.clone(), spender_transfer_payload(e), 0u32)
+            .into_val(e);
     spender_transfer_with(&f, &spender, args);
+}
+
+// ################## CREDIT SEQUENCE ##################
+
+fn credit_sequence_of(h: &Harness, account: &Address) -> u32 {
+    ConfidentialPermissionedClient::new(&h.e, &h.host).credit_sequence(account)
+}
+
+#[test]
+fn credit_sequence_is_zero_before_the_first_credit() {
+    let f = approval_flow();
+    assert_eq!(credit_sequence_of(&f.h, &f.bob), 0);
+}
+
+#[test]
+#[should_panic(expected = "Error(Auth, InvalidAction)")]
+fn approvals_against_one_sequence_settle_once() {
+    let f = approval_flow();
+    // Holds 90 under a limit of 100 the approver enforces.
+    store_account(&f.h, &f.bob, AUDITOR, 90, 0);
+    let first = current_deposit_args(&f, 8);
+    let second = current_deposit_args(&f, 8);
+
+    deposit_with(&f, 8, Some(first));
+    deposit_with(&f, 8, Some(second));
+}
+
+#[test]
+fn approval_at_the_advanced_sequence_settles() {
+    let f = approval_flow();
+    let e = &f.h.e;
+    deposit_with(&f, 8, Some(current_deposit_args(&f, 8)));
+    deposit_with(&f, 2, Some(current_deposit_args(&f, 2)));
+
+    assert_eq!(credit_sequence_of(&f.h, &f.bob), 2);
+    e.as_contract(&f.h.host, || {
+        assert_eq!(get_account(e, &f.bob).receiving_commitment, g_times(e, 10));
+    });
+}
+
+#[test]
+#[should_panic(expected = "Error(Auth, InvalidAction)")]
+fn transfer_voids_an_outstanding_deposit_approval() {
+    let f = approval_flow();
+    let e = &f.h.e;
+    let outstanding = current_deposit_args(&f, 8);
+    let transfer = e.as_contract(&f.h.host, || {
+        transfer_approval_args(e, &f.alice, &f.bob, &transfer_payload(e))
+    });
+    transfer_with(&f, Some(transfer));
+
+    deposit_with(&f, 8, Some(outstanding));
+}
+
+#[test]
+fn credit_tuple_carries_the_recipient_sequence() {
+    let f = approval_flow();
+    let e = &f.h.e;
+    deposit_with(&f, 8, Some(current_deposit_args(&f, 8)));
+
+    // Alice's sequence is still 0; the tuple must carry Bob's.
+    let args: Vec<Val> = (f.alice.clone(), f.bob.clone(), transfer_payload(e), 1u32).into_val(e);
+    transfer_with(&f, Some(args));
+
+    assert_eq!(credit_sequence_of(&f.h, &f.alice), 0);
+    assert_eq!(credit_sequence_of(&f.h, &f.bob), 2);
+}
+
+#[test]
+fn spender_transfer_advances_only_the_recipient_sequence() {
+    let (f, spender) = delegated_flow();
+    let e = &f.h.e;
+    let args = e.as_contract(&f.h.host, || {
+        spender_transfer_approval_args(e, &spender, &f.alice, &f.bob, &spender_transfer_payload(e))
+    });
+    spender_transfer_with(&f, &spender, args);
+
+    assert_eq!(credit_sequence_of(&f.h, &f.bob), 1);
+    assert_eq!(credit_sequence_of(&f.h, &f.alice), 0);
+    assert_eq!(credit_sequence_of(&f.h, &spender), 0);
+}
+
+#[test]
+fn recover_advances_only_the_recipient_sequence() {
+    let r = recovery();
+    let e = &r.h.e;
+    let args = e.as_contract(&r.h.host, || {
+        recover_approval_args(e, &r.lost, &r.fresh, &recover_payload(e))
+    });
+    recover_with(&r, Some(args));
+
+    assert_eq!(credit_sequence_of(&r.h, &r.fresh), 1);
+    assert_eq!(credit_sequence_of(&r.h, &r.lost), 0);
+}
+
+#[test]
+fn withdraw_advances_no_sequence() {
+    let f = approval_flow();
+    let e = &f.h.e;
+    let args = e.as_contract(&f.h.host, || {
+        withdraw_approval_args(e, &f.alice, &f.alice, 100, &withdraw_payload(e))
+    });
+    withdraw_with(&f, args);
+
+    assert_eq!(credit_sequence_of(&f.h, &f.alice), 0);
+}
+
+#[test]
+fn credit_without_an_approver_advances_no_sequence() {
+    let f = approval_flow();
+    ConfidentialPermissionedClient::new(&f.h.e, &f.h.host)
+        .set_permissioned_config(&AUDITOR, &None, &f.h.admin);
+
+    deposit_with(&f, 100, None);
+    transfer_with(&f, None);
+
+    assert_eq!(credit_sequence_of(&f.h, &f.bob), 0);
 }
 
 // ################## BRANCH COVERAGE ##################
@@ -2482,10 +2602,10 @@ fn recover_with_exact_approval_succeeds() {
 // pinned independently of `recover_approval_args`.
 
 #[test]
-fn recover_approval_tuple_is_from_to_payload() {
+fn recover_approval_tuple_is_from_to_payload_sequence() {
     let r = recovery();
     let e = &r.h.e;
-    let args: Vec<Val> = (r.lost.clone(), r.fresh.clone(), recover_payload(e)).into_val(e);
+    let args: Vec<Val> = (r.lost.clone(), r.fresh.clone(), recover_payload(e), 0u32).into_val(e);
     recover_with(&r, Some(args));
 }
 
@@ -2496,7 +2616,7 @@ fn recover_approval_for_other_payload_fails() {
     let e = &r.h.e;
     let mut other = recover_payload(e);
     other.v_tilde = field(e, 9);
-    let args: Vec<Val> = (r.lost.clone(), r.fresh.clone(), other).into_val(e);
+    let args: Vec<Val> = (r.lost.clone(), r.fresh.clone(), other, 0u32).into_val(e);
     recover_with(&r, Some(args));
 }
 

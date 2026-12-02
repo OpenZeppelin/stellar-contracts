@@ -9,7 +9,8 @@ use crate::{
         emit_clawback, emit_compliance_config_changed, emit_frozen,
         emit_permissioned_config_changed, emit_recovered, emit_unfrozen, ComplianceError,
         PolicyClient, CLAWBACK_NONCE_EXTEND_AMOUNT, CLAWBACK_NONCE_TTL_THRESHOLD,
-        FROZEN_EXTEND_AMOUNT, FROZEN_TTL_THRESHOLD,
+        CREDIT_SEQUENCE_EXTEND_AMOUNT, CREDIT_SEQUENCE_TTL_THRESHOLD, FROZEN_EXTEND_AMOUNT,
+        FROZEN_TTL_THRESHOLD,
     },
     storage::{
         address_to_field, append_amount, append_field, append_point, get_account,
@@ -101,6 +102,9 @@ pub enum ComplianceStorageKey {
     ClawbackNonce(Address),
     /// Singleton [`PermissionedConfig`]. Instance storage.
     PermissionedConfig,
+    /// Number of credits settled into the account while an approver was set.
+    /// Persistent storage; absent until the first.
+    CreditSequence(Address),
 }
 
 // ################## QUERY STATE ##################
@@ -154,6 +158,28 @@ pub fn clawback_nonce(e: &Env, account: &Address) -> u32 {
             CLAWBACK_NONCE_EXTEND_AMOUNT,
         );
         nonce
+    } else {
+        0
+    }
+}
+
+/// Returns the number of credits settled into `account` while an approver
+/// was set, or `0` when there has been none. The approval of the next credit
+/// into `account` carries the value (`docs/compliance.md#approval-gate`).
+///
+/// # Arguments
+///
+/// * `e` - Access to the Soroban environment.
+/// * `account` - The address to query.
+pub fn credit_sequence(e: &Env, account: &Address) -> u32 {
+    let key = ComplianceStorageKey::CreditSequence(account.clone());
+    if let Some(sequence) = e.storage().persistent().get::<_, u32>(&key) {
+        e.storage().persistent().extend_ttl(
+            &key,
+            CREDIT_SEQUENCE_TTL_THRESHOLD,
+            CREDIT_SEQUENCE_EXTEND_AMOUNT,
+        );
+        sequence
     } else {
         0
     }
@@ -509,8 +535,8 @@ pub fn set_permissioned_config(e: &Env, auditor_id: u32, approver: &Option<Addre
 }
 
 /// Moves the whole committed balance of the frozen `from` to `to` without
-/// revealing it, resets `from` to the identity on both sides, and advances
-/// `from`'s clawback nonce.
+/// revealing it, resets `from` to the identity on both sides, advances
+/// `from`'s clawback nonce and `to`'s credit sequence.
 ///
 /// The nonce advance voids every clawback proof built against `from` before
 /// the recovery, which a public deposit could otherwise bring back into
@@ -600,6 +626,7 @@ pub fn recover(e: &Env, from: &Address, to: &Address, payload: &RecoverPayload, 
         &recipient.spendable_commitment,
         &Grumpkin::add(e, &recipient.receiving_commitment, &payload.c_transfer),
     );
+    advance_credit_sequence(e, &permissioned, to);
 
     emit_recovered(e, from, to, payload);
 }
@@ -671,7 +698,31 @@ pub fn require_approval(
     }
 }
 
-/// Approval arguments of a `deposit`: `(from, to, amount)`.
+/// Advances `account`'s credit sequence, voiding every outstanding approval
+/// of a credit into it. A no-op when `permissioned.approver` is `None`.
+///
+/// # Arguments
+///
+/// * `e` - Access to the Soroban environment.
+/// * `permissioned` - The active [`PermissionedConfig`].
+/// * `account` - The credited account.
+///
+/// # Security Warning
+///
+/// **IMPORTANT**: This function performs no authorization check. It belongs
+/// after [`require_approval`] in an operation that credits `account`; called
+/// anywhere else, it voids approvals the approver issued.
+pub fn advance_credit_sequence(e: &Env, permissioned: &PermissionedConfig, account: &Address) {
+    if permissioned.approver.is_some() {
+        e.storage().persistent().set(
+            &ComplianceStorageKey::CreditSequence(account.clone()),
+            &(credit_sequence(e, account) + 1),
+        );
+    }
+}
+
+/// Approval arguments of a `deposit`: `(from, to, amount, sequence)`, where
+/// `sequence` is `to`'s [`credit_sequence`].
 ///
 /// The tuple is a wire contract with the approver, which signs exactly
 /// these values (`docs/compliance.md#approval-gate`).
@@ -683,7 +734,7 @@ pub fn require_approval(
 /// * `to` - The credited confidential account.
 /// * `amount` - The public amount.
 pub fn deposit_approval_args(e: &Env, from: &Address, to: &Address, amount: i128) -> Vec<Val> {
-    (from.clone(), to.clone(), amount).into_val(e)
+    (from.clone(), to.clone(), amount, credit_sequence(e, to)).into_val(e)
 }
 
 /// Approval arguments of a `withdraw`: `(from, to, amount, payload)`.
@@ -707,7 +758,7 @@ pub fn withdraw_approval_args(
 }
 
 /// Approval arguments of a `confidential_transfer`:
-/// `(from, to, payload)`. See [`deposit_approval_args`].
+/// `(from, to, payload, sequence)`. See [`deposit_approval_args`].
 ///
 /// # Arguments
 ///
@@ -721,11 +772,11 @@ pub fn transfer_approval_args(
     to: &Address,
     payload: &TransferPayload,
 ) -> Vec<Val> {
-    (from.clone(), to.clone(), payload.clone()).into_val(e)
+    (from.clone(), to.clone(), payload.clone(), credit_sequence(e, to)).into_val(e)
 }
 
 /// Approval arguments of a `confidential_transfer_from`:
-/// `(spender, from, to, payload)`. See [`deposit_approval_args`].
+/// `(spender, from, to, payload, sequence)`. See [`deposit_approval_args`].
 ///
 /// # Arguments
 ///
@@ -741,10 +792,10 @@ pub fn spender_transfer_approval_args(
     to: &Address,
     payload: &SpenderTransferPayload,
 ) -> Vec<Val> {
-    (spender.clone(), from.clone(), to.clone(), payload.clone()).into_val(e)
+    (spender.clone(), from.clone(), to.clone(), payload.clone(), credit_sequence(e, to)).into_val(e)
 }
 
-/// Approval arguments of a `recover`: `(from, to, payload)`. See
+/// Approval arguments of a `recover`: `(from, to, payload, sequence)`. See
 /// [`deposit_approval_args`].
 ///
 /// # Arguments
@@ -759,7 +810,7 @@ pub fn recover_approval_args(
     to: &Address,
     payload: &RecoverPayload,
 ) -> Vec<Val> {
-    (from.clone(), to.clone(), payload.clone()).into_val(e)
+    (from.clone(), to.clone(), payload.clone(), credit_sequence(e, to)).into_val(e)
 }
 
 /// Returns whether `config` keeps an eligibility gate: an external policy or

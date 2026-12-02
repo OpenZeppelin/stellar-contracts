@@ -382,12 +382,24 @@ pub trait ConfidentialPermissioned:
         storage::permissioned_config(e)
     }
 
+    /// Returns the number of credits settled into `account` while an approver
+    /// was set, which the approval of the next credit into it carries.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `account` - The confidential account to query.
+    fn credit_sequence(e: &Env, account: Address) -> u32 {
+        storage::credit_sequence(e, &account)
+    }
+
     /// Moves the whole committed balance of the frozen `from` to `to`, whose
     /// owner opens it as an incoming transfer. The amount is not revealed.
     ///
     /// Recovers a holder that lost its spending key into an account
-    /// registered under a new one. The approver must authorize
-    /// `(from, to, payload)`; deployments without an approver cannot recover.
+    /// registered under a new one. The approver must authorize the arguments
+    /// of [`storage::recover_approval_args`]; deployments without an approver
+    /// cannot recover.
     /// Escrowed allowances stay with `from`'s delegations: revoke them with
     /// [`ConfidentialClawback::force_revoke_spender`] first.
     ///
@@ -568,8 +580,10 @@ impl Hooks for ComplianceHooks {
 ///    (`docs/compliance.md#designated-auditor`).
 /// 3. **Approval gate.** When an approver is configured, `on_deposit`,
 ///    `on_withdraw`, `on_transfer` and `on_spender_transfer` additionally
-///    require its authorization over the parties and the operation's payload
-///    (see [`storage::require_approval`]).
+///    require its authorization over the parties, the operation's payload and,
+///    for a credit, the recipient's credit sequence, which the credit then
+///    advances (see [`storage::require_approval`] and
+///    [`storage::advance_credit_sequence`]).
 /// 4. **Spender.** The spender of a delegated flow passes the freeze, policy
 ///    and SAC gates, not the policy gate alone: a frozen or unauthorized party
 ///    must not direct regulated value. `on_revoke_spender` still gates only the
@@ -599,6 +613,7 @@ impl Hooks for PermissionedHooks {
             &[from, to],
             storage::deposit_approval_args(e, from, to, amount),
         );
+        storage::advance_credit_sequence(e, &permissioned, to);
     }
 
     fn on_merge(e: &Env, account: &Address) {
@@ -628,6 +643,7 @@ impl Hooks for PermissionedHooks {
             &[from, to],
             storage::transfer_approval_args(e, from, to, payload),
         );
+        storage::advance_credit_sequence(e, &permissioned, to);
     }
 
     fn on_spender_transfer(
@@ -647,6 +663,7 @@ impl Hooks for PermissionedHooks {
             &[spender, from, to],
             storage::spender_transfer_approval_args(e, spender, from, to, payload),
         );
+        storage::advance_credit_sequence(e, &permissioned, to);
     }
 
     fn on_set_spender(
@@ -728,6 +745,8 @@ pub const FROZEN_EXTEND_AMOUNT: u32 = 30 * DAY_IN_LEDGERS;
 pub const FROZEN_TTL_THRESHOLD: u32 = FROZEN_EXTEND_AMOUNT - DAY_IN_LEDGERS;
 pub const CLAWBACK_NONCE_EXTEND_AMOUNT: u32 = 30 * DAY_IN_LEDGERS;
 pub const CLAWBACK_NONCE_TTL_THRESHOLD: u32 = CLAWBACK_NONCE_EXTEND_AMOUNT - DAY_IN_LEDGERS;
+pub const CREDIT_SEQUENCE_EXTEND_AMOUNT: u32 = 30 * DAY_IN_LEDGERS;
+pub const CREDIT_SEQUENCE_TTL_THRESHOLD: u32 = CREDIT_SEQUENCE_EXTEND_AMOUNT - DAY_IN_LEDGERS;
 
 // ################## EVENTS ##################
 
