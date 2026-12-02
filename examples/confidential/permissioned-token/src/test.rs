@@ -367,7 +367,7 @@ fn designated_auditor_cannot_be_changed() {
     );
 }
 
-// ################## TIER 0: MONITOR AND REMEDIATE ##################
+// ################## MONITOR AND REMEDIATE ##################
 
 #[test]
 fn issuance_and_transfer_between_verified_investors() {
@@ -425,7 +425,7 @@ fn recovery_requires_an_approver() {
     );
 }
 
-// ################## TIER 1: APPROVAL GATE ##################
+// ################## APPROVAL GATE ##################
 
 /// Submits `confidential_transfer(treasury, to, data)` with the treasury's
 /// authorization and, when `approved`, the approver's authorization over the
@@ -622,7 +622,8 @@ fn approver_holding_the_clawback_role_cannot_recover_alone() {
 
 #[test]
 fn admin_is_not_the_approver() {
-    // Holding every role does not satisfy the approval gate.
+    // The access-control admin, which grants every role, does not satisfy the
+    // approval gate.
     let (h, _approver, alice) = approved_deployment();
     let e = &h.e;
     let data = transfer_data(e);
@@ -669,7 +670,6 @@ fn assert_auth_failure(case: &str, f: impl FnOnce()) {
 
 // Pins branch: #[only_role] entry points / the operator holds the role but
 //   did not sign / Error(Auth, InvalidAction); nothing changes
-// Verifies: INV-21
 #[test]
 fn role_holders_must_authorize() {
     let h = setup(None);
@@ -702,8 +702,8 @@ fn role_holders_must_authorize() {
 }
 
 // Pins branch: ConfidentialToken entry points of the example / the
-//   account is frozen / AccountFrozen #3601 until the freezer unfreezes it
-// Verifies: INV-16, the deployment obligation stated in contract.rs
+//   account is frozen / AccountFrozen #3601 until the freezer unfreezes it,
+//   the `ConfidentialClawback` deployment obligation stated in contract.rs
 #[test]
 fn frozen_investor_is_immobile_until_unfrozen() {
     let h = setup(None);
@@ -736,7 +736,6 @@ fn frozen_investor_is_immobile_until_unfrozen() {
 
 // Pins branch: force_revoke_spender / operator holds `clawback` / the role
 //   guard passes and the library is reached (DelegationNotFound #3504)
-// Verifies: INV-21
 #[test]
 fn clawback_role_reaches_force_revoke_spender() {
     let h = setup(None);
@@ -751,7 +750,6 @@ fn clawback_role_reaches_force_revoke_spender() {
 
 // Pins branch: __constructor / auditor_id not in the registry /
 //   AuditorNotRegistered #3301
-// Verifies: INV-2
 #[test]
 #[should_panic(expected = "Error(Contract, #3301)")] // AuditorError::AuditorNotRegistered
 fn constructor_rejects_unregistered_auditor() {
@@ -774,9 +772,8 @@ fn constructor_rejects_unregistered_auditor() {
 }
 
 // Pins branch: __constructor / approver Some / both configurations are
-//   stored exactly, the admin is set, holds none of the four roles and
+//   stored exactly, the admin is set, holds none of the three roles and
 //   cannot call a guarded entry point
-// Verifies: INV-21
 #[test]
 fn constructor_stores_the_approver_and_grants_no_role() {
     let e = Env::default();

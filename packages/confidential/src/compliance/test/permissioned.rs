@@ -1680,8 +1680,6 @@ fn try_hook(h: &Harness, op: Op, p: &Parties) -> Result<(), Error> {
     })
 }
 
-// ################## P1: APPROVAL GATE ##################
-
 /// `confidential_transfer_from(spender, alice, bob, data)` with the
 /// spender's entry and, when given, `approval` signed by `signer`.
 fn gate_spend(f: &Flow, spender: &Address, signer: &Address, approval: Option<(&str, Vec<Val>)>) {
@@ -1712,7 +1710,6 @@ fn gate_spend(f: &Flow, spender: &Address, signer: &Address, approval: Option<(&
 
 // Pins branch: on_spender_transfer -> require_approval / approver
 //   configured, no approver entry / Error(Auth, InvalidAction)
-// Verifies: INV-14
 #[test]
 #[should_panic(expected = "Error(Auth, InvalidAction)")]
 fn spender_transfer_without_approval_fails() {
@@ -1722,7 +1719,6 @@ fn spender_transfer_without_approval_fails() {
 
 // Pins branch: on_spender_transfer -> require_approval / the exact tuple
 //   signed by an address that is not the approver / Error(Auth, InvalidAction)
-// Verifies: INV-14
 #[test]
 #[should_panic(expected = "Error(Auth, InvalidAction)")]
 fn spender_transfer_approval_signed_by_another_address_fails() {
@@ -1761,7 +1757,6 @@ fn deposit_with_entry(f: &Flow, signer: &Address, approval: &MockAuthInvoke) {
 
 // Pins branch: on_deposit -> require_approval / the exact tuple signed by
 //   an address that is not the approver / Error(Auth, InvalidAction)
-// Verifies: INV-14
 #[test]
 #[should_panic(expected = "Error(Auth, InvalidAction)")]
 fn deposit_approval_signed_by_another_address_fails() {
@@ -1773,7 +1768,6 @@ fn deposit_approval_signed_by_another_address_fails() {
 
 // Pins branch: on_deposit -> require_approval / the exact tuple authorized
 //   for another entry point of the token / Error(Auth, InvalidAction)
-// Verifies: INV-18
 #[test]
 #[should_panic(expected = "Error(Auth, InvalidAction)")]
 fn deposit_approval_under_another_function_name_fails() {
@@ -1784,7 +1778,6 @@ fn deposit_approval_under_another_function_name_fails() {
 
 // Pins branch: on_deposit -> require_approval / the exact tuple authorized
 //   for another token contract / Error(Auth, InvalidAction)
-// Verifies: INV-18
 #[test]
 #[should_panic(expected = "Error(Auth, InvalidAction)")]
 fn deposit_approval_for_another_token_fails() {
@@ -1799,7 +1792,6 @@ fn deposit_approval_for_another_token_fails() {
 
 // Pins branch: on_transfer -> require_approval / the exact tuple
 //   authorized for another entry point / Error(Auth, InvalidAction)
-// Verifies: INV-18
 #[test]
 #[should_panic(expected = "Error(Auth, InvalidAction)")]
 fn transfer_approval_under_another_function_name_fails() {
@@ -1826,7 +1818,6 @@ fn transfer_approval_under_another_function_name_fails() {
 
 // Pins branch: require_approval / approver None (disabled after having
 //   been set) / deposit and transfer settle with the sender's entry alone
-// Verifies: INV-14
 #[test]
 fn without_an_approver_only_the_sender_authorizes() {
     let f = approval_flow();
@@ -1845,7 +1836,6 @@ fn without_an_approver_only_the_sender_authorizes() {
 
 // Pins branch: on_register / approver configured / registration needs the
 //   account's authorization only
-// Verifies: INV-14
 #[test]
 fn register_needs_no_approval() {
     let h = setup();
@@ -1862,13 +1852,9 @@ fn register_needs_no_approval() {
     h.e.as_contract(&h.host, || assert_eq!(get_account(&h.e, &a).auditor_id, AUDITOR));
 }
 
-// ################## P2: SAC GATE AND FAIL-CLOSED EXTERNAL CALLS
-// ##################
-
 // Pins branch: gate_account -> check_sac / the sender, the owner, the
 //   delegating account or the spender is SAC-deauthorized /
 //   NotAuthorizedBySac #3603
-// Verifies: INV-16
 #[test]
 fn sac_gate_covers_the_source_and_the_spender() {
     let h = setup();
@@ -1895,7 +1881,6 @@ fn sac_gate_covers_the_source_and_the_spender() {
 }
 
 // Pins branch: check_policy / the policy call fails / every hook traps
-// Verifies: INV-20
 #[test]
 fn hooks_trap_when_the_policy_call_fails() {
     let h = setup();
@@ -1926,7 +1911,6 @@ impl PlainToken {
 
 // Pins branch: check_sac / sac_passthrough over a token with no
 //   `authorized` / every hook traps
-// Verifies: INV-16, INV-20
 #[test]
 fn sac_passthrough_over_a_non_sac_underlying_fails_closed() {
     let h = setup();
@@ -1942,11 +1926,8 @@ fn sac_passthrough_over_a_non_sac_underlying_fails_closed() {
     }
 }
 
-// ################## P3: ORDER OF CHECKS IN THE HOOKS ##################
-
 // Pins branch: permissioned_context / both configurations absent / every hook
 //   reports PermissionedNotConfigured #3607, not NotConfigured #3600
-// Verifies: INV-1
 #[test]
 fn permissioned_config_is_checked_before_compliance_config() {
     let h = setup();
@@ -1957,8 +1938,7 @@ fn permissioned_config_is_checked_before_compliance_config() {
 }
 
 // Pins branch: PermissionedHooks::on_* / two conditions fail at once / the
-// earlier   check's error is reported
-// Verifies: INV-4, INV-5, INV-16
+//   earlier check's error is reported
 #[test]
 fn hook_checks_run_in_documented_order() {
     let h = configured(None);
@@ -1990,11 +1970,8 @@ fn hook_checks_run_in_documented_order() {
     assert_eq!(try_hook(&h, Op::SpenderTransfer, &p), err(ComplianceError::NotAuthorizedByPolicy));
 }
 
-// ################## P4: HOOK VARIANTS ##################
-
 // Pins branch: on_spender_transfer / the spender is bound to another
 //   auditor or not registered / the hook passes
-// Verifies: INV-5
 #[test]
 fn spender_binding_and_registration_are_not_checked_on_spend() {
     let h = configured(None);
@@ -2006,7 +1983,6 @@ fn spender_binding_and_registration_are_not_checked_on_spend() {
 
 // Pins branch: on_register / the address carries a frozen flag / it
 //   registers and cannot receive afterwards
-// Verifies: INV-16
 #[test]
 fn frozen_address_can_register_but_not_transact() {
     let h = configured(None);
@@ -2034,12 +2010,9 @@ fn frozen_address_can_register_but_not_transact() {
     );
 }
 
-// ################## P5: CONFIGURATION ##################
-
 // Pins branch: set_permissioned_config / auditor and approver both invalid /
-// the   auditor check wins; the token is rejected as approver on a later call
-//   too; a rejected call writes nothing
-// Verifies: INV-2, INV-3, INV-8
+//   the auditor check wins; the token is rejected as approver on a later
+//   call too; a rejected call writes nothing
 #[test]
 fn set_permissioned_config_checks_the_auditor_before_the_approver() {
     let h = setup();
@@ -2068,9 +2041,8 @@ fn set_permissioned_config_checks_the_auditor_before_the_approver() {
     );
 }
 
-// Pins branch: set_permissioned_config / later call, approver None / exactly
-// one   PermissionedConfigChanged without an approver
-// Verifies: INV-22
+// Pins branch: set_permissioned_config / later call, approver None /
+//   exactly one PermissionedConfigChanged without an approver
 #[test]
 fn disabling_the_approver_emits_permissioned_config_changed_without_approver() {
     let h = setup();
@@ -2089,10 +2061,12 @@ fn disabling_the_approver_emits_permissioned_config_changed_without_approver() {
         client.permissioned_config(),
         Some(PermissionedConfig { auditor_id: AUDITOR, approver: None })
     );
-} // ################## P6: RECOVERY ##################
-  //
-  // `recover` moves a frozen account's whole committed balance to another
-  // account under the approver's authorization.
+}
+
+// ################## RECOVERY ##################
+//
+// `recover` moves a frozen account's whole committed balance to another
+// account under the approver's authorization.
 
 fn recover_payload(e: &Env) -> RecoverPayload {
     RecoverPayload {
