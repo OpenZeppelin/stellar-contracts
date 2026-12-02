@@ -31,8 +31,8 @@ impl Policy for SpendingLimitPolicyContract {
     /// Enforce the spending limit policy.
     ///
     /// Validates that the transaction amount does not exceed the remaining
-    /// spending limit, records the transaction amount and updates the
-    /// spending history.
+    /// spending limit and adds the transaction amount to the current bucket
+    /// of the rolling window.
     fn enforce(
         e: &Env,
         context: Context,
@@ -57,8 +57,8 @@ impl Policy for SpendingLimitPolicyContract {
 
     /// Uninstall the spending limit policy for a smart account.
     ///
-    /// Removes the spending limit configuration and history for the given
-    /// context rule.
+    /// Removes the spending limit configuration and tracked spending for the
+    /// given context rule.
     fn uninstall(e: &Env, context_rule: ContextRule, smart_account: Address) {
         spending_limit::uninstall(e, &context_rule, &smart_account)
     }
@@ -73,6 +73,12 @@ impl SpendingLimitPolicyContract {
         smart_account: Address,
     ) -> spending_limit::SpendingLimitData {
         spending_limit::get_spending_limit_data(&e, context_rule_id, &smart_account)
+    }
+
+    /// Get the total transfer amount a smart account has authorized in the
+    /// current rolling window
+    pub fn get_spent_in_period(e: Env, context_rule_id: u32, smart_account: Address) -> i128 {
+        spending_limit::get_spent_in_period(&e, context_rule_id, &smart_account)
     }
 
     /// Set a new spending limit for a smart account
