@@ -20,14 +20,14 @@
 //!    denylist / KYC / sanctions registry.
 //! 5. Storage helpers in [`storage`].
 //!
-//! ## RWA profile
+//! ## Permissioned profile
 //!
-//! A regulated deployment wires [`RwaHooks`] instead of [`ComplianceHooks`]
-//! and implements [`ConfidentialRwa`]. The profile adds a designated auditor
-//! every account must bind to, an optional approver whose authorization
-//! deposits, withdrawals and transfers additionally require, and the recovery
-//! of a frozen account's whole balance into another account without
-//! revealing it. See `docs/compliance.md#rwa-profile`.
+//! A regulated deployment wires [`PermissionedHooks`] instead of
+//! [`ComplianceHooks`] and implements [`ConfidentialPermissioned`]. The profile
+//! adds a designated auditor every account must bind to, an optional approver
+//! whose authorization deposits, withdrawals and transfers additionally
+//! require, and the recovery of a frozen account's whole balance into another
+//! account without revealing it. See `docs/compliance.md#permissioned-profile`.
 //!
 //! Deployments that never write a configuration pay one instance-storage read
 //! per operation: [`ComplianceHooks`] returns early when
@@ -43,7 +43,8 @@ use soroban_sdk::{
     BytesN, Env,
 };
 pub use storage::{
-    ClawbackData, ComplianceConfig, ComplianceStorageKey, RecoverData, RecoverPayload, RwaConfig,
+    ClawbackData, ComplianceConfig, ComplianceStorageKey, PermissionedConfig, RecoverData,
+    RecoverPayload,
 };
 
 use crate::{
@@ -315,18 +316,21 @@ pub trait ConfidentialClawback: ConfidentialCompliance {
     }
 }
 
-// ################## RWA TRAITS ##################
+// ################## PERMISSIONED TRAIT ##################
 
-/// Admin and read surface of the RWA profile
-/// (`docs/compliance.md#rwa-profile`).
+/// Admin and read surface of the permissioned profile
+/// (`docs/compliance.md#permissioned-profile`).
 ///
-/// The configuration written here is enforced only by [`RwaHooks`], so the
-/// contract's [`ConfidentialToken::Hooks`] must implement [`RwaHooksType`].
+/// The configuration written here is enforced only by [`PermissionedHooks`], so
+/// the contract's [`ConfidentialToken::Hooks`] must implement
+/// [`PermissionedHooksType`].
 ///
 /// The implementor supplies the body of the admin entry point and thereby
 /// the access-control model, as for [`ConfidentialCompliance`].
 #[contracttrait]
-pub trait ConfidentialRwa: ConfidentialCompliance + ConfidentialToken<Hooks: RwaHooksType> {
+pub trait ConfidentialPermissioned:
+    ConfidentialCompliance + ConfidentialToken<Hooks: PermissionedHooksType>
+{
     /// Sets the designated auditor and the approver. The designated auditor is
     /// fixed by the first call.
     ///
@@ -341,11 +345,11 @@ pub trait ConfidentialRwa: ConfidentialCompliance + ConfidentialToken<Hooks: Rwa
     ///
     /// # Errors
     ///
-    /// * refer to [`storage::set_rwa_config`] errors.
+    /// * refer to [`storage::set_permissioned_config`] errors.
     ///
     /// # Events
     ///
-    /// * topics - `["rwa_config_changed"]`
+    /// * topics - `["permissioned_config_changed"]`
     /// * data - `[auditor_id: u32, approver: Option<Address>]`
     ///
     /// # Notes
@@ -359,18 +363,23 @@ pub trait ConfidentialRwa: ConfidentialCompliance + ConfidentialToken<Hooks: Rwa
     /// # Security Warning
     ///
     /// Implementations MUST authorize `operator` before calling
-    /// [`storage::set_rwa_config`]. The method has no default body because
-    /// the trait does not prescribe an access-control model.
-    fn set_rwa_config(e: &Env, auditor_id: u32, approver: Option<Address>, operator: Address);
+    /// [`storage::set_permissioned_config`]. The method has no default body
+    /// because the trait does not prescribe an access-control model.
+    fn set_permissioned_config(
+        e: &Env,
+        auditor_id: u32,
+        approver: Option<Address>,
+        operator: Address,
+    );
 
-    /// Returns the active [`RwaConfig`], or `None` when the profile has not
-    /// been configured.
+    /// Returns the active [`PermissionedConfig`], or `None` when the profile
+    /// has not been configured.
     ///
     /// # Arguments
     ///
     /// * `e` - Access to the Soroban environment.
-    fn rwa_config(e: &Env) -> Option<RwaConfig> {
-        storage::rwa_config(e)
+    fn permissioned_config(e: &Env) -> Option<PermissionedConfig> {
+        storage::permissioned_config(e)
     }
 
     /// Moves the whole committed balance of the frozen `from` to `to`, whose
@@ -541,16 +550,16 @@ impl Hooks for ComplianceHooks {
     }
 }
 
-/// [`Hooks`] implementation of the RWA profile
-/// (`docs/compliance.md#rwa-profile`). Wire it as `type Hooks = RwaHooks;`
-/// on a contract that implements [`ConfidentialToken`] and
-/// [`ConfidentialRwa`].
+/// [`Hooks`] implementation of the permissioned profile
+/// (`docs/compliance.md#permissioned-profile`). Wire it as
+/// `type Hooks = PermissionedHooks;` on a contract that implements
+/// [`ConfidentialToken`] and [`ConfidentialPermissioned`].
 ///
 /// It differs from [`ComplianceHooks`] in four ways:
 ///
 /// 1. **Fails closed.** Every callback reverts unless both the
-///    [`ComplianceConfig`] and the [`RwaConfig`] are set and the former keeps
-///    an eligibility gate (a policy or SAC passthrough).
+///    [`ComplianceConfig`] and the [`PermissionedConfig`] are set and the
+///    former keeps an eligibility gate (a policy or SAC passthrough).
 /// 2. **Designated auditor.** `on_register` accepts only the designated auditor
 ///    id. Because the hooks fail closed and the id is fixed, every account
 ///    registered under them is bound to it; the other callbacks do not check
@@ -568,12 +577,12 @@ impl Hooks for ComplianceHooks {
 ///
 /// The hooks enforce no balance or volume rule themselves; such rules are the
 /// approver's (`docs/compliance.md#approval-gate`).
-pub struct RwaHooks;
+pub struct PermissionedHooks;
 
-impl Hooks for RwaHooks {
+impl Hooks for PermissionedHooks {
     fn on_register(e: &Env, account: &Address, auditor_id: u32, _payload: &RegisterPayload) {
-        let (config, rwa) = storage::rwa_context(e);
-        if auditor_id != rwa.auditor_id {
+        let (config, permissioned) = storage::permissioned_context(e);
+        if auditor_id != permissioned.auditor_id {
             panic_with_error!(e, ComplianceError::AuditorNotAllowed);
         }
         storage::check_policy(e, account, &config);
@@ -581,41 +590,41 @@ impl Hooks for RwaHooks {
     }
 
     fn on_deposit(e: &Env, from: &Address, to: &Address, amount: i128) {
-        let (config, rwa) = storage::rwa_context(e);
+        let (config, permissioned) = storage::permissioned_context(e);
         storage::gate_account(e, from, &config);
         storage::gate_account(e, to, &config);
         storage::require_approval(
             e,
-            &rwa,
+            &permissioned,
             &[from, to],
             storage::deposit_approval_args(e, from, to, amount),
         );
     }
 
     fn on_merge(e: &Env, account: &Address) {
-        let (config, _) = storage::rwa_context(e);
+        let (config, _) = storage::permissioned_context(e);
         storage::gate_account(e, account, &config);
     }
 
     fn on_withdraw(e: &Env, from: &Address, to: &Address, amount: i128, payload: &WithdrawPayload) {
-        let (config, rwa) = storage::rwa_context(e);
+        let (config, permissioned) = storage::permissioned_context(e);
         storage::gate_account(e, from, &config);
         storage::gate_account(e, to, &config);
         storage::require_approval(
             e,
-            &rwa,
+            &permissioned,
             &[from, to],
             storage::withdraw_approval_args(e, from, to, amount, payload),
         );
     }
 
     fn on_transfer(e: &Env, from: &Address, to: &Address, payload: &TransferPayload) {
-        let (config, rwa) = storage::rwa_context(e);
+        let (config, permissioned) = storage::permissioned_context(e);
         storage::gate_account(e, from, &config);
         storage::gate_account(e, to, &config);
         storage::require_approval(
             e,
-            &rwa,
+            &permissioned,
             &[from, to],
             storage::transfer_approval_args(e, from, to, payload),
         );
@@ -628,13 +637,13 @@ impl Hooks for RwaHooks {
         to: &Address,
         payload: &SpenderTransferPayload,
     ) {
-        let (config, rwa) = storage::rwa_context(e);
+        let (config, permissioned) = storage::permissioned_context(e);
         storage::gate_account(e, from, &config);
         storage::gate_account(e, to, &config);
         storage::gate_account(e, spender, &config);
         storage::require_approval(
             e,
-            &rwa,
+            &permissioned,
             &[spender, from, to],
             storage::spender_transfer_approval_args(e, spender, from, to, payload),
         );
@@ -647,26 +656,26 @@ impl Hooks for RwaHooks {
         _live_until_ledger: u32,
         _payload: &SetSpenderPayload,
     ) {
-        let (config, _) = storage::rwa_context(e);
+        let (config, _) = storage::permissioned_context(e);
         storage::gate_account(e, account, &config);
         storage::gate_account(e, spender, &config);
     }
 
     fn on_revoke_spender(e: &Env, account: &Address, _spender: &Address) {
-        let (config, _) = storage::rwa_context(e);
+        let (config, _) = storage::permissioned_context(e);
         storage::gate_account(e, account, &config);
     }
 }
 
-/// Marker for the [`Hooks`] implementations that enforce the RWA profile.
-/// [`ConfidentialRwa`] requires it of the contract's
+/// Marker for the [`Hooks`] implementations that enforce the permissioned
+/// profile. [`ConfidentialPermissioned`] requires it of the contract's
 /// [`ConfidentialToken::Hooks`].
 ///
 /// A custom [`Hooks`] type implements it only when it keeps every check of
-/// [`RwaHooks`].
-pub trait RwaHooksType {}
+/// [`PermissionedHooks`].
+pub trait PermissionedHooksType {}
 
-impl RwaHooksType for RwaHooks {}
+impl PermissionedHooksType for PermissionedHooks {}
 
 // ################## ERRORS ##################
 
@@ -692,9 +701,10 @@ pub enum ComplianceError {
     InvalidClawbackAmount = 3605,
     /// Indicates `destination` names this contract's own address.
     InvalidClawbackDestination = 3606,
-    /// Indicates an RWA operation was invoked before
-    /// [`storage::set_rwa_config`] established an [`RwaConfig`].
-    RwaNotConfigured = 3607,
+    /// Indicates a hook or entry point of the permissioned profile ran before
+    /// [`storage::set_permissioned_config`] established a
+    /// [`PermissionedConfig`].
+    PermissionedNotConfigured = 3607,
     /// Indicates a registration named an auditor other than the designated
     /// one.
     AuditorNotAllowed = 3608,
@@ -704,8 +714,8 @@ pub enum ComplianceError {
     InvalidApprover = 3610,
     /// Indicates the approver is a party to the operation it would approve.
     ApproverIsParty = 3611,
-    /// Indicates a compliance configuration of an RWA deployment has neither
-    /// a policy nor SAC passthrough.
+    /// Indicates a compliance configuration of a permissioned deployment has
+    /// neither a policy nor SAC passthrough.
     EligibilityRequired = 3612,
     /// Indicates a recovery in a deployment that has no approver.
     RecoveryRequiresApprover = 3613,
@@ -777,18 +787,18 @@ pub fn emit_compliance_config_changed(e: &Env, policy: &Option<Address>, sac_pas
     ComplianceConfigChanged { policy: policy.clone(), sac_passthrough }.publish(e);
 }
 
-/// Event emitted when the RWA profile configuration is set or changed.
+/// Event emitted when the permissioned profile configuration is set or changed.
 /// `approver` is `None` when the approval gate is disabled.
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct RwaConfigChanged {
+pub struct PermissionedConfigChanged {
     pub auditor_id: u32,
     pub approver: Option<Address>,
 }
 
-/// Emits an [`RwaConfigChanged`] event.
-pub fn emit_rwa_config_changed(e: &Env, auditor_id: u32, approver: &Option<Address>) {
-    RwaConfigChanged { auditor_id, approver: approver.clone() }.publish(e);
+/// Emits a [`PermissionedConfigChanged`] event.
+pub fn emit_permissioned_config_changed(e: &Env, auditor_id: u32, approver: &Option<Address>) {
+    PermissionedConfigChanged { auditor_id, approver: approver.clone() }.publish(e);
 }
 
 /// Event emitted when a frozen account's balance is recovered into another

@@ -4,16 +4,16 @@ This guide deploys a complete compliant confidential token suite on Stellar test
 
 ## Architecture Overview
 
-The suite consists of 5 contracts plus the underlying asset; `rwa-token/` is an alternative to `compliant-token/` for regulated assets:
+The suite consists of 5 contracts plus the underlying asset; `permissioned-token/` is an alternative to `compliant-token/` for regulated assets:
 
-| Directory           | Contract                       | Description                                                                                                  |
-| ------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------ |
-| `verifier/`         | `ConfidentialVerifierContract` | Registry of UltraHonk verification keys, one per circuit; verifies the proof attached to a token operation   |
-| `auditor/`          | `ConfidentialAuditorContract`  | Registry of Grumpkin auditor public keys, indexed by `auditor_id`                                            |
-| `allowlist-policy/` | `AllowlistPolicyContract`      | `Policy` contract that authorizes only the accounts a `manager` has listed                                   |
-| `compliant-token/`  | `CompliantTokenContract`       | Confidential token wired with `ComplianceHooks`: freeze, policy and SAC gates, config rotation, and clawback |
-| `rwa-token/`        | `RwaTokenContract`             | Confidential token wired with `RwaHooks`: the RWA profile (designated auditor, approval gate, recovery); not part of the walkthrough below, see [RWA Profile](../../packages/confidential/docs/compliance.md#rwa-profile) |
-| `factory/`          | `ConfidentialFactoryContract`  | Permissionless factory that deploys the allowlist and the token at addresses bound to their constructor args |
+| Directory             | Contract                       | Description                                                                                                  |
+| --------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------ |
+| `verifier/`           | `ConfidentialVerifierContract` | Registry of UltraHonk verification keys, one per circuit; verifies the proof attached to a token operation   |
+| `auditor/`            | `ConfidentialAuditorContract`  | Registry of Grumpkin auditor public keys, indexed by `auditor_id`                                            |
+| `allowlist-policy/`   | `AllowlistPolicyContract`      | `Policy` contract that authorizes only the accounts a `manager` has listed                                   |
+| `compliant-token/`    | `CompliantTokenContract`       | Confidential token wired with `ComplianceHooks`: freeze, policy and SAC gates, config rotation, and clawback |
+| `permissioned-token/` | `PermissionedTokenContract`    | Confidential token wired with `PermissionedHooks`: the permissioned profile (designated auditor, approval gate, recovery); not part of the walkthrough below, see [Permissioned Profile](../../packages/confidential/docs/compliance.md#permissioned-profile) |
+| `factory/`            | `ConfidentialFactoryContract`  | Permissionless factory that deploys the allowlist and the token at addresses bound to their constructor args |
 
 ```text
 factory ──deploys──▶ allowlist-policy
@@ -109,7 +109,7 @@ Register the seven pinned VKs from [`packages/confidential/circuits/vks`](../../
 | `spender_transfer` | `3`           | `confidential_transfer_from`           |
 | `set_spender`      | `4`           | `set_spender`                          |
 | `clawback`         | `100`         | `clawback` (compliance extension only) |
-| `recover`          | `101`         | `recover` (RWA profile only)           |
+| `recover`          | `101`         | `recover` (permissioned profile only)  |
 
 The `--verification_key-file-path` form passes the file's raw bytes, which must be the packed binary `.vk.bin`, not the review-friendly `.vk.json`:
 

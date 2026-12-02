@@ -12,13 +12,15 @@ use stellar_contract_utils::crypto::grumpkin::Grumpkin;
 use crate::{
     compliance::{
         storage::{
-            self, compliance_config, deposit_approval_args, freeze, recover_approval_args,
-            rwa_config, set_compliance_config, set_rwa_config, spender_transfer_approval_args,
-            transfer_approval_args, unfreeze, withdraw_approval_args,
+            self, compliance_config, deposit_approval_args, freeze, permissioned_config,
+            recover_approval_args, set_compliance_config, set_permissioned_config,
+            spender_transfer_approval_args, transfer_approval_args, unfreeze,
+            withdraw_approval_args,
         },
         ComplianceConfig, ComplianceError, ComplianceStorageKey, ConfidentialCompliance,
-        ConfidentialComplianceClient, ConfidentialRwa, ConfidentialRwaClient, Policy, RecoverData,
-        RecoverPayload, Recovered, RwaConfig, RwaConfigChanged, RwaHooks,
+        ConfidentialComplianceClient, ConfidentialPermissioned, ConfidentialPermissionedClient,
+        PermissionedConfig, PermissionedConfigChanged, PermissionedHooks, Policy, RecoverData,
+        RecoverPayload, Recovered,
     },
     storage::{
         address_to_field, append_amount, append_field, append_point, decode_data, get_account,
@@ -35,10 +37,10 @@ use crate::{
 // ################## MOCK CONTRACTS ##################
 
 #[contract]
-struct RwaHost;
+struct PermissionedHost;
 
 #[contractimpl]
-impl RwaHost {
+impl PermissionedHost {
     pub fn __constructor(e: &Env, token: Address, verifier: Address, auditor: Address) {
         set_underlying_asset(e, &token);
         set_verifier(e, &verifier);
@@ -48,12 +50,12 @@ impl RwaHost {
 }
 
 #[contractimpl(contracttrait)]
-impl ConfidentialToken for RwaHost {
-    type Hooks = RwaHooks;
+impl ConfidentialToken for PermissionedHost {
+    type Hooks = PermissionedHooks;
 }
 
 #[contractimpl(contracttrait)]
-impl ConfidentialCompliance for RwaHost {
+impl ConfidentialCompliance for PermissionedHost {
     fn freeze(e: &Env, account: Address, admin: Address) {
         admin.require_auth();
         freeze(e, &account);
@@ -71,10 +73,15 @@ impl ConfidentialCompliance for RwaHost {
 }
 
 #[contractimpl(contracttrait)]
-impl ConfidentialRwa for RwaHost {
-    fn set_rwa_config(e: &Env, auditor_id: u32, approver: Option<Address>, admin: Address) {
+impl ConfidentialPermissioned for PermissionedHost {
+    fn set_permissioned_config(
+        e: &Env,
+        auditor_id: u32,
+        approver: Option<Address>,
+        admin: Address,
+    ) {
         admin.require_auth();
-        set_rwa_config(e, auditor_id, &approver);
+        set_permissioned_config(e, auditor_id, &approver);
     }
 
     fn recover(e: &Env, from: Address, to: Address, data: Bytes, admin: Address) {
@@ -236,7 +243,7 @@ fn setup_with<'a>(register_verifier: impl FnOnce(&Env) -> Address) -> Harness<'a
     );
 
     let policy = e.register(ListPolicy, ());
-    let host = e.register(RwaHost, (sac_addr.clone(), verifier.clone(), auditor));
+    let host = e.register(PermissionedHost, (sac_addr.clone(), verifier.clone(), auditor));
 
     Harness { e, host, verifier, sac_addr, sac: sac_client, policy, admin }
 }
@@ -252,7 +259,7 @@ fn configured<'a>(approver: Option<Address>) -> Harness<'a> {
 fn configure(h: &Harness, approver: Option<Address>) {
     h.e.as_contract(&h.host, || {
         set_compliance_config(&h.e, &policy_config(h));
-        set_rwa_config(&h.e, AUDITOR, &approver);
+        set_permissioned_config(&h.e, AUDITOR, &approver);
     });
 }
 
@@ -401,18 +408,18 @@ fn freeze_account(h: &Harness, account: &Address) {
     h.e.as_contract(&h.host, || freeze(&h.e, account));
 }
 
-/// Runs every `RwaHooks` callback once against `a` and `b`.
+/// Runs every `PermissionedHooks` callback once against `a` and `b`.
 fn run_hook(h: &Harness, which: u32, a: &Address, b: &Address) {
     let e = &h.e;
     e.as_contract(&h.host, || match which {
-        0 => RwaHooks::on_register(e, a, AUDITOR, &register_payload(e)),
-        1 => RwaHooks::on_deposit(e, a, b, 1),
-        2 => RwaHooks::on_merge(e, a),
-        3 => RwaHooks::on_withdraw(e, a, b, 1, &withdraw_payload(e)),
-        4 => RwaHooks::on_transfer(e, a, b, &transfer_payload(e)),
-        5 => RwaHooks::on_spender_transfer(e, b, a, b, &spender_transfer_payload(e)),
-        6 => RwaHooks::on_set_spender(e, a, b, 100, &set_spender_payload(e)),
-        _ => RwaHooks::on_revoke_spender(e, a, b),
+        0 => PermissionedHooks::on_register(e, a, AUDITOR, &register_payload(e)),
+        1 => PermissionedHooks::on_deposit(e, a, b, 1),
+        2 => PermissionedHooks::on_merge(e, a),
+        3 => PermissionedHooks::on_withdraw(e, a, b, 1, &withdraw_payload(e)),
+        4 => PermissionedHooks::on_transfer(e, a, b, &transfer_payload(e)),
+        5 => PermissionedHooks::on_spender_transfer(e, b, a, b, &spender_transfer_payload(e)),
+        6 => PermissionedHooks::on_set_spender(e, a, b, 100, &set_spender_payload(e)),
+        _ => PermissionedHooks::on_revoke_spender(e, a, b),
     });
 }
 
@@ -444,96 +451,105 @@ fn assert_every_hook_reverts_with(h: &Harness, a: &Address, b: &Address, code: u
 
 #[test]
 #[should_panic(expected = "Error(Contract, #3600)")]
-fn set_rwa_config_requires_compliance_config() {
+fn set_permissioned_config_requires_compliance_config() {
     let h = setup();
-    h.e.as_contract(&h.host, || set_rwa_config(&h.e, AUDITOR, &None));
+    h.e.as_contract(&h.host, || set_permissioned_config(&h.e, AUDITOR, &None));
 }
 
 #[test]
 #[should_panic(expected = "Error(Contract, #3612)")]
-fn set_rwa_config_requires_eligibility_gate() {
+fn set_permissioned_config_requires_eligibility_gate() {
     let h = setup();
     h.e.as_contract(&h.host, || {
         set_compliance_config(&h.e, &ComplianceConfig { policy: None, sac_passthrough: false });
-        set_rwa_config(&h.e, AUDITOR, &None);
+        set_permissioned_config(&h.e, AUDITOR, &None);
     });
 }
 
 #[test]
-fn set_rwa_config_accepts_sac_passthrough_as_gate() {
+fn set_permissioned_config_accepts_sac_passthrough_as_gate() {
     let h = setup();
     h.e.as_contract(&h.host, || {
         set_compliance_config(&h.e, &ComplianceConfig { policy: None, sac_passthrough: true });
-        set_rwa_config(&h.e, AUDITOR, &None);
-        assert_eq!(rwa_config(&h.e), Some(RwaConfig { auditor_id: AUDITOR, approver: None }));
+        set_permissioned_config(&h.e, AUDITOR, &None);
+        assert_eq!(
+            permissioned_config(&h.e),
+            Some(PermissionedConfig { auditor_id: AUDITOR, approver: None })
+        );
     });
 }
 
 #[test]
 #[should_panic(expected = "Error(Contract, #3301)")]
-fn set_rwa_config_rejects_unregistered_auditor() {
+fn set_permissioned_config_rejects_unregistered_auditor() {
     let h = setup();
     h.e.as_contract(&h.host, || {
         set_compliance_config(&h.e, &policy_config(&h));
-        set_rwa_config(&h.e, 7, &None);
+        set_permissioned_config(&h.e, 7, &None);
     });
 }
 
 #[test]
 #[should_panic(expected = "Error(Contract, #3609)")]
-fn set_rwa_config_rejects_auditor_change() {
+fn set_permissioned_config_rejects_auditor_change() {
     let h = configured(None);
-    h.e.as_contract(&h.host, || set_rwa_config(&h.e, LEGACY_AUDITOR, &None));
+    h.e.as_contract(&h.host, || set_permissioned_config(&h.e, LEGACY_AUDITOR, &None));
 }
 
 #[test]
 #[should_panic(expected = "Error(Contract, #3610)")]
-fn set_rwa_config_rejects_token_as_approver() {
+fn set_permissioned_config_rejects_token_as_approver() {
     let h = setup();
     h.e.as_contract(&h.host, || {
         set_compliance_config(&h.e, &policy_config(&h));
-        set_rwa_config(&h.e, AUDITOR, &Some(h.host.clone()));
+        set_permissioned_config(&h.e, AUDITOR, &Some(h.host.clone()));
     });
 }
 
 #[test]
-fn set_rwa_config_stores_and_emits() {
+fn set_permissioned_config_stores_and_emits() {
     let h = setup();
     let approver = Address::generate(&h.e);
-    let client = ConfidentialRwaClient::new(&h.e, &h.host);
+    let client = ConfidentialPermissionedClient::new(&h.e, &h.host);
     ConfidentialComplianceClient::new(&h.e, &h.host)
         .set_compliance_config(&policy_config(&h), &h.admin);
-    assert_eq!(client.rwa_config(), None);
+    assert_eq!(client.permissioned_config(), None);
 
-    client.set_rwa_config(&AUDITOR, &Some(approver.clone()), &h.admin);
+    client.set_permissioned_config(&AUDITOR, &Some(approver.clone()), &h.admin);
 
     let events = h.e.events().all();
     assert_eq!(events.events().len(), 1);
     assert_eq!(
         events.events().first().unwrap(),
-        &RwaConfigChanged { auditor_id: AUDITOR, approver: Some(approver.clone()) }
+        &PermissionedConfigChanged { auditor_id: AUDITOR, approver: Some(approver.clone()) }
             .to_xdr(&h.e, &h.host),
     );
     assert_eq!(
-        client.rwa_config(),
-        Some(RwaConfig { auditor_id: AUDITOR, approver: Some(approver) })
+        client.permissioned_config(),
+        Some(PermissionedConfig { auditor_id: AUDITOR, approver: Some(approver) })
     );
 }
 
 #[test]
 fn approver_can_be_changed_and_disabled() {
     let h = configured(None);
-    let client = ConfidentialRwaClient::new(&h.e, &h.host);
+    let client = ConfidentialPermissionedClient::new(&h.e, &h.host);
     let a = Address::generate(&h.e);
 
-    client.set_rwa_config(&AUDITOR, &Some(a.clone()), &h.admin);
-    assert_eq!(client.rwa_config(), Some(RwaConfig { auditor_id: AUDITOR, approver: Some(a) }));
-    client.set_rwa_config(&AUDITOR, &None, &h.admin);
-    assert_eq!(client.rwa_config(), Some(RwaConfig { auditor_id: AUDITOR, approver: None }));
+    client.set_permissioned_config(&AUDITOR, &Some(a.clone()), &h.admin);
+    assert_eq!(
+        client.permissioned_config(),
+        Some(PermissionedConfig { auditor_id: AUDITOR, approver: Some(a) })
+    );
+    client.set_permissioned_config(&AUDITOR, &None, &h.admin);
+    assert_eq!(
+        client.permissioned_config(),
+        Some(PermissionedConfig { auditor_id: AUDITOR, approver: None })
+    );
 }
 
 #[test]
-fn set_compliance_config_is_unchanged_without_rwa_config() {
+fn set_compliance_config_is_unchanged_without_permissioned_config() {
     let h = setup();
     let client = ConfidentialComplianceClient::new(&h.e, &h.host);
     let open = ComplianceConfig { policy: None, sac_passthrough: false };
@@ -548,7 +564,7 @@ fn set_compliance_config_is_unchanged_without_rwa_config() {
 // ################## FAIL CLOSED ##################
 
 #[test]
-fn every_hook_reverts_without_rwa_config() {
+fn every_hook_reverts_without_permissioned_config() {
     let h = setup();
     h.e.as_contract(&h.host, || set_compliance_config(&h.e, &policy_config(&h)));
     let a = account(&h, AUDITOR);
@@ -587,7 +603,7 @@ fn every_hook_passes_when_configured_without_approver() {
 
 #[test]
 #[should_panic(expected = "Error(Contract, #3607)")]
-fn on_transfer_without_rwa_config_panics_rwa_not_configured() {
+fn on_transfer_without_permissioned_config_panics_permissioned_not_configured() {
     let h = setup();
     h.e.as_contract(&h.host, || set_compliance_config(&h.e, &policy_config(&h)));
     let a = account(&h, AUDITOR);
@@ -628,7 +644,7 @@ fn on_register_rejects_other_auditor() {
     let h = configured(None);
     let a = Address::generate(&h.e);
     h.e.as_contract(&h.host, || {
-        RwaHooks::on_register(&h.e, &a, LEGACY_AUDITOR, &register_payload(&h.e));
+        PermissionedHooks::on_register(&h.e, &a, LEGACY_AUDITOR, &register_payload(&h.e));
     });
 }
 
@@ -648,7 +664,7 @@ fn on_register_rejects_policy_denied_account() {
     let a = Address::generate(&h.e);
     ListPolicyClient::new(&h.e, &h.policy).block(&a);
     h.e.as_contract(&h.host, || {
-        RwaHooks::on_register(&h.e, &a, AUDITOR, &register_payload(&h.e));
+        PermissionedHooks::on_register(&h.e, &a, AUDITOR, &register_payload(&h.e));
     });
 }
 
@@ -681,7 +697,13 @@ fn on_spender_transfer_rejects_frozen_spender() {
     let spender = account(&h, AUDITOR);
     freeze_account(&h, &spender);
     h.e.as_contract(&h.host, || {
-        RwaHooks::on_spender_transfer(&h.e, &spender, &owner, &to, &spender_transfer_payload(&h.e));
+        PermissionedHooks::on_spender_transfer(
+            &h.e,
+            &spender,
+            &owner,
+            &to,
+            &spender_transfer_payload(&h.e),
+        );
     });
 }
 
@@ -694,7 +716,13 @@ fn on_spender_transfer_rejects_policy_denied_spender() {
     let spender = account(&h, AUDITOR);
     ListPolicyClient::new(&h.e, &h.policy).block(&spender);
     h.e.as_contract(&h.host, || {
-        RwaHooks::on_spender_transfer(&h.e, &spender, &owner, &to, &spender_transfer_payload(&h.e));
+        PermissionedHooks::on_spender_transfer(
+            &h.e,
+            &spender,
+            &owner,
+            &to,
+            &spender_transfer_payload(&h.e),
+        );
     });
 }
 
@@ -818,7 +846,13 @@ fn on_spender_transfer_rejects_frozen_recipient() {
     let spender = account(&h, AUDITOR);
     freeze_account(&h, &to);
     h.e.as_contract(&h.host, || {
-        RwaHooks::on_spender_transfer(&h.e, &spender, &owner, &to, &spender_transfer_payload(&h.e));
+        PermissionedHooks::on_spender_transfer(
+            &h.e,
+            &spender,
+            &owner,
+            &to,
+            &spender_transfer_payload(&h.e),
+        );
     });
 }
 
@@ -827,7 +861,7 @@ fn hooks_reject_sac_unauthorized_parties_under_passthrough() {
     let h = setup();
     h.e.as_contract(&h.host, || {
         set_compliance_config(&h.e, &ComplianceConfig { policy: None, sac_passthrough: true });
-        set_rwa_config(&h.e, AUDITOR, &None);
+        set_permissioned_config(&h.e, AUDITOR, &None);
     });
     let a = account(&h, AUDITOR);
     let b = account(&h, AUDITOR);
@@ -957,7 +991,7 @@ fn approval_does_not_survive_approver_replacement() {
     let f = approval_flow();
     let stale = current_deposit_args(&f, 100);
     let replacement = Some(Address::generate(&f.h.e));
-    ConfidentialRwaClient::new(&f.h.e, &f.h.host).set_rwa_config(
+    ConfidentialPermissionedClient::new(&f.h.e, &f.h.host).set_permissioned_config(
         &AUDITOR,
         &replacement,
         &f.h.admin,
@@ -1415,7 +1449,13 @@ fn approver_cannot_be_the_spender() {
     let owner = account(&h, AUDITOR);
     let to = account(&h, AUDITOR);
     h.e.as_contract(&h.host, || {
-        RwaHooks::on_spender_transfer(&h.e, &spender, &owner, &to, &spender_transfer_payload(&h.e));
+        PermissionedHooks::on_spender_transfer(
+            &h.e,
+            &spender,
+            &owner,
+            &to,
+            &spender_transfer_payload(&h.e),
+        );
     });
 }
 
@@ -1461,7 +1501,7 @@ fn approver_cannot_be_the_delegating_owner() {
     let to = account(&h, AUDITOR);
     let spender = account(&h, AUDITOR);
     h.e.as_contract(&h.host, || {
-        RwaHooks::on_spender_transfer(
+        PermissionedHooks::on_spender_transfer(
             &h.e,
             &spender,
             &approver,
@@ -1481,7 +1521,7 @@ fn approver_cannot_be_the_spender_transfer_recipient() {
     let owner = account(&h, AUDITOR);
     let spender = account(&h, AUDITOR);
     h.e.as_contract(&h.host, || {
-        RwaHooks::on_spender_transfer(
+        PermissionedHooks::on_spender_transfer(
             &h.e,
             &spender,
             &owner,
@@ -1591,8 +1631,8 @@ fn spender_transfer_approval_with_spender_and_owner_swapped_fails() {
 
 // ################## BRANCH COVERAGE ##################
 //
-// Tests derived from a branching-tree pass over the RWA profile: one test
-// per branch the tests above leave uncovered.
+// Tests derived from a branching-tree pass over the permissioned profile: one
+// test per branch the tests above leave uncovered.
 
 // ################## BRANCH COVERAGE HELPERS ##################
 
@@ -1660,12 +1700,12 @@ impl Parties {
 fn try_hook(h: &Harness, op: Op, p: &Parties) -> Result<(), Error> {
     let e = &h.e;
     try_in_host(h, || match op {
-        Op::Register => RwaHooks::on_register(e, &p.from, AUDITOR, &register_payload(e)),
-        Op::Deposit => RwaHooks::on_deposit(e, &p.from, &p.to, 1),
-        Op::Merge => RwaHooks::on_merge(e, &p.from),
-        Op::Withdraw => RwaHooks::on_withdraw(e, &p.from, &p.to, 1, &withdraw_payload(e)),
-        Op::Transfer => RwaHooks::on_transfer(e, &p.from, &p.to, &transfer_payload(e)),
-        Op::SpenderTransfer => RwaHooks::on_spender_transfer(
+        Op::Register => PermissionedHooks::on_register(e, &p.from, AUDITOR, &register_payload(e)),
+        Op::Deposit => PermissionedHooks::on_deposit(e, &p.from, &p.to, 1),
+        Op::Merge => PermissionedHooks::on_merge(e, &p.from),
+        Op::Withdraw => PermissionedHooks::on_withdraw(e, &p.from, &p.to, 1, &withdraw_payload(e)),
+        Op::Transfer => PermissionedHooks::on_transfer(e, &p.from, &p.to, &transfer_payload(e)),
+        Op::SpenderTransfer => PermissionedHooks::on_spender_transfer(
             e,
             &p.spender,
             &p.from,
@@ -1673,9 +1713,9 @@ fn try_hook(h: &Harness, op: Op, p: &Parties) -> Result<(), Error> {
             &spender_transfer_payload(e),
         ),
         Op::SetSpender => {
-            RwaHooks::on_set_spender(e, &p.from, &p.spender, 100, &set_spender_payload(e))
+            PermissionedHooks::on_set_spender(e, &p.from, &p.spender, 100, &set_spender_payload(e))
         }
-        Op::Revoke => RwaHooks::on_revoke_spender(e, &p.from, &p.spender),
+        Op::Revoke => PermissionedHooks::on_revoke_spender(e, &p.from, &p.spender),
     })
 }
 
@@ -1846,7 +1886,8 @@ fn deposit_approval_for_another_token_fails() {
     let f = approval_flow();
     let e = &f.h.e;
     let registry = e.as_contract(&f.h.host, || get_auditor(e));
-    let other_token = e.register(RwaHost, (f.h.sac_addr.clone(), f.h.verifier.clone(), registry));
+    let other_token =
+        e.register(PermissionedHost, (f.h.sac_addr.clone(), f.h.verifier.clone(), registry));
     let approval = invoke(&other_token, "deposit", current_deposit_args(&f, 100), &[]);
     deposit_with_entry(&f, &f.approver, &approval);
 }
@@ -1885,7 +1926,8 @@ fn transfer_approval_under_another_function_name_fails() {
 fn without_an_approver_only_the_sender_authorizes() {
     let f = approval_flow();
     let e = &f.h.e;
-    ConfidentialRwaClient::new(e, &f.h.host).set_rwa_config(&AUDITOR, &None, &f.h.admin);
+    ConfidentialPermissionedClient::new(e, &f.h.host)
+        .set_permissioned_config(&AUDITOR, &None, &f.h.admin);
 
     deposit_with(&f, 100, None);
     assert_eq!(e.auths().len(), 1);
@@ -1927,7 +1969,7 @@ fn sac_gate_covers_the_source_and_the_spender() {
     let h = setup();
     h.e.as_contract(&h.host, || {
         set_compliance_config(&h.e, &ComplianceConfig { policy: None, sac_passthrough: true });
-        set_rwa_config(&h.e, AUDITOR, &None);
+        set_permissioned_config(&h.e, AUDITOR, &None);
     });
     for (op, role) in [
         (Op::Deposit, Role::From),
@@ -1958,7 +2000,7 @@ fn hooks_trap_when_the_policy_call_fails() {
             &h.e,
             &ComplianceConfig { policy: Some(failing.clone()), sac_passthrough: false },
         );
-        set_rwa_config(&h.e, AUDITOR, &None);
+        set_permissioned_config(&h.e, AUDITOR, &None);
     });
     for op in OPS {
         let p = parties(&h);
@@ -1987,7 +2029,7 @@ fn sac_passthrough_over_a_non_sac_underlying_fails_closed() {
     h.e.as_contract(&h.host, || {
         h.e.storage().instance().set(&ConfidentialTokenStorageKey::UnderlyingAsset, &plain);
         set_compliance_config(&h.e, &ComplianceConfig { policy: None, sac_passthrough: true });
-        set_rwa_config(&h.e, AUDITOR, &None);
+        set_permissioned_config(&h.e, AUDITOR, &None);
     });
     for op in OPS {
         let p = parties(&h);
@@ -1997,20 +2039,20 @@ fn sac_passthrough_over_a_non_sac_underlying_fails_closed() {
 
 // ################## P3: ORDER OF CHECKS IN THE HOOKS ##################
 
-// Pins branch: rwa_context / both configurations absent / every hook
-//   reports RwaNotConfigured #3607, not NotConfigured #3600
+// Pins branch: permissioned_context / both configurations absent / every hook
+//   reports PermissionedNotConfigured #3607, not NotConfigured #3600
 // Verifies: INV-1
 #[test]
-fn rwa_config_is_checked_before_compliance_config() {
+fn permissioned_config_is_checked_before_compliance_config() {
     let h = setup();
     for op in OPS {
         let p = parties(&h);
-        assert_eq!(try_hook(&h, op, &p), err(ComplianceError::RwaNotConfigured), "{op:?}");
+        assert_eq!(try_hook(&h, op, &p), err(ComplianceError::PermissionedNotConfigured), "{op:?}");
     }
 }
 
-// Pins branch: RwaHooks::on_* / two conditions fail at once / the earlier
-//   check's error is reported
+// Pins branch: PermissionedHooks::on_* / two conditions fail at once / the
+// earlier   check's error is reported
 // Verifies: INV-4, INV-5, INV-16
 #[test]
 fn hook_checks_run_in_documented_order() {
@@ -2021,7 +2063,7 @@ fn hook_checks_run_in_documented_order() {
     let a = Address::generate(&h.e);
     policy.block(&a);
     assert_eq!(
-        try_in_host(&h, || RwaHooks::on_register(
+        try_in_host(&h, || PermissionedHooks::on_register(
             &h.e,
             &a,
             LEGACY_AUDITOR,
@@ -2066,66 +2108,82 @@ fn frozen_address_can_register_but_not_transact() {
     let a = Address::generate(&h.e);
     freeze_account(&h, &a);
     assert_eq!(
-        try_in_host(&h, || RwaHooks::on_register(&h.e, &a, AUDITOR, &register_payload(&h.e))),
+        try_in_host(&h, || PermissionedHooks::on_register(
+            &h.e,
+            &a,
+            AUDITOR,
+            &register_payload(&h.e)
+        )),
         Ok(())
     );
     store_account(&h, &a, AUDITOR, 0, 0);
     let from = account(&h, AUDITOR);
     assert_eq!(
-        try_in_host(&h, || RwaHooks::on_transfer(&h.e, &from, &a, &transfer_payload(&h.e))),
+        try_in_host(&h, || PermissionedHooks::on_transfer(
+            &h.e,
+            &from,
+            &a,
+            &transfer_payload(&h.e)
+        )),
         err(ComplianceError::AccountFrozen)
     );
 }
 
 // ################## P5: CONFIGURATION ##################
 
-// Pins branch: set_rwa_config / auditor and approver both invalid / the
-//   auditor check wins; the token is rejected as approver on a later call
+// Pins branch: set_permissioned_config / auditor and approver both invalid /
+// the   auditor check wins; the token is rejected as approver on a later call
 //   too; a rejected call writes nothing
 // Verifies: INV-2, INV-3, INV-8
 #[test]
-fn set_rwa_config_checks_the_auditor_before_the_approver() {
+fn set_permissioned_config_checks_the_auditor_before_the_approver() {
     let h = setup();
     h.e.as_contract(&h.host, || set_compliance_config(&h.e, &policy_config(&h)));
-    let client = ConfidentialRwaClient::new(&h.e, &h.host);
+    let client = ConfidentialPermissionedClient::new(&h.e, &h.host);
     let this = Some(h.host.clone());
 
     // First call: registry lookup first.
     assert_eq!(
-        client.try_set_rwa_config(&7, &this, &h.admin).unwrap_err().unwrap(),
+        client.try_set_permissioned_config(&7, &this, &h.admin).unwrap_err().unwrap(),
         Error::from_contract_error(3301) // AuditorError::AuditorNotRegistered
     );
-    client.set_rwa_config(&AUDITOR, &None, &h.admin);
+    client.set_permissioned_config(&AUDITOR, &None, &h.admin);
     // Later calls: the immutable auditor first, then the approver.
     assert_eq!(
-        client.try_set_rwa_config(&LEGACY_AUDITOR, &this, &h.admin).unwrap_err().unwrap(),
+        client.try_set_permissioned_config(&LEGACY_AUDITOR, &this, &h.admin).unwrap_err().unwrap(),
         Error::from_contract_error(ComplianceError::AuditorAlreadySet as u32)
     );
     assert_eq!(
-        client.try_set_rwa_config(&AUDITOR, &this, &h.admin).unwrap_err().unwrap(),
+        client.try_set_permissioned_config(&AUDITOR, &this, &h.admin).unwrap_err().unwrap(),
         Error::from_contract_error(ComplianceError::InvalidApprover as u32)
     );
-    assert_eq!(client.rwa_config(), Some(RwaConfig { auditor_id: AUDITOR, approver: None }));
+    assert_eq!(
+        client.permissioned_config(),
+        Some(PermissionedConfig { auditor_id: AUDITOR, approver: None })
+    );
 }
 
-// Pins branch: set_rwa_config / later call, approver None / exactly one
-//   RwaConfigChanged without an approver
+// Pins branch: set_permissioned_config / later call, approver None / exactly
+// one   PermissionedConfigChanged without an approver
 // Verifies: INV-22
 #[test]
-fn disabling_the_approver_emits_rwa_config_changed_without_approver() {
+fn disabling_the_approver_emits_permissioned_config_changed_without_approver() {
     let h = setup();
     let approver = Address::generate(&h.e);
     configure(&h, Some(approver));
-    let client = ConfidentialRwaClient::new(&h.e, &h.host);
-    client.set_rwa_config(&AUDITOR, &None, &h.admin);
+    let client = ConfidentialPermissionedClient::new(&h.e, &h.host);
+    client.set_permissioned_config(&AUDITOR, &None, &h.admin);
 
     let events = h.e.events().all();
     assert_eq!(events.events().len(), 1);
     assert_eq!(
         events.events().first().unwrap(),
-        &RwaConfigChanged { auditor_id: AUDITOR, approver: None }.to_xdr(&h.e, &h.host),
+        &PermissionedConfigChanged { auditor_id: AUDITOR, approver: None }.to_xdr(&h.e, &h.host),
     );
-    assert_eq!(client.rwa_config(), Some(RwaConfig { auditor_id: AUDITOR, approver: None }));
+    assert_eq!(
+        client.permissioned_config(),
+        Some(PermissionedConfig { auditor_id: AUDITOR, approver: None })
+    );
 } // ################## P6: RECOVERY ##################
   //
   // `recover` moves a frozen account's whole committed balance to another
@@ -2190,7 +2248,7 @@ fn token_err(code: ConfidentialTokenError) -> Result<(), Error> {
 fn recover_moves_the_whole_balance_and_emits() {
     let r = recovery();
     let e = &r.h.e;
-    ConfidentialRwaClient::new(e, &r.h.host).recover(
+    ConfidentialPermissionedClient::new(e, &r.h.host).recover(
         &r.lost,
         &r.fresh,
         &recover_data(e),
@@ -2295,7 +2353,7 @@ fn recover_invalidates_a_held_clawback_proof() {
     hold_clawback_proof(&r.h, &r.lost, 300);
     let clawback = || storage::clawback(e, &r.lost, 300, &None, &Bytes::new(e));
 
-    ConfidentialRwaClient::new(e, &r.h.host).recover(
+    ConfidentialPermissionedClient::new(e, &r.h.host).recover(
         &r.lost,
         &r.fresh,
         &recover_data(e),
@@ -2328,12 +2386,12 @@ fn recover_requires_an_approver() {
 }
 
 #[test]
-fn recover_requires_the_rwa_config() {
+fn recover_requires_the_permissioned_config() {
     let r = recovery();
     r.h.e.as_contract(&r.h.host, || {
-        r.h.e.storage().instance().remove(&ComplianceStorageKey::RwaConfig);
+        r.h.e.storage().instance().remove(&ComplianceStorageKey::PermissionedConfig);
     });
-    assert_eq!(try_recover(&r), err(ComplianceError::RwaNotConfigured));
+    assert_eq!(try_recover(&r), err(ComplianceError::PermissionedNotConfigured));
 }
 
 #[test]
@@ -2390,7 +2448,7 @@ fn recover_with(r: &Recovery, approval: Option<Vec<Val>>) {
         (r.lost.clone(), r.fresh.clone(), data.clone(), r.h.admin.clone()).into_val(e),
         &[],
     );
-    let client = ConfidentialRwaClient::new(e, &r.h.host);
+    let client = ConfidentialPermissionedClient::new(e, &r.h.host);
     match approval {
         None => {
             client

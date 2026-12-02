@@ -12,15 +12,15 @@ use stellar_confidential::{
     auditor::{storage as auditor_storage, ConfidentialAuditor, ConfidentialAuditorClient},
     compliance::{
         storage::{recover_approval_args, transfer_approval_args},
-        ClawbackData, ComplianceConfig, ComplianceError, Policy, RecoverData, RecoverPayload,
-        RwaConfig,
+        ClawbackData, ComplianceConfig, ComplianceError, PermissionedConfig, Policy, RecoverData,
+        RecoverPayload,
     },
     verifier::{CircuitType, ConfidentialVerifier},
     RegisterData, RegisterPayload, TransferData, TransferPayload,
 };
 use stellar_contract_utils::crypto::grumpkin::Grumpkin;
 
-use crate::contract::{RwaTokenContract, RwaTokenContractClient};
+use crate::contract::{PermissionedTokenContract, PermissionedTokenContractClient};
 
 const AUDITOR_ID: u32 = 0;
 
@@ -81,7 +81,7 @@ impl Policy for MockAllowlist {
 struct Harness<'a> {
     e: Env,
     sac: StellarAssetClient<'a>,
-    token: RwaTokenContractClient<'a>,
+    token: PermissionedTokenContractClient<'a>,
     allowlist: MockAllowlistClient<'a>,
     admin: Address,
     freezer: Address,
@@ -111,7 +111,7 @@ fn deploy<'a>(e: Env, approver: Option<Address>) -> Harness<'a> {
 
     let admin = Address::generate(&e);
     let address = e.register(
-        RwaTokenContract,
+        PermissionedTokenContract,
         (
             admin.clone(),
             sac.address.clone(),
@@ -122,7 +122,7 @@ fn deploy<'a>(e: Env, approver: Option<Address>) -> Harness<'a> {
             approver,
         ),
     );
-    let token = RwaTokenContractClient::new(&e, &address);
+    let token = PermissionedTokenContractClient::new(&e, &address);
 
     let freezer = Address::generate(&e);
     let config_manager = Address::generate(&e);
@@ -224,7 +224,10 @@ fn contract_error(code: u32) -> Error {
 #[test]
 fn constructor_writes_both_configurations() {
     let h = setup(None);
-    assert_eq!(h.token.rwa_config(), Some(RwaConfig { auditor_id: AUDITOR_ID, approver: None }));
+    assert_eq!(
+        h.token.permissioned_config(),
+        Some(PermissionedConfig { auditor_id: AUDITOR_ID, approver: None })
+    );
     assert!(h.token.compliance_config().is_some());
 }
 
@@ -241,7 +244,7 @@ fn constructor_rejects_missing_eligibility_gate() {
         &Address::generate(&e),
     );
     e.register(
-        RwaTokenContract,
+        PermissionedTokenContract,
         (
             Address::generate(&e),
             sac.address(),
@@ -257,18 +260,18 @@ fn constructor_rejects_missing_eligibility_gate() {
 // ################## ROLES ##################
 
 #[test]
-fn rwa_entry_points_require_their_roles() {
+fn permissioned_entry_points_require_their_roles() {
     let h = setup(None);
     let outsider = Address::generate(&h.e);
     let unauthorized = Error::from_contract_error(AccessControlError::Unauthorized as u32);
 
     assert_eq!(
-        h.token.try_set_rwa_config(&AUDITOR_ID, &None, &outsider).unwrap_err().unwrap(),
+        h.token.try_set_permissioned_config(&AUDITOR_ID, &None, &outsider).unwrap_err().unwrap(),
         unauthorized
     );
     // A role does not extend to another duty.
     assert_eq!(
-        h.token.try_set_rwa_config(&AUDITOR_ID, &None, &h.freezer).unwrap_err().unwrap(),
+        h.token.try_set_permissioned_config(&AUDITOR_ID, &None, &h.freezer).unwrap_err().unwrap(),
         unauthorized
     );
     let (a, b) = (h.investor(), h.investor());
@@ -348,10 +351,10 @@ fn config_manager_changes_the_policy() {
 fn config_manager_rotates_the_approver() {
     let h = setup(None);
     let approver = Address::generate(&h.e);
-    h.token.set_rwa_config(&AUDITOR_ID, &Some(approver.clone()), &h.config_manager);
+    h.token.set_permissioned_config(&AUDITOR_ID, &Some(approver.clone()), &h.config_manager);
     assert_eq!(
-        h.token.rwa_config(),
-        Some(RwaConfig { auditor_id: AUDITOR_ID, approver: Some(approver) })
+        h.token.permissioned_config(),
+        Some(PermissionedConfig { auditor_id: AUDITOR_ID, approver: Some(approver) })
     );
 }
 
@@ -359,7 +362,7 @@ fn config_manager_rotates_the_approver() {
 fn designated_auditor_cannot_be_changed() {
     let h = setup(None);
     assert_eq!(
-        h.token.try_set_rwa_config(&7, &None, &h.config_manager).unwrap_err().unwrap(),
+        h.token.try_set_permissioned_config(&7, &None, &h.config_manager).unwrap_err().unwrap(),
         contract_error(ComplianceError::AuditorAlreadySet as u32)
     );
 }
@@ -496,7 +499,7 @@ fn approval_is_void_after_the_approver_is_replaced() {
         transfer_approval_args(e, &h.treasury, &alice, &transfer_payload(e))
     });
     // ...and the issuer replaces the approver before it is used.
-    h.token.set_rwa_config(&AUDITOR_ID, &Some(Address::generate(e)), &h.config_manager);
+    h.token.set_permissioned_config(&AUDITOR_ID, &Some(Address::generate(e)), &h.config_manager);
 
     let data = transfer_data(e);
     let sender = MockAuthInvoke {
@@ -649,8 +652,8 @@ fn role_holders_must_authorize() {
     assert_auth_failure("set_compliance_config", || {
         unsigned.set_compliance_config(&config, &h.config_manager)
     });
-    assert_auth_failure("set_rwa_config", || {
-        unsigned.set_rwa_config(&AUDITOR_ID, &None, &h.config_manager)
+    assert_auth_failure("set_permissioned_config", || {
+        unsigned.set_permissioned_config(&AUDITOR_ID, &None, &h.config_manager)
     });
     assert_auth_failure("clawback", || {
         unsigned.clawback(&a, &1, &None, &proof_data(&h.e), &h.clawback)
@@ -724,7 +727,7 @@ fn constructor_rejects_unregistered_auditor() {
     let sac = e.register_stellar_asset_contract_v2(Address::generate(&e));
     let allowlist = e.register(MockAllowlist, ());
     e.register(
-        RwaTokenContract,
+        PermissionedTokenContract,
         (
             Address::generate(&e),
             sac.address(),
@@ -750,8 +753,8 @@ fn constructor_stores_the_approver_and_grants_no_role() {
     let unauthorized = Error::from_contract_error(AccessControlError::Unauthorized as u32);
 
     assert_eq!(
-        h.token.rwa_config(),
-        Some(RwaConfig { auditor_id: AUDITOR_ID, approver: Some(approver) })
+        h.token.permissioned_config(),
+        Some(PermissionedConfig { auditor_id: AUDITOR_ID, approver: Some(approver) })
     );
     assert_eq!(
         h.token.compliance_config(),
@@ -766,7 +769,7 @@ fn constructor_stores_the_approver_and_grants_no_role() {
     }
     assert_eq!(h.token.try_freeze(&h.treasury, &h.admin).unwrap_err().unwrap(), unauthorized);
     assert_eq!(
-        h.token.try_set_rwa_config(&AUDITOR_ID, &None, &h.admin).unwrap_err().unwrap(),
+        h.token.try_set_permissioned_config(&AUDITOR_ID, &None, &h.admin).unwrap_err().unwrap(),
         unauthorized
     );
 }

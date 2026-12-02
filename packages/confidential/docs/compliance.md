@@ -2,9 +2,9 @@
 
 ## Abstract
 
-This document specifies optional, deployer-configurable controls layered on top of the core Confidential Token (see [the protocol specification](protocol/README.md)). It covers account freezing, SAC authorization passthrough, pluggable authorization policies, customization patterns for the `Hooks` extension surface, the pooled-custody clawback flow, and the RWA profile for regulated assets.
+This document specifies optional, deployer-configurable controls layered on top of the core Confidential Token (see [the protocol specification](protocol/README.md)). It covers account freezing, SAC authorization passthrough, pluggable authorization policies, customization patterns for the `Hooks` extension surface, the pooled-custody clawback flow, and the permissioned profile for regulated assets.
 
-All controls are configured at construction time through a single `compliance: Option<ComplianceConfig>` entry. A vanilla deployment leaves the entry empty and pays no compliance overhead. Regulated deployments populate the entry once; subsequent state changes (freeze toggles, admin rotation, policy swap) flow through admin-gated entry points. The RWA profile keeps a second entry, `RwaConfig` ([RWA Profile](#rwa-profile)).
+All controls are configured at construction time through a single `compliance: Option<ComplianceConfig>` entry. A vanilla deployment leaves the entry empty and pays no compliance overhead. Regulated deployments populate the entry once; subsequent state changes (freeze toggles, admin rotation, policy swap) flow through admin-gated entry points. The permissioned profile keeps a second entry, `PermissionedConfig` ([Permissioned Profile](#permissioned-profile)).
 
 ---
 
@@ -267,33 +267,33 @@ A recovery resets the source to `(O, O)` ([Recovery Flow](#recovery-flow)), from
 
 ---
 
-## RWA Profile
+## Permissioned Profile
 
-The RWA profile is the configuration for regulated assets whose issuer must see every balance and may have to enforce rules on them. It is delivered as `RwaHooks`, a `Hooks` implementation a deployment wires instead of `ComplianceHooks`, plus the `ConfidentialRwa` trait, which accepts only a `Hooks` type that implements the `RwaHooksType` marker. It adds one circuit, for [Recovery](#recovery), and changes no core entry point.
+The permissioned profile is the configuration for regulated assets whose issuer must see every balance and may have to enforce rules on them. It is delivered as `PermissionedHooks`, a `Hooks` implementation a deployment wires instead of `ComplianceHooks`, plus the `ConfidentialPermissioned` trait, which accepts only a `Hooks` type that implements the `PermissionedHooksType` marker. It adds one circuit, for [Recovery](#recovery), and changes no core entry point.
 
 The profile splits compliance by what the chain can see. Rules over public addresses (eligibility, freeze) run on-chain. Rules over hidden balances and amounts are evaluated off-chain by the issuer's compliance service, which holds the designated auditor key and therefore decrypts every operation; it either monitors and remediates, or, when configured as the approver, authorizes each deposit, withdrawal and transfer before it settles.
 
 ```rust
-struct RwaConfig {
+struct PermissionedConfig {
     auditor_id: u32,           // Designated Auditor
     approver: Option<Address>, // Approval Gate
 }
 ```
 
-`RwaConfig` is stored under its own key; `ComplianceConfig` is unchanged. `RwaHooks` differs from `ComplianceHooks` as follows:
+`PermissionedConfig` is stored under its own key; `ComplianceConfig` is unchanged. `PermissionedHooks` differs from `ComplianceHooks` as follows:
 
-- **Fails closed.** Every callback reverts with `RwaNotConfigured` without an `RwaConfig`, with `NotConfigured` without a `ComplianceConfig`, and with `EligibilityRequired` when the `ComplianceConfig` has neither a policy nor SAC passthrough.
+- **Fails closed.** Every callback reverts with `PermissionedNotConfigured` without a `PermissionedConfig`, with `NotConfigured` without a `ComplianceConfig`, and with `EligibilityRequired` when the `ComplianceConfig` has neither a policy nor SAC passthrough.
 - **Spender.** The spender of a delegated flow passes the freeze, policy and SAC gates, not the policy gate alone; under SAC passthrough it must therefore be an authorized holder of the base asset, which registration already requires. `revoke_spender` still gates only the owner.
 
 ### Designated Auditor
 
-The compliance service can monitor, approve and seize only what it can decrypt, so every account of an RWA deployment is bound to one auditor. `RwaConfig.auditor_id` is fixed by the first `set_rwa_config` call, which requires the id to resolve in the auditor registry; a later call with another id reverts with `AuditorAlreadySet`. Auditor keys under that id still rotate ([Auditor Key Management and Rotation](protocol/auditing.md#auditor-key-management-and-rotation)).
+The compliance service can monitor, approve and seize only what it can decrypt, so every account of a permissioned deployment is bound to one auditor. `PermissionedConfig.auditor_id` is fixed by the first `set_permissioned_config` call, which requires the id to resolve in the auditor registry; a later call with another id reverts with `AuditorAlreadySet`. Auditor keys under that id still rotate ([Auditor Key Management and Rotation](protocol/auditing.md#auditor-key-management-and-rotation)).
 
-`register` reverts with `AuditorNotAllowed` for any other id. The binding is checked only there: `RwaHooks` fails closed and the id cannot change, so every account registered under it is bound to the designated auditor. An account bound to another auditor exists only where a deployment switched to `RwaHooks` after accounts had registered, and the compliance service cannot decrypt its operations. Such a deployment MUST freeze every such account before its first `set_rwa_config`, while `RwaHooks` still rejects every operation, and keep it frozen; the contract cannot enumerate them, so the operator takes them from the `auditor_id` of the `Register` events in the archive. Their balances leave through `clawback` or [Recovery](#recovery).
+`register` reverts with `AuditorNotAllowed` for any other id. The binding is checked only there: `PermissionedHooks` fails closed and the id cannot change, so every account registered under it is bound to the designated auditor. An account bound to another auditor exists only where a deployment switched to `PermissionedHooks` after accounts had registered, and the compliance service cannot decrypt its operations. Such a deployment MUST freeze every such account before its first `set_permissioned_config`, while `PermissionedHooks` still rejects every operation, and keep it frozen; the contract cannot enumerate them, so the operator takes them from the `auditor_id` of the `Register` events in the archive. Their balances leave through `clawback` or [Recovery](#recovery).
 
 ### Approval Gate
 
-When `RwaConfig.approver` is set, `deposit`, `withdraw`, `confidential_transfer` and `confidential_transfer_from` additionally require the approver's authorization. The hook calls `approver.require_auth_for_args(args)` inside the token's own invocation, so the host binds the authorization to the network, to this contract and to the entry point being executed; `args` bind the rest:
+When `PermissionedConfig.approver` is set, `deposit`, `withdraw`, `confidential_transfer` and `confidential_transfer_from` additionally require the approver's authorization. The hook calls `approver.require_auth_for_args(args)` inside the token's own invocation, so the host binds the authorization to the network, to this contract and to the entry point being executed; `args` bind the rest:
 
 | Entry point | `args` |
 |:---|:---|
@@ -307,17 +307,17 @@ When `RwaConfig.approver` is set, `deposit`, `withdraw`, `confidential_transfer`
 
 The approval is additional. The operation's own authorizer, its proof and every other gate are still required, and an approver cannot move, create or destroy value. `set_spender`, `merge` and `revoke_spender` change no ownership and require no approval. `clawback` is an administrative override and requires none either. `recover` requires it unconditionally ([Recovery](#recovery)).
 
-**Revocation.** The contract keeps no approval state: an authorization is spent by its nonce and lapses at its expiry ledger, both chosen by the approver. To void outstanding authorizations before they lapse, the deployment replaces the approver through `set_rwa_config`, or the approver rotates the key its authorizations are checked against, since the host checks them against the approver's signers when the operation executes. Disabling and re-enabling the same approver does not void them. A change of the compliance configuration voids nothing either; the freeze, policy and SAC gates are evaluated at execution.
+**Revocation.** The contract keeps no approval state: an authorization is spent by its nonce and lapses at its expiry ledger, both chosen by the approver. To void outstanding authorizations before they lapse, the deployment replaces the approver through `set_permissioned_config`, or the approver rotates the key its authorizations are checked against, since the host checks them against the approver's signers when the operation executes. Disabling and re-enabling the same approver does not void them. A change of the compliance configuration voids nothing either; the freeze, policy and SAC gates are evaluated at execution.
 
 **Outstanding authorizations.** An authorization binds its operation, not the balances it settles against. An operation that debits an account carries a proof over the commitment it debits, so of two debits approved against the same commitment only the first settles. A credit carries none: deposits, transfers and recoveries add to the recipient's `C_receive` whatever it holds, so every outstanding authorization crediting one account settles, in any order. A rule over a balance, such as a holding limit, therefore holds only if the approver counts each authorization it issues against the limit until the authorization is spent or lapses; otherwise two approved deposits of 8 into an account holding 90 under a limit of 100 both settle.
 
-**Who the approver may be.** The approver must not be a party to the operation it approves (`from`, `to`, or `spender` for a delegated transfer): the hook reverts with `ApproverIsParty`. A party approving its own operation gives no independent check, and an approver that also authorized the invocation would authorize it twice. `set_rwa_config` rejects this contract's own address with `InvalidApprover`. Three host behaviours bound the guarantee above:
+**Who the approver may be.** The approver must not be a party to the operation it approves (`from`, `to`, or `spender` for a delegated transfer): the hook reverts with `ApproverIsParty`. A party approving its own operation gives no independent check, and an approver that also authorized the invocation would authorize it twice. `set_permissioned_config` rejects this contract's own address with `InvalidApprover`. Three host behaviours bound the guarantee above:
 
 - A detached address credential binds `args`, a nonce and an expiry ledger. This is the form an approver service should issue.
 - A transaction whose source account is the approver satisfies the gate through that account's signature on the envelope. The entry still carries `args`, but has no expiry of its own; such envelopes need time bounds.
 - A contract approver that itself invokes the token is authorized without `args` being matched and without its `__check_auth` running. Any path through which that contract calls the token must itself check the token address, the entry point and the full `args`; a generic forwarding function, even one gated by the contract's own authorization, approves whatever it forwards.
 
-The approver signing key, the designated auditor's decryption key and the admin roles belong in separate custody, so that the approver's decisions are visible to someone who does not hold its key. While the approver is unavailable, the gated operations stop; the deployment's `set_rwa_config` role can replace the approver or disable the gate.
+The approver signing key, the designated auditor's decryption key and the admin roles belong in separate custody, so that the approver's decisions are visible to someone who does not hold its key. While the approver is unavailable, the gated operations stop; the deployment's `set_permissioned_config` role can replace the approver or disable the gate.
 
 ### Recovery
 
@@ -364,7 +364,7 @@ The recover circuit proves that `C_transfer` commits to the source's committed t
 
 `recover(from, to, data, operator)` runs, after the deployment's access-control check on `operator`:
 
-1. **Preconditions.** Both configurations are set and keep an eligibility gate, as for `RwaHooks` ([RWA Profile](#rwa-profile)); an approver is configured, else `RecoveryRequiresApprover`; `is_frozen(from)`, else `AccountNotFrozen`; `to` passes the freeze, policy and SAC gates, which also rejects `to = from`; the approver authorizes `(from, to, payload)` and is neither `from` nor `to`, else `ApproverIsParty`.
+1. **Preconditions.** Both configurations are set and keep an eligibility gate, as for `PermissionedHooks` ([Permissioned Profile](#permissioned-profile)); an approver is configured, else `RecoveryRequiresApprover`; `is_frozen(from)`, else `AccountNotFrozen`; `to` passes the freeze, policy and SAC gates, which also rejects `to = from`; the approver authorizes `(from, to, payload)` and is neither `from` nor `to`, else `ApproverIsParty`.
 2. **Public inputs.** Assembled in the [Recovery Circuit](#recovery-circuit) order through `append_point` / `append_field`. `data` decodes to `RecoverData { payload, proof }`.
 3. **Verification** against `CircuitType::Recover`.
 4. **State update.** `from`: `C_spend <- O`, `C_receive <- O`, and `ClawbackNonce(from) <- ClawbackNonce(from) + 1` ([Anti-Replay and the Freeze](#anti-replay-and-the-freeze)). `to`: `C_receive <- C_receive + C_transfer`.
@@ -402,9 +402,9 @@ impl Token {
     fn force_revoke_spender(e: Env, account: Address, spender: Address, operator: Address);
     fn clawback_nonce(e: Env, account: Address) -> u32;
 
-    // RWA profile, via ConfidentialRwa (admin auth per Admin Authority)
-    fn set_rwa_config(e: Env, auditor_id: u32, approver: Option<Address>, operator: Address);
-    fn rwa_config(e: Env) -> Option<RwaConfig>;
+    // Permissioned profile, via ConfidentialPermissioned (admin auth per Admin Authority)
+    fn set_permissioned_config(e: Env, auditor_id: u32, approver: Option<Address>, operator: Address);
+    fn permissioned_config(e: Env) -> Option<PermissionedConfig>;
     fn recover(e: Env, from: Address, to: Address,
                data: Bytes /* XDR RecoverData { payload, proof } */, operator: Address);
 }
@@ -420,7 +420,7 @@ impl Token {
 | `ComplianceConfigChanged` | `policy`, `sac_passthrough` |
 | `Clawback` | `account` (topic), `amount`, `destination` |
 | `RevokeSpender` | as [Event Schema](protocol/interface.md#event-schema), when emitted by `force_revoke_spender` |
-| `RwaConfigChanged` | `auditor_id`, `approver` |
+| `PermissionedConfigChanged` | `auditor_id`, `approver` |
 | `Recovered` | `from`, `to` (topics), `r_e_point`, `v_tilde`, `sigma`, `v_tilde_aud_r`, `r_tilde_aud_r` |
 
 ### Errors
@@ -433,16 +433,16 @@ The seizure entry points add three variants to `ComplianceError`:
 | `InvalidClawbackAmount` | 3605 | `amount <= 0` |
 | `InvalidClawbackDestination` | 3606 | `destination` is `Some` naming the contract's own address |
 
-The RWA profile adds:
+The permissioned profile adds:
 
 | Error | Code | Raised when |
 |:---|:--|:---|
-| `RwaNotConfigured` | 3607 | `RwaHooks` or an RWA entry point runs without an `RwaConfig` |
+| `PermissionedNotConfigured` | 3607 | `PermissionedHooks` or a `ConfidentialPermissioned` entry point runs without a `PermissionedConfig` |
 | `AuditorNotAllowed` | 3608 | `register` names an auditor other than the designated one |
-| `AuditorAlreadySet` | 3609 | `set_rwa_config` names an auditor other than the stored one |
+| `AuditorAlreadySet` | 3609 | `set_permissioned_config` names an auditor other than the stored one |
 | `InvalidApprover` | 3610 | the approver is the contract's own address |
 | `ApproverIsParty` | 3611 | the approver is `from`, `to` or `spender` of the operation |
-| `EligibilityRequired` | 3612 | the compliance configuration of an RWA deployment has neither a policy nor SAC passthrough |
+| `EligibilityRequired` | 3612 | the compliance configuration of a permissioned deployment has neither a policy nor SAC passthrough |
 | `RecoveryRequiresApprover` | 3613 | `recover` runs in a deployment without an approver |
 
 ---

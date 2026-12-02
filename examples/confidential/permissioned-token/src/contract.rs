@@ -1,18 +1,20 @@
-//! # Confidential RWA Token Example
+//! # Permissioned Confidential Token Example
 //!
-//! A [`ConfidentialToken`] wired with the RWA profile of the compliance
-//! extension (`packages/confidential/docs/compliance.md#rwa-profile`).
-//! `type Hooks = RwaHooks` rejects every operation until the deployment is
-//! configured, restricts accounts to the designated auditor, runs the freeze,
-//! policy, and SAC gates on the parties of every operation (with two
-//! exceptions: registration skips the freeze gate and `revoke_spender` does
-//! not gate the spender), and — when an approver is configured — requires its
-//! authorization for deposits, withdrawals and transfers. The contract
-//! implements [`ConfidentialCompliance`], [`ConfidentialClawback`] and
-//! [`ConfidentialRwa`] on top. `recover`, which moves a frozen account's whole
-//! balance into a new account without revealing it, requires an approver.
+//! A [`ConfidentialToken`] wired with the permissioned profile of the
+//! compliance extension
+//! (`packages/confidential/docs/compliance.md#permissioned-profile`).
+//! `type Hooks = PermissionedHooks` rejects every operation until the
+//! deployment is configured, restricts accounts to the designated auditor,
+//! runs the freeze, policy, and SAC gates on the parties of every operation
+//! (with two exceptions: registration skips the freeze gate and
+//! `revoke_spender` does not gate the spender), and — when an approver is
+//! configured — requires its authorization for deposits, withdrawals and
+//! transfers. The contract implements [`ConfidentialCompliance`],
+//! [`ConfidentialClawback`] and [`ConfidentialPermissioned`] on top. `recover`,
+//! which moves a frozen account's whole balance into a new account without
+//! revealing it, requires an approver.
 //!
-//! Wiring [`RwaHooks`] is what satisfies the deployment obligation of
+//! Wiring [`PermissionedHooks`] is what satisfies the deployment obligation of
 //! [`ConfidentialClawback`]: a frozen account cannot move its balance between
 //! the construction and the submission of a clawback proof.
 //!
@@ -23,14 +25,14 @@
 //! | Role | Entry points |
 //! |:---|:---|
 //! | `freezer` | `freeze`, `unfreeze` |
-//! | `config_manager` | `set_compliance_config`, `set_rwa_config` |
+//! | `config_manager` | `set_compliance_config`, `set_permissioned_config` |
 //! | `clawback` | `clawback`, `force_revoke_spender`, `recover` |
 //!
 //! The constructor grants none of them; the admin grants each role after
 //! deployment. The approver is not a role: it is the address set through
-//! `set_rwa_config`, and it must not be the sender, recipient, or spender
-//! of an operation it approves. An approver that also holds the `clawback`
-//! role recovers alone, so the two are best kept apart.
+//! `set_permissioned_config`, and it must not be the sender, recipient, or
+//! spender of an operation it approves. An approver that also holds the
+//! `clawback` role recovers alone, so the two are best kept apart.
 //!
 //! `clawback` takes a proof whose witness includes the auditor's secret key.
 //! Do not use it on a public network before the verifier accepts
@@ -40,17 +42,18 @@ use stellar_access::access_control::{self as access_control, AccessControl};
 use stellar_confidential::{
     compliance::{
         storage as compliance, ClawbackData, ComplianceConfig, ConfidentialClawback,
-        ConfidentialCompliance, ConfidentialRwa, RecoverData, RwaConfig, RwaHooks,
+        ConfidentialCompliance, ConfidentialPermissioned, PermissionedConfig, PermissionedHooks,
+        RecoverData,
     },
     storage as confidential, ConfidentialAccount, ConfidentialToken, SpenderDelegation,
 };
 use stellar_macros::only_role;
 
 #[contract]
-pub struct RwaTokenContract;
+pub struct PermissionedTokenContract;
 
 #[contractimpl]
-impl RwaTokenContract {
+impl PermissionedTokenContract {
     /// Binds the token to its underlying asset and registries, sets the
     /// access-control admin, and writes both configurations.
     ///
@@ -71,7 +74,7 @@ impl RwaTokenContract {
     ///
     /// # Errors
     ///
-    /// * refer to [`compliance::set_rwa_config`] errors.
+    /// * refer to [`compliance::set_permissioned_config`] errors.
     #[allow(clippy::too_many_arguments)]
     pub fn __constructor(
         e: &Env,
@@ -89,17 +92,17 @@ impl RwaTokenContract {
         confidential::set_address_as_field_element(e);
         access_control::set_admin(e, &admin);
         compliance::set_compliance_config(e, &compliance);
-        compliance::set_rwa_config(e, auditor_id, &approver);
+        compliance::set_permissioned_config(e, auditor_id, &approver);
     }
 }
 
 #[contractimpl(contracttrait)]
-impl ConfidentialToken for RwaTokenContract {
-    type Hooks = RwaHooks;
+impl ConfidentialToken for PermissionedTokenContract {
+    type Hooks = PermissionedHooks;
 }
 
 #[contractimpl(contracttrait)]
-impl ConfidentialCompliance for RwaTokenContract {
+impl ConfidentialCompliance for PermissionedTokenContract {
     #[only_role(operator, "freezer")]
     fn freeze(e: &Env, account: Address, operator: Address) {
         compliance::freeze(e, &account);
@@ -117,10 +120,15 @@ impl ConfidentialCompliance for RwaTokenContract {
 }
 
 #[contractimpl(contracttrait)]
-impl ConfidentialRwa for RwaTokenContract {
+impl ConfidentialPermissioned for PermissionedTokenContract {
     #[only_role(operator, "config_manager")]
-    fn set_rwa_config(e: &Env, auditor_id: u32, approver: Option<Address>, operator: Address) {
-        compliance::set_rwa_config(e, auditor_id, &approver);
+    fn set_permissioned_config(
+        e: &Env,
+        auditor_id: u32,
+        approver: Option<Address>,
+        operator: Address,
+    ) {
+        compliance::set_permissioned_config(e, auditor_id, &approver);
     }
 
     #[only_role(operator, "clawback")]
@@ -131,7 +139,7 @@ impl ConfidentialRwa for RwaTokenContract {
 }
 
 #[contractimpl(contracttrait)]
-impl ConfidentialClawback for RwaTokenContract {
+impl ConfidentialClawback for PermissionedTokenContract {
     #[only_role(operator, "clawback")]
     fn clawback(
         e: &Env,
@@ -152,4 +160,4 @@ impl ConfidentialClawback for RwaTokenContract {
 }
 
 #[contractimpl(contracttrait)]
-impl AccessControl for RwaTokenContract {}
+impl AccessControl for PermissionedTokenContract {}

@@ -6,10 +6,10 @@ use stellar_contract_utils::crypto::grumpkin::Grumpkin;
 use crate::{
     auditor::ConfidentialAuditorClient,
     compliance::{
-        emit_clawback, emit_compliance_config_changed, emit_frozen, emit_recovered,
-        emit_rwa_config_changed, emit_unfrozen, ComplianceError, PolicyClient,
-        CLAWBACK_NONCE_EXTEND_AMOUNT, CLAWBACK_NONCE_TTL_THRESHOLD, FROZEN_EXTEND_AMOUNT,
-        FROZEN_TTL_THRESHOLD,
+        emit_clawback, emit_compliance_config_changed, emit_frozen,
+        emit_permissioned_config_changed, emit_recovered, emit_unfrozen, ComplianceError,
+        PolicyClient, CLAWBACK_NONCE_EXTEND_AMOUNT, CLAWBACK_NONCE_TTL_THRESHOLD,
+        FROZEN_EXTEND_AMOUNT, FROZEN_TTL_THRESHOLD,
     },
     storage::{
         address_to_field, append_amount, append_field, append_point, get_account,
@@ -50,7 +50,7 @@ pub struct ClawbackData {
 }
 
 /// Prover-supplied public inputs of
-/// [`crate::compliance::ConfidentialRwa::recover`]
+/// [`crate::compliance::ConfidentialPermissioned::recover`]
 /// (`docs/compliance.md#recovery-circuit`). Every field except `c_transfer`
 /// is emitted in the [`crate::compliance::Recovered`] event.
 #[contracttype]
@@ -65,7 +65,7 @@ pub struct RecoverPayload {
 }
 
 /// Envelope decoded from the `data: Bytes` argument of
-/// [`crate::compliance::ConfidentialRwa::recover`].
+/// [`crate::compliance::ConfidentialPermissioned::recover`].
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RecoverData {
@@ -73,14 +73,14 @@ pub struct RecoverData {
     pub proof: Bytes,
 }
 
-/// RWA profile configuration (`docs/compliance.md#rwa-profile`). Stored as
-/// an instance storage entry under its own key; [`ComplianceConfig`] is
-/// unchanged.
+/// Permissioned profile configuration
+/// (`docs/compliance.md#permissioned-profile`). Stored as an instance storage
+/// entry under its own key; [`ComplianceConfig`] is unchanged.
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct RwaConfig {
+pub struct PermissionedConfig {
     /// The only auditor id accounts of this token may be bound to. Set by
-    /// the first [`set_rwa_config`] call and immutable afterwards.
+    /// the first [`set_permissioned_config`] call and immutable afterwards.
     pub auditor_id: u32,
     /// Address whose authorization deposits, withdrawals, transfers and
     /// recoveries additionally require. `None` disables the approval gate and
@@ -99,8 +99,8 @@ pub enum ComplianceStorageKey {
     /// Number of seizures and recoveries executed against the account.
     /// Persistent storage; absent until the first.
     ClawbackNonce(Address),
-    /// Singleton [`RwaConfig`]. Instance storage.
-    RwaConfig,
+    /// Singleton [`PermissionedConfig`]. Instance storage.
+    PermissionedConfig,
 }
 
 // ################## QUERY STATE ##################
@@ -159,14 +159,14 @@ pub fn clawback_nonce(e: &Env, account: &Address) -> u32 {
     }
 }
 
-/// Returns the active [`RwaConfig`], or `None` when the RWA profile has not
-/// been configured for this deployment.
+/// Returns the active [`PermissionedConfig`], or `None` when the permissioned
+/// profile has not been configured for this deployment.
 ///
 /// # Arguments
 ///
 /// * `e` - Access to the Soroban environment.
-pub fn rwa_config(e: &Env) -> Option<RwaConfig> {
-    e.storage().instance().get(&ComplianceStorageKey::RwaConfig)
+pub fn permissioned_config(e: &Env) -> Option<PermissionedConfig> {
+    e.storage().instance().get(&ComplianceStorageKey::PermissionedConfig)
 }
 
 // ################## CHANGE STATE ##################
@@ -440,7 +440,7 @@ pub fn force_revoke_spender(e: &Env, account: &Address, spender: &Address) {
     revoke_spender(e, account, spender);
 }
 
-/// Writes the RWA profile configuration.
+/// Writes the permissioned profile configuration.
 ///
 /// The first call fixes the designated auditor; later calls may only change
 /// the approver.
@@ -459,8 +459,8 @@ pub fn force_revoke_spender(e: &Env, account: &Address, spender: &Address) {
 ///   `None`.
 /// * [`ComplianceError::EligibilityRequired`] - When the compliance
 ///   configuration has neither a policy nor SAC passthrough.
-/// * [`ComplianceError::AuditorAlreadySet`] - When an [`RwaConfig`] exists and
-///   `auditor_id` differs from the stored one.
+/// * [`ComplianceError::AuditorAlreadySet`] - When a [`PermissionedConfig`]
+///   exists and `auditor_id` differs from the stored one.
 /// * [`ComplianceError::InvalidApprover`] - When `approver` is this contract's
 ///   own address.
 /// * refer to [`crate::auditor::ConfidentialAuditor::get_key`] errors (first
@@ -468,7 +468,7 @@ pub fn force_revoke_spender(e: &Env, account: &Address, spender: &Address) {
 ///
 /// # Events
 ///
-/// * topics - `["rwa_config_changed"]`
+/// * topics - `["permissioned_config_changed"]`
 /// * data - `[auditor_id: u32, approver: Option<Address>]` (`approver` is left
 ///   out of the data when it is `None`)
 ///
@@ -481,14 +481,14 @@ pub fn force_revoke_spender(e: &Env, account: &Address, spender: &Address) {
 ///
 /// Using this function in public-facing methods may create significant
 /// security risks as it could allow unauthorized modifications.
-pub fn set_rwa_config(e: &Env, auditor_id: u32, approver: &Option<Address>) {
+pub fn set_permissioned_config(e: &Env, auditor_id: u32, approver: &Option<Address>) {
     let Some(config) = compliance_config(e) else {
         panic_with_error!(e, ComplianceError::NotConfigured);
     };
     if !has_eligibility_gate(&config) {
         panic_with_error!(e, ComplianceError::EligibilityRequired);
     }
-    match rwa_config(e) {
+    match permissioned_config(e) {
         Some(current) => {
             if current.auditor_id != auditor_id {
                 panic_with_error!(e, ComplianceError::AuditorAlreadySet);
@@ -503,9 +503,9 @@ pub fn set_rwa_config(e: &Env, auditor_id: u32, approver: &Option<Address>) {
         panic_with_error!(e, ComplianceError::InvalidApprover);
     }
 
-    let rwa = RwaConfig { auditor_id, approver: approver.clone() };
-    e.storage().instance().set(&ComplianceStorageKey::RwaConfig, &rwa);
-    emit_rwa_config_changed(e, auditor_id, approver);
+    let permissioned = PermissionedConfig { auditor_id, approver: approver.clone() };
+    e.storage().instance().set(&ComplianceStorageKey::PermissionedConfig, &permissioned);
+    emit_permissioned_config_changed(e, auditor_id, approver);
 }
 
 /// Moves the whole committed balance of the frozen `from` to `to` without
@@ -530,10 +530,10 @@ pub fn set_rwa_config(e: &Env, auditor_id: u32, approver: &Option<Address>) {
 ///
 /// # Errors
 ///
-/// * [`ComplianceError::RecoveryRequiresApprover`] - When the [`RwaConfig`] has
-///   no approver.
+/// * [`ComplianceError::RecoveryRequiresApprover`] - When the
+///   [`PermissionedConfig`] has no approver.
 /// * [`ComplianceError::AccountNotFrozen`] - When `from` is not frozen.
-/// * refer to [`rwa_context`] errors.
+/// * refer to [`permissioned_context`] errors.
 /// * refer to [`gate_account`] errors.
 /// * refer to [`require_approval`] errors.
 /// * refer to [`crate::storage::get_account`] errors.
@@ -551,11 +551,11 @@ pub fn set_rwa_config(e: &Env, auditor_id: u32, approver: &Option<Address>) {
 /// # Security Warning
 ///
 /// **IMPORTANT**: This function bypasses the operator's authorization. The
-/// trait entry point [`crate::compliance::ConfidentialRwa::recover`] is
-/// responsible for authorizing `operator`.
+/// trait entry point [`crate::compliance::ConfidentialPermissioned::recover`]
+/// is responsible for authorizing `operator`.
 pub fn recover(e: &Env, from: &Address, to: &Address, payload: &RecoverPayload, proof: &Bytes) {
-    let (config, rwa) = rwa_context(e);
-    if rwa.approver.is_none() {
+    let (config, permissioned) = permissioned_context(e);
+    if permissioned.approver.is_none() {
         panic_with_error!(e, ComplianceError::RecoveryRequiresApprover);
     }
     if !is_frozen(e, from) {
@@ -563,7 +563,7 @@ pub fn recover(e: &Env, from: &Address, to: &Address, payload: &RecoverPayload, 
     }
     // Also rejects `to == from`, which is frozen.
     gate_account(e, to, &config);
-    require_approval(e, &rwa, &[from, to], recover_approval_args(e, from, to, payload));
+    require_approval(e, &permissioned, &[from, to], recover_approval_args(e, from, to, payload));
 
     let source = get_account(e, from);
     let recipient = get_account(e, to);
@@ -606,10 +606,11 @@ pub fn recover(e: &Env, from: &Address, to: &Address, payload: &RecoverPayload, 
 
 // ################## LOW-LEVEL HELPERS ##################
 
-/// Returns both configurations of an RWA deployment, reverting unless the
-/// deployment is fully configured. Every [`crate::compliance::RwaHooks`]
-/// callback starts here, so an unconfigured deployment rejects every
-/// operation instead of passing it ungated.
+/// Returns both configurations of a permissioned deployment, reverting unless
+/// the deployment is fully configured. Every
+/// [`crate::compliance::PermissionedHooks`] callback starts here, so an
+/// unconfigured deployment rejects every operation instead of passing it
+/// ungated.
 ///
 /// # Arguments
 ///
@@ -617,15 +618,15 @@ pub fn recover(e: &Env, from: &Address, to: &Address, payload: &RecoverPayload, 
 ///
 /// # Errors
 ///
-/// * [`ComplianceError::RwaNotConfigured`] - When [`rwa_config`] returns
-///   `None`.
+/// * [`ComplianceError::PermissionedNotConfigured`] - When
+///   [`permissioned_config`] returns `None`.
 /// * [`ComplianceError::NotConfigured`] - When [`compliance_config`] returns
 ///   `None`.
 /// * [`ComplianceError::EligibilityRequired`] - When the compliance
 ///   configuration has neither a policy nor SAC passthrough.
-pub fn rwa_context(e: &Env) -> (ComplianceConfig, RwaConfig) {
-    let Some(rwa) = rwa_config(e) else {
-        panic_with_error!(e, ComplianceError::RwaNotConfigured);
+pub fn permissioned_context(e: &Env) -> (ComplianceConfig, PermissionedConfig) {
+    let Some(permissioned) = permissioned_config(e) else {
+        panic_with_error!(e, ComplianceError::PermissionedNotConfigured);
     };
     let Some(config) = compliance_config(e) else {
         panic_with_error!(e, ComplianceError::NotConfigured);
@@ -633,11 +634,11 @@ pub fn rwa_context(e: &Env) -> (ComplianceConfig, RwaConfig) {
     if !has_eligibility_gate(&config) {
         panic_with_error!(e, ComplianceError::EligibilityRequired);
     }
-    (config, rwa)
+    (config, permissioned)
 }
 
 /// Requires the approver's authorization for the current invocation with
-/// `args`. A no-op when `rwa.approver` is `None`.
+/// `args`. A no-op when `permissioned.approver` is `None`.
 ///
 /// The host binds the authorization to this contract and to the entry point
 /// being executed; `args` bind the parties and the operation's payload
@@ -646,7 +647,7 @@ pub fn rwa_context(e: &Env) -> (ComplianceConfig, RwaConfig) {
 /// # Arguments
 ///
 /// * `e` - Access to the Soroban environment.
-/// * `rwa` - The active [`RwaConfig`].
+/// * `permissioned` - The active [`PermissionedConfig`].
 /// * `parties` - Every address the operation names (`from`, `to`, and `spender`
 ///   for a delegated transfer).
 /// * `args` - The approval arguments.
@@ -656,8 +657,13 @@ pub fn rwa_context(e: &Env) -> (ComplianceConfig, RwaConfig) {
 /// * [`ComplianceError::ApproverIsParty`] - When the approver is one of
 ///   `parties`. A party cannot approve an operation it takes part in; this also
 ///   keeps one address from authorizing the same invocation twice.
-pub fn require_approval(e: &Env, rwa: &RwaConfig, parties: &[&Address], args: Vec<Val>) {
-    if let Some(approver) = &rwa.approver {
+pub fn require_approval(
+    e: &Env,
+    permissioned: &PermissionedConfig,
+    parties: &[&Address],
+    args: Vec<Val>,
+) {
+    if let Some(approver) = &permissioned.approver {
         if parties.contains(&approver) {
             panic_with_error!(e, ComplianceError::ApproverIsParty);
         }

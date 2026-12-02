@@ -1,6 +1,6 @@
 extern crate std;
 
-mod rwa;
+mod permissioned;
 
 use soroban_sdk::{
     contract, contractimpl, symbol_short,

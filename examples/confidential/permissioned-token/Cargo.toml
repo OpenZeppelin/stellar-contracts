@@ -1,5 +1,5 @@
 [package]
-name = "confidential-rwa-token-example"
+name = "confidential-permissioned-token-example"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true

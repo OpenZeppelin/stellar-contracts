@@ -11,7 +11,7 @@ The crate ships one token contract at its root (`src/lib.rs` / `src/storage.rs` 
 | `src/lib.rs`, `src/storage.rs` | The `ConfidentialToken` trait — eleven entry points, of which `revoke_spender` is proofless — and the storage/orchestration layer |
 | `src/verifier/` | Separate contract holding per-circuit UltraHonk verification keys |
 | `src/auditor/` | Separate contract holding the auditor key registry |
-| `src/compliance/` | `ComplianceHooks` — freeze, SAC passthrough, policy contract — plus the opt-in `ConfidentialClawback` trait (`clawback`, `force_revoke_spender`); and the RWA profile: `RwaHooks` and `ConfidentialRwa`, including `recover` (tests in `test/rwa.rs`) |
+| `src/compliance/` | `ComplianceHooks` — freeze, SAC passthrough, policy contract — plus the opt-in `ConfidentialClawback` trait (`clawback`, `force_revoke_spender`); and the permissioned profile: `PermissionedHooks` and `ConfidentialPermissioned`, including `recover` (tests in `test/permissioned.rs`) |
 | `circuits/` | Noir workspace, compiled by `nargo`, not `cargo` |
 | `docs/` | The specification set; `docs/README.md` is its map (see below) |
 
@@ -37,7 +37,7 @@ Beyond the root guide's conventions:
 
 - Proof verification is mocked. `MockVerifier` / `MockAuditor` in `src/test.rs` stand in for the real contracts, and proofs are empty `Bytes::new(e)`. Do not attempt to generate real proofs in Rust tests.
 - Use `fixture_point` / `fixture_field`, not arbitrary bytes. The fixtures are canonical and on-curve; random values fail the canonicality guards before reaching any logic under test.
-- Three mocks model proof semantics on purpose: the register mock in `src/test.rs` binds the first `acct_f` it sees, `ClawbackReplayGuardVerifier` in `src/compliance/test/mod.rs` binds the first whole blob, and `HeldClawbackProofVerifier` in `src/compliance/test/rwa.rs` accepts only a clawback statement the test built before submission, all standing in for UltraHonk's absorption of public inputs, so replay tests are meaningful. Keep that behaviour if any of these flows changes.
+- Three mocks model proof semantics on purpose: the register mock in `src/test.rs` binds the first `acct_f` it sees, `ClawbackReplayGuardVerifier` in `src/compliance/test/mod.rs` binds the first whole blob, and `HeldClawbackProofVerifier` in `src/compliance/test/permissioned.rs` accepts only a clawback statement the test built before submission, all standing in for UltraHonk's absorption of public inputs, so replay tests are meaningful. Keep that behaviour if any of these flows changes.
 
 ## Noir circuits
 
