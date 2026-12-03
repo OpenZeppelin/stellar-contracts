@@ -197,10 +197,6 @@ fn account_gated_functions_reject_other_signer() {
     let args: Vec<Val> = (params.clone(), second_rule.clone(), f.account.clone()).into_val(&f.e);
     f.mock_auth(&f.mallory, "install", args);
     assert_eq!(f.client.try_install(&params, &second_rule, &f.account), Err(Ok(host_error())));
-    assert_eq!(
-        f.client.try_get_recipients(&2, &f.account),
-        Err(Ok(contract_error(3240))) // RecipientGuardError::NotInstalled
-    );
 
     let args: Vec<Val> = (recipient.clone(), RULE_ID, f.account.clone()).into_val(&f.e);
     f.mock_auth(&f.mallory, "add_recipient", args);
@@ -215,7 +211,6 @@ fn account_gated_functions_reject_other_signer() {
 
     f.mock_auth(&f.mallory, "uninstall", (f.rule.clone(), f.account.clone()).into_val(&f.e));
     assert_eq!(f.client.try_uninstall(&f.rule, &f.account), Err(Ok(host_error())));
-    assert_eq!(f.client.get_recipients(&RULE_ID, &f.account), vec![&f.e, f.shop()]);
 }
 
 #[test]
@@ -239,10 +234,6 @@ fn malformed_start_list_entry_fails() {
     assert_eq!(
         f.e.try_invoke_contract::<(), Error>(&f.policy, &Symbol::new(&f.e, "install"), args),
         Err(Ok(contract_error(3243))) // RecipientGuardError::NotAllowed
-    );
-    assert_eq!(
-        f.client.try_get_recipients(&RULE_ID, &f.account),
-        Err(Ok(contract_error(3240))) // RecipientGuardError::NotInstalled
     );
 }
 

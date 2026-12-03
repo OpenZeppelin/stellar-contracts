@@ -4,7 +4,7 @@ use core::cell::Cell;
 
 use soroban_sdk::{
     auth::Context,
-    contract, contractimpl, map, panic_with_error, symbol_short,
+    contract, contractevent, contractimpl, map, panic_with_error, symbol_short,
     testutils::{Address as _, Events, Ledger, MuxedAddress as _},
     token::{StellarAssetClient, TokenClient},
     vec,
@@ -1040,6 +1040,18 @@ impl MockTokenContract {
     }
 }
 
+#[contractevent(topics = ["transfer"], data_format = "single-value")]
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct SacTransfer {
+    #[topic]
+    from: Address,
+    #[topic]
+    to: Address,
+    #[topic]
+    sep0011_asset: String,
+    amount: i128,
+}
+
 const BALANCE: i128 = 1_000;
 
 struct Guard {
@@ -1206,18 +1218,32 @@ fn agent_pays_listed_recipient() {
     let g = Guard::new();
     g.pay(&g.shop, 10);
 
-    let enforced = RecipientGuardEnforced {
-        smart_account: g.account.clone(),
-        context_rule_id: g.agent_rule.get(),
-        context: EnforcedContext::CallContract(
-            g.token.address.clone(),
-            Symbol::new(&g.e, "transfer"),
-        ),
-        recipient: g.plain(&g.shop),
-        amount: 10,
-    }
-    .to_xdr(&g.e, &g.policy);
-    assert!(g.e.events().all().events().contains(&enforced));
+    let events = g.e.events().all();
+    assert_eq!(events.events().len(), 2);
+    assert_eq!(
+        events.events().first().unwrap(),
+        &RecipientGuardEnforced {
+            smart_account: g.account.clone(),
+            context_rule_id: g.agent_rule.get(),
+            context: EnforcedContext::CallContract(
+                g.token.address.clone(),
+                Symbol::new(&g.e, "transfer"),
+            ),
+            recipient: g.plain(&g.shop),
+            amount: 10,
+        }
+        .to_xdr(&g.e, &g.policy)
+    );
+    assert_eq!(
+        events.events().get(1).unwrap(),
+        &SacTransfer {
+            from: g.account.clone(),
+            to: g.shop.clone(),
+            sep0011_asset: g.token.name(),
+            amount: 10,
+        }
+        .to_xdr(&g.e, &g.token.address)
+    );
     assert_eq!(g.token.balance(&g.shop), 10);
     assert_eq!(g.token.balance(&g.account), BALANCE - 10);
 }
@@ -1236,18 +1262,22 @@ fn agent_pays_listed_muxed_recipient() {
     g.add_agent_rule(&vec![&g.e, MuxedAddress::new(exchange.clone(), 5)], None);
     g.pay(MuxedAddress::new(exchange.clone(), 5), 10);
 
-    let enforced = RecipientGuardEnforced {
-        smart_account: g.account.clone(),
-        context_rule_id: g.agent_rule.get(),
-        context: EnforcedContext::CallContract(
-            g.token.address.clone(),
-            Symbol::new(&g.e, "transfer"),
-        ),
-        recipient: MuxedAddress::new(exchange, 5),
-        amount: 10,
-    }
-    .to_xdr(&g.e, &g.policy);
-    assert!(g.e.events().all().events().contains(&enforced));
+    let events = g.e.events().all();
+    assert_eq!(events.events().len(), 1);
+    assert_eq!(
+        events.events().first().unwrap(),
+        &RecipientGuardEnforced {
+            smart_account: g.account.clone(),
+            context_rule_id: g.agent_rule.get(),
+            context: EnforcedContext::CallContract(
+                g.token.address.clone(),
+                Symbol::new(&g.e, "transfer"),
+            ),
+            recipient: MuxedAddress::new(exchange, 5),
+            amount: 10,
+        }
+        .to_xdr(&g.e, &g.policy)
+    );
 }
 
 #[test]
