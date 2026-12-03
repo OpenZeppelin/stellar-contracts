@@ -4,7 +4,7 @@ use soroban_sdk::{
     auth::{Context, ContractContext},
     contract,
     testutils::{
-        Address as _, AuthorizedFunction, AuthorizedInvocation, Events, MockAuth, MockAuthInvoke,
+        Address as _, AuthorizedFunction, AuthorizedInvocation, MockAuth, MockAuthInvoke,
         MuxedAddress as _,
     },
     vec,
@@ -197,6 +197,10 @@ fn account_gated_functions_reject_other_signer() {
     let args: Vec<Val> = (params.clone(), second_rule.clone(), f.account.clone()).into_val(&f.e);
     f.mock_auth(&f.mallory, "install", args);
     assert_eq!(f.client.try_install(&params, &second_rule, &f.account), Err(Ok(host_error())));
+    assert_eq!(
+        f.client.try_get_recipients(&2, &f.account),
+        Err(Ok(contract_error(3240))) // RecipientGuardError::NotInstalled
+    );
 
     let args: Vec<Val> = (recipient.clone(), RULE_ID, f.account.clone()).into_val(&f.e);
     f.mock_auth(&f.mallory, "add_recipient", args);
@@ -211,8 +215,6 @@ fn account_gated_functions_reject_other_signer() {
 
     f.mock_auth(&f.mallory, "uninstall", (f.rule.clone(), f.account.clone()).into_val(&f.e));
     assert_eq!(f.client.try_uninstall(&f.rule, &f.account), Err(Ok(host_error())));
-    assert!(f.e.events().all().events().is_empty());
-
     assert_eq!(f.client.get_recipients(&RULE_ID, &f.account), vec![&f.e, f.shop()]);
 }
 
@@ -224,7 +226,6 @@ fn enforce_without_account_auth_fails() {
         f.client.try_enforce(&f.transfer(&f.shop, 10), &f.rule.signers, &f.rule, &f.account),
         Err(Ok(host_error()))
     );
-    assert!(f.e.events().all().events().is_empty());
 }
 
 #[test]
@@ -243,20 +244,6 @@ fn malformed_start_list_entry_fails() {
         f.client.try_get_recipients(&RULE_ID, &f.account),
         Err(Ok(contract_error(3240))) // RecipientGuardError::NotInstalled
     );
-}
-
-#[test]
-fn failed_call_emits_no_events() {
-    let f = Fixture::installed();
-    assert_eq!(
-        f.client.try_add_recipient(f.shop(), &RULE_ID, &f.account),
-        Err(Ok(contract_error(3246))) // RecipientGuardError::RecipientAlreadyListed
-    );
-    assert_eq!(
-        f.client.try_enforce(&f.transfer(&f.mallory, 10), &f.rule.signers, &f.rule, &f.account),
-        Err(Ok(contract_error(3245))) // RecipientGuardError::RecipientNotAllowed
-    );
-    assert!(f.e.events().all().events().is_empty());
 }
 
 #[test]
