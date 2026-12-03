@@ -348,6 +348,18 @@ fn config_manager_changes_the_policy() {
 }
 
 #[test]
+fn config_manager_cannot_drop_the_eligibility_gate() {
+    let h = setup(None);
+    let before = h.token.compliance_config();
+    let open = ComplianceConfig { policy: None, sac_passthrough: false };
+    assert_eq!(
+        h.token.try_set_compliance_config(&open, &h.config_manager).unwrap_err().unwrap(),
+        Error::from_contract_error(ComplianceError::EligibilityRequired as u32)
+    );
+    assert_eq!(h.token.compliance_config(), before);
+}
+
+#[test]
 fn config_manager_rotates_the_approver() {
     let h = setup(None);
     let approver = Address::generate(&h.e);
