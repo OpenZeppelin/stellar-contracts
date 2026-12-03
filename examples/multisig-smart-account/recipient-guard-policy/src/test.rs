@@ -237,7 +237,7 @@ fn malformed_start_list_entry_fails() {
         vec![&f.e, params.into_val(&f.e), f.rule.into_val(&f.e), f.account.into_val(&f.e)];
     assert_eq!(
         f.e.try_invoke_contract::<(), Error>(&f.policy, &Symbol::new(&f.e, "install"), args),
-        Err(Ok(contract_error(3244))) // RecipientGuardError::NotAllowed
+        Err(Ok(contract_error(3243))) // RecipientGuardError::NotAllowed
     );
     assert_eq!(
         f.client.try_get_recipients(&RULE_ID, &f.account),
@@ -250,11 +250,11 @@ fn failed_call_emits_no_events() {
     let f = Fixture::installed();
     assert_eq!(
         f.client.try_add_recipient(f.shop(), &RULE_ID, &f.account),
-        Err(Ok(contract_error(3247))) // RecipientGuardError::RecipientAlreadyListed
+        Err(Ok(contract_error(3246))) // RecipientGuardError::RecipientAlreadyListed
     );
     assert_eq!(
         f.client.try_enforce(&f.transfer(&f.mallory, 10), &f.rule.signers, &f.rule, &f.account),
-        Err(Ok(contract_error(3246))) // RecipientGuardError::RecipientNotAllowed
+        Err(Ok(contract_error(3245))) // RecipientGuardError::RecipientNotAllowed
     );
     assert!(f.e.events().all().events().is_empty());
 }
@@ -271,6 +271,6 @@ fn allowlist_view_follows_changes() {
     assert_eq!(f.client.get_recipients(&RULE_ID, &f.account), vec![&f.e, other]);
     assert_eq!(
         f.client.try_enforce(&f.transfer(&f.shop, 10), &f.rule.signers, &f.rule, &f.account),
-        Err(Ok(contract_error(3246))) // RecipientGuardError::RecipientNotAllowed
+        Err(Ok(contract_error(3245))) // RecipientGuardError::RecipientNotAllowed
     );
 }

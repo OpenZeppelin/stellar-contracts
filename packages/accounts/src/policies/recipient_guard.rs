@@ -73,17 +73,17 @@ pub enum RecipientGuardError {
     OnlyCallContractAllowed = 3242,
     /// The call is not a `transfer` of the rule's token from the smart account,
     /// no signer authenticated, or an allowlist entry is not an address.
-    NotAllowed = 3244,
+    NotAllowed = 3243,
     /// The transfer amount is not positive.
-    InvalidAmount = 3245,
+    InvalidAmount = 3244,
     /// The transfer recipient is not on the allowlist.
-    RecipientNotAllowed = 3246,
+    RecipientNotAllowed = 3245,
     /// The recipient is already on the allowlist.
-    RecipientAlreadyListed = 3247,
+    RecipientAlreadyListed = 3246,
     /// The recipient is not on the allowlist.
-    RecipientNotListed = 3248,
+    RecipientNotListed = 3247,
     /// The allowlist would exceed [`MAX_RECIPIENTS`] entries.
-    TooManyRecipients = 3249,
+    TooManyRecipients = 3248,
 }
 
 // ################## CONSTANTS ##################

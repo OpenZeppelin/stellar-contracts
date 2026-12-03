@@ -1223,7 +1223,7 @@ fn agent_pays_listed_recipient() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #3246)")] // RecipientGuardError::RecipientNotAllowed
+#[should_panic(expected = "Error(Contract, #3245)")] // RecipientGuardError::RecipientNotAllowed
 fn agent_pays_unlisted_recipient_panics() {
     let g = Guard::new();
     g.pay(&g.mallory, 10);
@@ -1251,7 +1251,7 @@ fn agent_pays_listed_muxed_recipient() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #3246)")] // RecipientGuardError::RecipientNotAllowed
+#[should_panic(expected = "Error(Contract, #3245)")] // RecipientGuardError::RecipientNotAllowed
 fn agent_pays_other_muxed_id_panics() {
     let g = Guard::bare_with_mock_token();
     let exchange = MuxedAddress::generate(&g.e).address();
@@ -1260,7 +1260,7 @@ fn agent_pays_other_muxed_id_panics() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #3244)")] // RecipientGuardError::NotAllowed
+#[should_panic(expected = "Error(Contract, #3243)")] // RecipientGuardError::NotAllowed
 fn agent_approve_panics() {
     let g = Guard::new();
     let invocation = contract_fn(
@@ -1322,7 +1322,7 @@ fn agent_pays_listed_recipient_above_spending_limit_panics() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #3246)")] // RecipientGuardError::RecipientNotAllowed
+#[should_panic(expected = "Error(Contract, #3245)")] // RecipientGuardError::RecipientNotAllowed
 fn agent_pays_unlisted_recipient_within_spending_limit_panics() {
     let g = guard_with_spending_limit();
     g.pay(&g.mallory, 10);

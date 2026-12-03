@@ -31,13 +31,13 @@ A.add_context_rule(CallContract(USDC), "agent", None, [ak], { P: {
 
 | Check | Error |
 |---|---|
-| At least one authenticated signer | `NotAllowed` (3244) |
+| At least one authenticated signer | `NotAllowed` (3243) |
 | The policy is installed for the account and rule | `NotInstalled` (3240) |
-| The rule is `CallContract(token)` and the context is a call on `token` | `NotAllowed` (3244) |
-| The function is `transfer` with exactly three arguments | `NotAllowed` (3244) |
-| `from` is the smart account itself, not a muxed variant | `NotAllowed` (3244) |
-| `amount` is an `i128` greater than zero | `InvalidAmount` (3245), or `NotAllowed` (3244) if it is not an `i128` |
-| `to` is on the allowlist | `RecipientNotAllowed` (3246), or `NotAllowed` (3244) if `to` is not an address |
+| The rule is `CallContract(token)` and the context is a call on `token` | `NotAllowed` (3243) |
+| The function is `transfer` with exactly three arguments | `NotAllowed` (3243) |
+| `from` is the smart account itself, not a muxed variant | `NotAllowed` (3243) |
+| `amount` is an `i128` greater than zero | `InvalidAmount` (3244), or `NotAllowed` (3243) if it is not an `i128` |
+| `to` is on the allowlist | `RecipientNotAllowed` (3245), or `NotAllowed` (3243) if `to` is not an address |
 
 A recipient matches exactly: the plain address `X` does not match a muxed address based on `X`, and a muxed address matches only itself. List both when a recipient should be payable either way.
 
@@ -102,9 +102,9 @@ account_client.add_context_rule(
 | Parameter | Rule | Error |
 |---|---|---|
 | The rule | `CallContract(token)` | `OnlyCallContractAllowed` (3242) |
-| `recipients` | At most 20 entries | `TooManyRecipients` (3249) |
-| `recipients` | No entry listed twice | `RecipientAlreadyListed` (3247) |
-| `recipients` | Every entry is an address | `NotAllowed` (3244) |
+| `recipients` | At most 20 entries | `TooManyRecipients` (3248) |
+| `recipients` | No entry listed twice | `RecipientAlreadyListed` (3246) |
+| `recipients` | Every entry is an address | `NotAllowed` (3243) |
 
 An empty list is accepted and rejects every transfer. Give the rule the agent's key as its only signer (see [Safety](#safety)).
 
@@ -138,7 +138,7 @@ Anyone can read the current list:
 stellar contract invoke --id $POLICY -- get_recipients --context_rule_id 1 --smart_account $ACCOUNT
 ```
 
-`add_recipient` fails with `RecipientAlreadyListed` (3247) for an entry already on the list and with `TooManyRecipients` (3249) when the list holds 20 entries. `remove_recipient` fails with `RecipientNotListed` (3248) for an entry that is not on the list, and it matches the muxed ID exactly, like `enforce`.
+`add_recipient` fails with `RecipientAlreadyListed` (3246) for an entry already on the list and with `TooManyRecipients` (3248) when the list holds 20 entries. `remove_recipient` fails with `RecipientNotListed` (3247) for an entry that is not on the list, and it matches the muxed ID exactly, like `enforce`.
 
 ## 5. Clean Up
 
@@ -164,7 +164,7 @@ The account calls `uninstall` on the policy, which deletes the allowlist. Removi
 |---|---|---|
 | Adding the agent's key to another rule | The agent pays anyone through that rule | Keep the key in the agent rule only |
 | Giving the agent a rule on the policy contract | The agent lists its own address and pays it | Manage the list through the admin rule only |
-| Listing the plain address `X` for an exchange deposit with a muxed ID | Payments to the muxed address fail with `RecipientNotAllowed` (3246) | List the muxed address the exchange gave |
+| Listing the plain address `X` for an exchange deposit with a muxed ID | Payments to the muxed address fail with `RecipientNotAllowed` (3245) | List the muxed address the exchange gave |
 | Installing the policy on a `Default` rule | `OnlyCallContractAllowed` (3242) | Scope the agent rule to `CallContract(token)` |
 | Expecting the policy to cap amounts | A listed recipient can receive the whole balance of the token | Add a spending limit policy to the agent rule |
 | Removing the policy with `remove_policy` and keeping the rule | If it was the rule's only policy, the agent can pay anyone and call `approve`. Other policies, such as `spending_limit`, keep applying, but the agent can pay anyone those policies allow | Remove the agent rule with `remove_context_rule` |

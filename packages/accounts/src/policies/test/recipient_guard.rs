@@ -342,21 +342,21 @@ fn install_plain_and_muxed_entries_of_one_address_works() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #3249)")] // RecipientGuardError::TooManyRecipients
+#[should_panic(expected = "Error(Contract, #3248)")] // RecipientGuardError::TooManyRecipients
 fn install_too_many_recipients_panics() {
     let f = Fixture::new();
     f.install(&f.many(MAX_RECIPIENTS + 1));
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #3247)")] // RecipientGuardError::RecipientAlreadyListed
+#[should_panic(expected = "Error(Contract, #3246)")] // RecipientGuardError::RecipientAlreadyListed
 fn install_duplicate_recipient_panics() {
     let f = Fixture::new();
     f.install(&f.list(&[plain(&f.x), plain(&f.y), plain(&f.x)]));
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #3249)")] // RecipientGuardError::TooManyRecipients
+#[should_panic(expected = "Error(Contract, #3248)")] // RecipientGuardError::TooManyRecipients
 fn install_length_checked_before_duplicates() {
     let f = Fixture::new();
     let mut recipients = f.many(MAX_RECIPIENTS);
@@ -426,14 +426,14 @@ fn enforce_every_listed_recipient_works() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #3246)")] // RecipientGuardError::RecipientNotAllowed
+#[should_panic(expected = "Error(Contract, #3245)")] // RecipientGuardError::RecipientNotAllowed
 fn enforce_unlisted_recipient_panics() {
     let f = Fixture::installed();
     f.pay(f.to_plain(&f.y), AMOUNT);
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #3246)")] // RecipientGuardError::RecipientNotAllowed
+#[should_panic(expected = "Error(Contract, #3245)")] // RecipientGuardError::RecipientNotAllowed
 fn enforce_empty_list_panics() {
     let f = Fixture::new();
     f.install(&Vec::new(&f.e));
@@ -449,7 +449,7 @@ fn enforce_muxed_entry_matches_its_id() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #3246)")] // RecipientGuardError::RecipientNotAllowed
+#[should_panic(expected = "Error(Contract, #3245)")] // RecipientGuardError::RecipientNotAllowed
 fn enforce_muxed_entry_rejects_other_id() {
     let f = Fixture::new();
     f.install(&f.list(&[muxed(&f.x, 7)]));
@@ -457,7 +457,7 @@ fn enforce_muxed_entry_rejects_other_id() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #3246)")] // RecipientGuardError::RecipientNotAllowed
+#[should_panic(expected = "Error(Contract, #3245)")] // RecipientGuardError::RecipientNotAllowed
 fn enforce_muxed_entry_rejects_plain_to() {
     let f = Fixture::new();
     f.install(&f.list(&[muxed(&f.x, 7)]));
@@ -465,7 +465,7 @@ fn enforce_muxed_entry_rejects_plain_to() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #3246)")] // RecipientGuardError::RecipientNotAllowed
+#[should_panic(expected = "Error(Contract, #3245)")] // RecipientGuardError::RecipientNotAllowed
 fn enforce_plain_entry_rejects_muxed_to() {
     let f = Fixture::installed();
     f.pay(f.to_muxed(&f.x, 7), AMOUNT);
@@ -484,28 +484,28 @@ fn enforce_max_amount_works() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #3245)")] // RecipientGuardError::InvalidAmount
+#[should_panic(expected = "Error(Contract, #3244)")] // RecipientGuardError::InvalidAmount
 fn enforce_zero_amount_panics() {
     let f = Fixture::installed();
     f.pay(f.to_plain(&f.x), 0);
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #3245)")] // RecipientGuardError::InvalidAmount
+#[should_panic(expected = "Error(Contract, #3244)")] // RecipientGuardError::InvalidAmount
 fn enforce_negative_amount_panics() {
     let f = Fixture::installed();
     f.pay(f.to_plain(&f.x), -1);
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #3245)")] // RecipientGuardError::InvalidAmount
+#[should_panic(expected = "Error(Contract, #3244)")] // RecipientGuardError::InvalidAmount
 fn enforce_min_amount_panics() {
     let f = Fixture::installed();
     f.pay(f.to_plain(&f.x), i128::MIN);
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #3244)")] // RecipientGuardError::NotAllowed
+#[should_panic(expected = "Error(Contract, #3243)")] // RecipientGuardError::NotAllowed
 fn enforce_approve_panics() {
     let f = Fixture::installed();
     let args = vec![&f.e, val(&f.e, &f.account), f.to_plain(&f.x), val(&f.e, AMOUNT)];
@@ -513,7 +513,7 @@ fn enforce_approve_panics() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #3244)")] // RecipientGuardError::NotAllowed
+#[should_panic(expected = "Error(Contract, #3243)")] // RecipientGuardError::NotAllowed
 fn enforce_transfer_from_panics() {
     let f = Fixture::installed();
     let args =
@@ -522,7 +522,7 @@ fn enforce_transfer_from_panics() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #3244)")] // RecipientGuardError::NotAllowed
+#[should_panic(expected = "Error(Contract, #3243)")] // RecipientGuardError::NotAllowed
 fn enforce_other_token_panics() {
     let f = Fixture::installed();
     let args = vec![&f.e, val(&f.e, &f.account), f.to_plain(&f.x), val(&f.e, AMOUNT)];
@@ -530,7 +530,7 @@ fn enforce_other_token_panics() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #3244)")] // RecipientGuardError::NotAllowed
+#[should_panic(expected = "Error(Contract, #3243)")] // RecipientGuardError::NotAllowed
 fn enforce_create_contract_context_panics() {
     let f = Fixture::installed();
     f.enforce(&Context::CreateContractHostFn(CreateContractHostFnContext {
@@ -540,7 +540,7 @@ fn enforce_create_contract_context_panics() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #3244)")] // RecipientGuardError::NotAllowed
+#[should_panic(expected = "Error(Contract, #3243)")] // RecipientGuardError::NotAllowed
 fn enforce_create_contract_with_constructor_context_panics() {
     let f = Fixture::installed();
     f.enforce(&Context::CreateContractWithCtorHostFn(CreateContractWithConstructorHostFnContext {
@@ -551,7 +551,7 @@ fn enforce_create_contract_with_constructor_context_panics() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #3244)")] // RecipientGuardError::NotAllowed
+#[should_panic(expected = "Error(Contract, #3243)")] // RecipientGuardError::NotAllowed
 fn enforce_on_default_rule_panics() {
     let f = Fixture::installed();
     let rule = f.rule_with(RULE_ID, ContextRuleType::Default);
@@ -630,7 +630,7 @@ fn enforce_composes_with_spending_limit() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #3244)")] // RecipientGuardError::NotAllowed
+#[should_panic(expected = "Error(Contract, #3243)")] // RecipientGuardError::NotAllowed
 fn enforce_other_from_panics() {
     let f = Fixture::installed();
     let args = vec![&f.e, val(&f.e, &f.y), f.to_plain(&f.x), val(&f.e, AMOUNT)];
@@ -638,7 +638,7 @@ fn enforce_other_from_panics() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #3244)")] // RecipientGuardError::NotAllowed
+#[should_panic(expected = "Error(Contract, #3243)")] // RecipientGuardError::NotAllowed
 fn enforce_muxed_from_panics() {
     let f = Fixture::new();
     let account = account_address(&f.e);
@@ -649,7 +649,7 @@ fn enforce_muxed_from_panics() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #3244)")] // RecipientGuardError::NotAllowed
+#[should_panic(expected = "Error(Contract, #3243)")] // RecipientGuardError::NotAllowed
 fn enforce_two_args_panics() {
     let f = Fixture::installed();
     let args = vec![&f.e, val(&f.e, &f.account), f.to_plain(&f.x)];
@@ -657,7 +657,7 @@ fn enforce_two_args_panics() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #3244)")] // RecipientGuardError::NotAllowed
+#[should_panic(expected = "Error(Contract, #3243)")] // RecipientGuardError::NotAllowed
 fn enforce_four_args_panics() {
     let f = Fixture::installed();
     let args =
@@ -666,7 +666,7 @@ fn enforce_four_args_panics() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #3244)")] // RecipientGuardError::NotAllowed
+#[should_panic(expected = "Error(Contract, #3243)")] // RecipientGuardError::NotAllowed
 fn enforce_from_not_address_panics() {
     let f = Fixture::installed();
     let args = vec![&f.e, val(&f.e, 1_u32), f.to_plain(&f.x), val(&f.e, AMOUNT)];
@@ -674,7 +674,7 @@ fn enforce_from_not_address_panics() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #3244)")] // RecipientGuardError::NotAllowed
+#[should_panic(expected = "Error(Contract, #3243)")] // RecipientGuardError::NotAllowed
 fn enforce_amount_not_i128_panics() {
     let f = Fixture::installed();
     let args = vec![&f.e, val(&f.e, &f.account), f.to_plain(&f.x), val(&f.e, 100_u64)];
@@ -682,7 +682,7 @@ fn enforce_amount_not_i128_panics() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #3244)")] // RecipientGuardError::NotAllowed
+#[should_panic(expected = "Error(Contract, #3243)")] // RecipientGuardError::NotAllowed
 fn enforce_to_not_address_panics() {
     let f = Fixture::installed();
     f.pay(val(&f.e, Symbol::new(&f.e, "x")), AMOUNT);
@@ -704,7 +704,7 @@ fn enforce_other_rule_panics() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #3246)")] // RecipientGuardError::RecipientNotAllowed
+#[should_panic(expected = "Error(Contract, #3245)")] // RecipientGuardError::RecipientNotAllowed
 fn enforce_uses_the_list_of_its_own_account() {
     let f = Fixture::installed();
     let other = Address::generate(&f.e);
@@ -749,7 +749,7 @@ fn enforce_installation_checked_before_function() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #3244)")] // RecipientGuardError::NotAllowed
+#[should_panic(expected = "Error(Contract, #3243)")] // RecipientGuardError::NotAllowed
 fn enforce_function_checked_before_amount() {
     let f = Fixture::installed();
     let args = vec![&f.e, val(&f.e, &f.account), f.to_plain(&f.x), val(&f.e, 0_i128)];
@@ -757,7 +757,7 @@ fn enforce_function_checked_before_amount() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #3244)")] // RecipientGuardError::NotAllowed
+#[should_panic(expected = "Error(Contract, #3243)")] // RecipientGuardError::NotAllowed
 fn enforce_from_checked_before_amount() {
     let f = Fixture::installed();
     let args = vec![&f.e, val(&f.e, &f.y), f.to_plain(&f.x), val(&f.e, 0_i128)];
@@ -765,14 +765,14 @@ fn enforce_from_checked_before_amount() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #3245)")] // RecipientGuardError::InvalidAmount
+#[should_panic(expected = "Error(Contract, #3244)")] // RecipientGuardError::InvalidAmount
 fn enforce_amount_checked_before_recipient() {
     let f = Fixture::installed();
     f.pay(f.to_plain(&f.y), 0);
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #3245)")] // RecipientGuardError::InvalidAmount
+#[should_panic(expected = "Error(Contract, #3244)")] // RecipientGuardError::InvalidAmount
 fn enforce_amount_checked_before_to_decoding() {
     let f = Fixture::installed();
     f.pay(val(&f.e, Symbol::new(&f.e, "x")), 0);
@@ -803,14 +803,14 @@ fn add_recipient_up_to_max_works() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #3247)")] // RecipientGuardError::RecipientAlreadyListed
+#[should_panic(expected = "Error(Contract, #3246)")] // RecipientGuardError::RecipientAlreadyListed
 fn add_listed_recipient_panics() {
     let f = Fixture::installed();
     f.add(&plain(&f.x));
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #3249)")] // RecipientGuardError::TooManyRecipients
+#[should_panic(expected = "Error(Contract, #3248)")] // RecipientGuardError::TooManyRecipients
 fn add_recipient_when_full_panics() {
     let f = Fixture::new();
     f.install(&f.many(MAX_RECIPIENTS));
@@ -818,7 +818,7 @@ fn add_recipient_when_full_panics() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #3247)")] // RecipientGuardError::RecipientAlreadyListed
+#[should_panic(expected = "Error(Contract, #3246)")] // RecipientGuardError::RecipientAlreadyListed
 fn add_listed_checked_before_full() {
     let f = Fixture::new();
     let recipients = f.many(MAX_RECIPIENTS);
@@ -858,7 +858,7 @@ fn remove_recipient_works() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #3246)")] // RecipientGuardError::RecipientNotAllowed
+#[should_panic(expected = "Error(Contract, #3245)")] // RecipientGuardError::RecipientNotAllowed
 fn enforce_removed_recipient_panics() {
     let f = Fixture::installed();
     f.remove(&plain(&f.x));
@@ -866,14 +866,14 @@ fn enforce_removed_recipient_panics() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #3248)")] // RecipientGuardError::RecipientNotListed
+#[should_panic(expected = "Error(Contract, #3247)")] // RecipientGuardError::RecipientNotListed
 fn remove_unlisted_recipient_panics() {
     let f = Fixture::installed();
     f.remove(&plain(&f.y));
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #3248)")] // RecipientGuardError::RecipientNotListed
+#[should_panic(expected = "Error(Contract, #3247)")] // RecipientGuardError::RecipientNotListed
 fn remove_recipient_twice_panics() {
     let f = Fixture::installed();
     f.remove(&plain(&f.x));
@@ -881,7 +881,7 @@ fn remove_recipient_twice_panics() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #3248)")] // RecipientGuardError::RecipientNotListed
+#[should_panic(expected = "Error(Contract, #3247)")] // RecipientGuardError::RecipientNotListed
 fn remove_matches_muxed_id_exactly() {
     let f = Fixture::new();
     f.install(&f.list(&[muxed(&f.x, 7)]));
