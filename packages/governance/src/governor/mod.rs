@@ -613,6 +613,12 @@ pub trait Governor: GovernorSettings + GovernorQueries {
 /// once voting has ended, the vote counts no longer change and the quorum is
 /// read at the snapshot ledger, so every read computes the same outcome.
 ///
+/// This holds only if the quorum depends on nothing that can still change.
+/// The default fixed quorum is checkpointed, so it is safe. An overridden
+/// [`GovernorSettings::quorum`] that reads mutable state, such as the token
+/// stored now, can give a different result on a later read (see
+/// [`GovernorSettings::get_token_contract`]).
+///
 /// ## Stored states
 ///
 /// Written to storage by the Governor or its extensions. Once set, they take
