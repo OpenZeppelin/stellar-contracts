@@ -1,5 +1,6 @@
 use soroban_sdk::{
-    contracttype, panic_with_error, token::TokenClient, Address, Env, IntoVal, Symbol, Val, Vec,
+    contracttype, panic_with_error, token::TokenClient, Address, Env, IntoVal, Symbol, TryFromVal,
+    Val, Vec,
 };
 
 use crate::{
@@ -71,6 +72,7 @@ pub enum FeeAbstractionApproval {
 ///
 /// # Errors
 ///
+/// * refer to [`validate_target_args`] errors.
 /// * refer to [`collect_fee`] errors.
 ///
 /// # Security Warning
@@ -81,6 +83,14 @@ pub enum FeeAbstractionApproval {
 /// ensure the call to the target contract is safe for them. In the most cases,
 /// the latter is to be done off-chain by simulating the outcome of the
 /// transaction.
+///
+/// The current contract is the direct invoker of the target call, so the
+/// target passes any `require_auth()` on the current contract's address.
+/// [`validate_target_args`] keeps the call away from the current contract's
+/// tokens and the allowances granted to it, but not from an address the target
+/// reads from its own storage. The current contract therefore **MUST NOT**
+/// hold a stored privileged role in another contract, such as an `Ownable`
+/// owner or a Stellar Asset Contract admin.
 #[allow(clippy::too_many_arguments)]
 pub fn collect_fee_and_invoke(
     e: &Env,
@@ -105,6 +115,8 @@ pub fn collect_fee_and_invoke(
     )
         .into_val(e);
     user.require_auth_for_args(user_args_for_auth);
+
+    validate_target_args(e, target_args);
 
     collect_fee(
         e,
@@ -457,5 +469,32 @@ pub fn validate_fee_bounds(e: &Env, fee_amount: i128, max_fee_amount: i128) {
 pub fn validate_expiration_ledger(e: &Env, expiration_ledger: u32) {
     if expiration_ledger < e.ledger().sequence() {
         panic_with_error!(e, FeeAbstractionError::InvalidExpirationLedger)
+    }
+}
+
+/// Validate that no top-level argument of the target call is the current
+/// contract's address.
+///
+/// Every SEP-41 function that moves an account's tokens or spends an allowance
+/// granted to it names that account as a top-level argument (`from` or
+/// `spender`). Rejecting the current contract's address there keeps a target
+/// call, which the current contract invokes directly, from moving the current
+/// contract's tokens or spending the allowances granted to it.
+///
+/// # Arguments
+///
+/// * `e` - Access to Soroban environment.
+/// * `target_args` - The arguments to pass to the target contract function.
+///
+/// # Errors
+///
+/// * [`FeeAbstractionError::InvalidTargetArgs`] - If an argument is the current
+///   contract's address.
+pub fn validate_target_args(e: &Env, target_args: &Vec<Val>) {
+    let contract_address = e.current_contract_address();
+    for arg in target_args.iter() {
+        if Address::try_from_val(e, &arg).is_ok_and(|address| address == contract_address) {
+            panic_with_error!(e, FeeAbstractionError::InvalidTargetArgs)
+        }
     }
 }

@@ -2,14 +2,15 @@ use soroban_sdk::{
     contract, contractimpl,
     testutils::{storage::Persistent as _, Address as _, Events, Ledger},
     token::TokenClient,
-    vec, Address, Env, Event, FromVal, MuxedAddress, String, Symbol, Val, Vec,
+    vec, Address, Env, Event, FromVal, IntoVal, MuxedAddress, String, Symbol, Val, Vec,
 };
 use stellar_tokens::fungible::{Approve, Base, Compose, FungibleToken, Transfer};
 
 use crate::{
     collect_fee, collect_fee_and_invoke, is_allowed_fee_token, is_fee_token_allowlist_enabled,
     set_allowed_fee_token, sweep_token, validate_expiration_ledger, validate_fee_bounds,
-    FeeAbstractionApproval, FeeAbstractionStorageKey, FeeCollected, FEE_ABSTRACTION_EXTEND_AMOUNT,
+    validate_target_args, FeeAbstractionApproval, FeeAbstractionStorageKey, FeeCollected,
+    FEE_ABSTRACTION_EXTEND_AMOUNT,
 };
 
 #[contract]
@@ -486,6 +487,41 @@ fn collect_fee_and_invoke_success() {
     assert_eq!(events.events().len(), 4);
 }
 
+#[test]
+#[should_panic(expected = "Error(Contract, #5007)")]
+fn collect_fee_and_invoke_current_contract_in_target_args_panics() {
+    let e = Env::default();
+    e.mock_all_auths();
+
+    let user = Address::generate(&e);
+    let token = e.register(MockToken, (user.clone(),));
+    let fee_recipient = Address::generate(&e);
+    let attacker = Address::generate(&e);
+
+    let contract_address = e.register(MockContract, ());
+
+    let current_ledger = e.ledger().sequence();
+    let target_fn = Symbol::new(&e, "transfer");
+    let target_args: Vec<Val> =
+        vec![&e, contract_address.into_val(&e), attacker.into_val(&e), 1i128.into_val(&e)];
+
+    e.as_contract(&contract_address, || {
+        collect_fee_and_invoke(
+            &e,
+            &token,
+            20,
+            50,
+            current_ledger + 10,
+            &token,
+            &target_fn,
+            &target_args,
+            &user,
+            &fee_recipient,
+            FeeAbstractionApproval::Lazy,
+        )
+    });
+}
+
 // ################## FEE TOKEN ALLOWLIST TESTS ##################
 
 #[test]
@@ -671,6 +707,35 @@ fn validate_expiration_ledger_past() {
     let e = Env::default();
     e.ledger().set_sequence_number(10);
     validate_expiration_ledger(&e, 9);
+}
+
+#[test]
+fn validate_target_args_success() {
+    let e = Env::default();
+    let contract_address = e.register(MockContract, ());
+    let target_args: Vec<Val> = vec![
+        &e,
+        Address::generate(&e).into_val(&e),
+        Symbol::new(&e, "transfer").into_val(&e),
+        1i128.into_val(&e),
+    ];
+
+    e.as_contract(&contract_address, || validate_target_args(&e, &target_args));
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #5007)")]
+fn validate_target_args_current_contract_panics() {
+    let e = Env::default();
+    let contract_address = e.register(MockContract, ());
+    let target_args: Vec<Val> = vec![
+        &e,
+        Address::generate(&e).into_val(&e),
+        Address::generate(&e).into_val(&e),
+        contract_address.into_val(&e),
+    ];
+
+    e.as_contract(&contract_address, || validate_target_args(&e, &target_args));
 }
 
 // ################## TOKEN SWEEPING TESTS ##################
