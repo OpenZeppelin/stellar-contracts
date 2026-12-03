@@ -560,6 +560,25 @@ fn set_compliance_config_is_unchanged_without_permissioned_config() {
     });
 }
 
+#[test]
+#[should_panic(expected = "Error(Contract, #3612)")]
+fn set_compliance_config_requires_eligibility_gate_with_permissioned_config() {
+    let h = configured(None);
+    let open = ComplianceConfig { policy: None, sac_passthrough: false };
+    ConfidentialComplianceClient::new(&h.e, &h.host).set_compliance_config(&open, &h.admin);
+}
+
+#[test]
+fn set_compliance_config_rotates_gates_with_permissioned_config() {
+    let h = configured(None);
+    let sac_only = ComplianceConfig { policy: None, sac_passthrough: true };
+    ConfidentialComplianceClient::new(&h.e, &h.host).set_compliance_config(&sac_only, &h.admin);
+
+    h.e.as_contract(&h.host, || {
+        assert_eq!(compliance_config(&h.e), Some(sac_only.clone()));
+    });
+}
+
 // ################## FAIL CLOSED ##################
 
 #[test]
@@ -586,7 +605,7 @@ fn every_hook_reverts_without_eligibility_gate() {
     let a = account(&h, AUDITOR);
     let b = account(&h, AUDITOR);
     let open = ComplianceConfig { policy: None, sac_passthrough: false };
-    ConfidentialComplianceClient::new(&h.e, &h.host).set_compliance_config(&open, &h.admin);
+    h.e.as_contract(&h.host, || h.e.storage().instance().set(&ComplianceStorageKey::Config, &open));
     assert_every_hook_reverts_with(&h, &a, &b, 3612);
 }
 

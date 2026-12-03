@@ -206,6 +206,11 @@ pub fn permissioned_config(e: &Env) -> Option<PermissionedConfig> {
 /// * `e` - Access to the Soroban environment.
 /// * `config` - The new [`ComplianceConfig`].
 ///
+/// # Errors
+///
+/// * [`ComplianceError::EligibilityRequired`] - When a [`PermissionedConfig`]
+///   exists and `config` has neither a policy nor SAC passthrough.
+///
 /// # Events
 ///
 /// * topics - `["compliance_config_changed"]`
@@ -222,6 +227,9 @@ pub fn permissioned_config(e: &Env) -> Option<PermissionedConfig> {
 /// Using this function in public-facing methods may create significant
 /// security risks as it could allow unauthorized modifications.
 pub fn set_compliance_config(e: &Env, config: &ComplianceConfig) {
+    if permissioned_config(e).is_some() && !has_eligibility_gate(config) {
+        panic_with_error!(e, ComplianceError::EligibilityRequired);
+    }
     e.storage().instance().set(&ComplianceStorageKey::Config, config);
     emit_compliance_config_changed(e, &config.policy, config.sac_passthrough);
 }

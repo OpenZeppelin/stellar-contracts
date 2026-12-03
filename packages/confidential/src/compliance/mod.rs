@@ -146,6 +146,10 @@ pub trait ConfidentialCompliance: ConfidentialToken {
     /// * `config` - The new [`ComplianceConfig`].
     /// * `operator` - The address that must authorize the call.
     ///
+    /// # Errors
+    ///
+    /// * refer to [`storage::set_compliance_config`] errors.
+    ///
     /// # Events
     ///
     /// * topics - `["compliance_config_changed"]`
