@@ -178,6 +178,8 @@ pub enum SpendingLimitError {
     LessThanZero = 3226,
     /// Only the `CallContract` context rule type is allowed.
     OnlyCallContractAllowed = 3227,
+    /// The spent amount calculation overflowed.
+    MathOverflow = 3228,
 }
 
 /// Storage keys for spending limit policy data.
@@ -273,6 +275,8 @@ pub fn get_spent_in_period(e: &Env, context_rule_id: u32, smart_account: &Addres
 ///   negative.
 /// * [`SpendingLimitError::NotAllowed`] - When there are no authenticated
 ///   signers, the context is not a transfer with well-formatted amount.
+/// * [`SpendingLimitError::MathOverflow`] - When adding the transfer amount to
+///   the amount spent in the rolling period overflows.
 /// * refer to [`get_spending_limit_data`] errors.
 ///
 /// # Events
@@ -319,13 +323,23 @@ pub fn enforce(
 
                         advance_window(&mut data, current_ledger);
 
-                        let total_spent = data.buckets.iter().sum::<i128>() + amount;
+                        let total_spent = data
+                            .buckets
+                            .iter()
+                            .try_fold(amount, |total, spent| total.checked_add(spent))
+                            .unwrap_or_else(|| {
+                                panic_with_error!(e, SpendingLimitError::MathOverflow)
+                            });
                         if total_spent > data.spending_limit {
                             panic_with_error!(e, SpendingLimitError::SpendingLimitExceeded)
                         }
 
                         let index = data.latest_bucket % data.buckets.len();
-                        data.buckets.set(index, data.buckets.get_unchecked(index) + amount);
+                        let bucket =
+                            data.buckets.get_unchecked(index).checked_add(amount).unwrap_or_else(
+                                || panic_with_error!(e, SpendingLimitError::MathOverflow),
+                            );
+                        data.buckets.set(index, bucket);
 
                         e.storage().persistent().set(&key, &data);
 

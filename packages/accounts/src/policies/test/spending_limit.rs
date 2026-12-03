@@ -239,6 +239,33 @@ fn enforce_exceeds_limit() {
 }
 
 #[test]
+#[should_panic(expected = "Error(Contract, #3228)")]
+fn enforce_total_overflow_fails() {
+    let e = Env::default();
+    let address = e.register(MockContract, ());
+    let smart_account = Address::generate(&e);
+    let context_rule = create_context_rule(&e);
+
+    e.mock_all_auths();
+
+    e.as_contract(&address, || {
+        let params = SpendingLimitAccountParams { spending_limit: 10, period_ledgers: 100 };
+
+        install(&e, &params, &context_rule, &smart_account);
+    });
+
+    e.as_contract(&address, || {
+        let context = create_transfer_context(&e, 1);
+        enforce(&e, &context, &context_rule.signers, &context_rule, &smart_account);
+    });
+
+    e.as_contract(&address, || {
+        let context = create_transfer_context(&e, i128::MAX);
+        enforce(&e, &context, &context_rule.signers, &context_rule, &smart_account);
+    });
+}
+
+#[test]
 #[should_panic(expected = "Error(Contract, #3223)")]
 fn enforce_no_singers() {
     let e = Env::default();
