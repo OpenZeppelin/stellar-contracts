@@ -48,7 +48,10 @@
 //! [`cancel`] and every completion. Approvals name the epoch, so each increment
 //! invalidates every open attempt and every approval signed for an earlier
 //! epoch. An approval signed in advance for a later epoch stays valid, so
-//! guardians sign only for the current epoch from [`get_epoch`].
+//! guardians sign only for the current epoch from [`get_epoch`]. An approval
+//! also survives attempt expiry, and a guardian can revoke it only once it is
+//! recorded, so approvals handed to a coordinator carry a short
+//! `signature_expiration_ledger`.
 //!
 //! ## Notes
 //!
