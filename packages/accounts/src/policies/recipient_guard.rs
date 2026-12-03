@@ -216,7 +216,7 @@ pub fn emit_recipient_guard_uninstalled(e: &Env, smart_account: &Address, contex
 /// Event emitted when a recipient is added to the allowlist.
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct RecipientAdded {
+pub struct RecipientGuardEntryAdded {
     #[topic]
     pub smart_account: Address,
     #[topic]
@@ -235,16 +235,16 @@ pub struct RecipientAdded {
 ///
 /// # Events
 ///
-/// * topics - `["recipient_added", smart_account: Address, context_rule_id:
-///   u32]`
+/// * topics - `["recipient_guard_entry_added", smart_account: Address,
+///   context_rule_id: u32]`
 /// * data - `[recipient: MuxedAddress]`
-pub fn emit_recipient_added(
+pub fn emit_recipient_guard_entry_added(
     e: &Env,
     smart_account: &Address,
     context_rule_id: u32,
     recipient: &MuxedAddress,
 ) {
-    RecipientAdded {
+    RecipientGuardEntryAdded {
         smart_account: smart_account.clone(),
         context_rule_id,
         recipient: recipient.clone(),
@@ -255,7 +255,7 @@ pub fn emit_recipient_added(
 /// Event emitted when a recipient is removed from the allowlist.
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct RecipientRemoved {
+pub struct RecipientGuardEntryRemoved {
     #[topic]
     pub smart_account: Address,
     #[topic]
@@ -274,16 +274,16 @@ pub struct RecipientRemoved {
 ///
 /// # Events
 ///
-/// * topics - `["recipient_removed", smart_account: Address, context_rule_id:
-///   u32]`
+/// * topics - `["recipient_guard_entry_removed", smart_account: Address,
+///   context_rule_id: u32]`
 /// * data - `[recipient: MuxedAddress]`
-pub fn emit_recipient_removed(
+pub fn emit_recipient_guard_entry_removed(
     e: &Env,
     smart_account: &Address,
     context_rule_id: u32,
     recipient: &MuxedAddress,
 ) {
-    RecipientRemoved {
+    RecipientGuardEntryRemoved {
         smart_account: smart_account.clone(),
         context_rule_id,
         recipient: recipient.clone(),
@@ -523,8 +523,8 @@ pub fn uninstall(e: &Env, context_rule: &ContextRule, smart_account: &Address) {
 ///
 /// # Events
 ///
-/// * topics - `["recipient_added", smart_account: Address, context_rule_id:
-///   u32]`
+/// * topics - `["recipient_guard_entry_added", smart_account: Address,
+///   context_rule_id: u32]`
 /// * data - `[recipient: MuxedAddress]`
 ///
 /// # Notes
@@ -550,7 +550,7 @@ pub fn add_recipient(
     let key = RecipientGuardStorageKey::Recipients(smart_account.clone(), context_rule_id);
     e.storage().persistent().set(&key, &recipients);
 
-    emit_recipient_added(e, smart_account, context_rule_id, recipient);
+    emit_recipient_guard_entry_added(e, smart_account, context_rule_id, recipient);
 }
 
 /// Removes a recipient from the allowlist of a smart account's context rule.
@@ -570,8 +570,8 @@ pub fn add_recipient(
 ///
 /// # Events
 ///
-/// * topics - `["recipient_removed", smart_account: Address, context_rule_id:
-///   u32]`
+/// * topics - `["recipient_guard_entry_removed", smart_account: Address,
+///   context_rule_id: u32]`
 /// * data - `[recipient: MuxedAddress]`
 ///
 /// # Notes
@@ -594,7 +594,7 @@ pub fn remove_recipient(
     let key = RecipientGuardStorageKey::Recipients(smart_account.clone(), context_rule_id);
     e.storage().persistent().set(&key, &recipients);
 
-    emit_recipient_removed(e, smart_account, context_rule_id, recipient);
+    emit_recipient_guard_entry_removed(e, smart_account, context_rule_id, recipient);
 }
 
 // ################## LOW-LEVEL HELPERS ##################

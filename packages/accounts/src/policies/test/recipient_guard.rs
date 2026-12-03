@@ -784,7 +784,7 @@ fn enforce_amount_checked_before_to_decoding() {
 fn add_recipient_works() {
     let f = Fixture::installed();
     f.add(&plain(&f.y));
-    f.assert_events(&[RecipientAdded {
+    f.assert_events(&[RecipientGuardEntryAdded {
         smart_account: f.account.clone(),
         context_rule_id: RULE_ID,
         recipient: plain(&f.y),
@@ -848,7 +848,7 @@ fn remove_recipient_works() {
     let f = Fixture::new();
     f.install(&f.list(&[plain(&f.x), plain(&f.y)]));
     f.remove(&plain(&f.x));
-    f.assert_events(&[RecipientRemoved {
+    f.assert_events(&[RecipientGuardEntryRemoved {
         smart_account: f.account.clone(),
         context_rule_id: RULE_ID,
         recipient: plain(&f.x),
