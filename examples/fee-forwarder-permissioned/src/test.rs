@@ -241,3 +241,61 @@ fn forward_two_subinvokes() {
     assert_eq!(token.balance(&user), initial_user_balance - fee_amount);
     assert_eq!(token.balance(&fee_forwarder.address), initial_contract_balance + fee_amount);
 }
+
+#[test]
+fn forward_naming_forwarder_in_target_args_fails() {
+    let e = Env::default();
+    e.mock_all_auths();
+    let (fee_forwarder, token, target, user, relayer, fee_amount, max_fee_amount) = setup(&e);
+    let attacker = Address::generate(&e);
+    let expiration_ledger = e.ledger().sequence() + 1_000;
+
+    // A Lazy collection leaves the fee at the forwarder and the unspent
+    // allowance approved to it.
+    fee_forwarder.forward(
+        &token.address,
+        &fee_amount,
+        &max_fee_amount,
+        &expiration_ledger,
+        &target.address,
+        &Symbol::new(&e, "greet"),
+        &vec![&e],
+        &user,
+        &relayer,
+    );
+    let pooled = token.balance(&fee_forwarder.address);
+    let allowance = token.allowance(&user, &fee_forwarder.address);
+    assert_eq!(pooled, fee_amount);
+    assert_eq!(allowance, max_fee_amount - fee_amount);
+
+    let drain_pool: Vec<Val> =
+        vec![&e, fee_forwarder.address.into_val(&e), attacker.into_val(&e), pooled.into_val(&e)];
+    let spend_allowance: Vec<Val> = vec![
+        &e,
+        fee_forwarder.address.into_val(&e),
+        user.into_val(&e),
+        attacker.into_val(&e),
+        allowance.into_val(&e),
+    ];
+    for (target_fn, target_args) in [
+        (Symbol::new(&e, "transfer"), drain_pool),
+        (Symbol::new(&e, "transfer_from"), spend_allowance),
+    ] {
+        let res = fee_forwarder.try_forward(
+            &token.address,
+            &1,
+            &1,
+            &expiration_ledger,
+            &token.address,
+            &target_fn,
+            &target_args,
+            &attacker,
+            &relayer,
+        );
+        assert_eq!(res.unwrap_err(), Ok(soroban_sdk::Error::from_contract_error(5007)));
+    }
+
+    assert_eq!(token.balance(&fee_forwarder.address), pooled);
+    assert_eq!(token.allowance(&user, &fee_forwarder.address), allowance);
+    assert_eq!(token.balance(&attacker), 0);
+}
