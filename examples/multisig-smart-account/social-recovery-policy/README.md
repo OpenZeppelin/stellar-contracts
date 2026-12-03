@@ -158,7 +158,7 @@ stellar contract invoke --id $POLICY -- hash_signers \
     --signers "[{\"External\":[\"$VERIFIER\",\"$NEW_KEY\"]}]"
 ```
 
-A guardian withdraws an approval with `revoke_approval`, which takes the same five arguments. It calls no verifier, so a revoke works even when a verifier in the set fails.
+A guardian withdraws a recorded approval with `revoke_approval`, which takes the same five arguments. It calls no verifier, so a revoke works even when a verifier in the set fails. An approval signed for a coordinator to submit cannot be revoked before it lands, and if it lands after the attempt it was signed for expired, it opens a new one, so a guardian joining an attempt signs it with a `signature_expiration_ledger` earlier than the attempt's `quorum_deadline`.
 
 ## 4. Veto a Recovery
 
