@@ -20,6 +20,13 @@ use crate::governor::{GovernorSettings, ProposalState};
 /// (voting, queueing and execution) acts on what it returns. Overriding it, or
 /// [`GovernorQueries::proposal_succeeded`] which decides whether a proposal
 /// passed, changes the outcome everywhere.
+///
+/// The other methods only report what is stored for a proposal. The library
+/// never calls them, so overriding one changes what callers are told, not how
+/// proposals are handled. For example, overriding
+/// [`GovernorQueries::proposal_deadline`] does not move the end of voting.
+/// Changing how a proposal moves through its lifecycle (e.g. extending the
+/// voting period) is done by overriding [`GovernorQueries::proposal_state`].
 #[contracttrait]
 pub trait GovernorQueries: GovernorSettings {
     /// Returns the current state of a proposal.

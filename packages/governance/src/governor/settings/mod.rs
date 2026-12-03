@@ -94,8 +94,22 @@ pub trait GovernorSettings {
     /// proposers were checked against the old token, while their remaining
     /// votes are weighed with the new one, at the proposal's original snapshot
     /// ledger. If the new token has no checkpoints at that ledger, those votes
-    /// weigh 0. A switch is therefore best made while no proposal is `Pending`
-    /// or `Active`.
+    /// weigh 0.
+    ///
+    /// Switching the token can also change the outcome of proposals whose
+    /// voting has already ended. `Succeeded` and `Defeated` are not stored:
+    /// they are computed again on every read, until the proposal is queued,
+    /// executed or canceled. If [`GovernorSettings::quorum`] is overridden to
+    /// depend on the token (e.g. a share of its total supply), it is computed
+    /// from the new token after the switch, at the old snapshot ledger. If the
+    /// new token has no checkpoints at that ledger, its supply there is 0, so
+    /// the quorum drops to 0 and a `Defeated` proposal can become `Succeeded`.
+    /// The opposite can happen too, if the new token's supply at that ledger
+    /// is larger.
+    ///
+    /// A switch is therefore best made while no proposal is `Pending` or
+    /// `Active`, and no proposal whose voting has ended is still waiting to be
+    /// queued or executed.
     ///
     /// # Arguments
     ///
@@ -191,6 +205,11 @@ pub trait GovernorSettings {
     /// percentage), those parameters must themselves be queried at the
     /// historical `ledger` — otherwise, later parameter updates would
     /// retroactively change the outcome of existing proposals.
+    ///
+    /// The token contract counts as one of these parameters. A supply-relative
+    /// quorum that reads the token stored now, rather than the token in use at
+    /// `ledger`, is computed from a different token if the token is ever
+    /// switched (see [`GovernorSettings::get_token_contract`]).
     ///
     /// This method is called with the proposal's `vote_snapshot` ledger. The
     /// default [`crate::governor::GovernorQueries::proposal_state`] calls it
