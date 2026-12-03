@@ -18,7 +18,7 @@ use soroban_sdk::{
 use stellar_accounts::{
     policies::{
         recipient_guard::{
-            self, Recipient, RecipientGuardAccountParams, RecipientGuardEnforced, MAX_RECIPIENTS,
+            self, RecipientGuardAccountParams, RecipientGuardEnforced, MAX_RECIPIENTS,
         },
         simple_threshold::SimpleThresholdAccountParams,
         social_recovery::{
@@ -1012,14 +1012,18 @@ impl Policy for RecipientGuardPolicyContract {
 impl RecipientGuardPolicyContract {
     pub fn add_recipient(
         e: &Env,
-        recipient: Recipient,
+        recipient: MuxedAddress,
         context_rule_id: u32,
         smart_account: Address,
     ) {
         recipient_guard::add_recipient(e, &recipient, context_rule_id, &smart_account)
     }
 
-    pub fn get_recipients(e: &Env, context_rule_id: u32, smart_account: Address) -> Vec<Recipient> {
+    pub fn get_recipients(
+        e: &Env,
+        context_rule_id: u32,
+        smart_account: Address,
+    ) -> Vec<MuxedAddress> {
         recipient_guard::get_recipients(e, context_rule_id, &smart_account)
     }
 }
@@ -1106,15 +1110,15 @@ impl Guard {
         g
     }
 
-    fn plain(&self, address: &Address) -> Recipient {
-        Recipient { address: address.clone(), id: None }
+    fn plain(&self, address: &Address) -> MuxedAddress {
+        MuxedAddress::from(address)
     }
 
     /// Adds a rule on the token with the agent's key, this policy listing
     /// `recipients` and an optional extra policy.
     fn add_agent_rule(
         &self,
-        recipients: &Vec<Recipient>,
+        recipients: &Vec<MuxedAddress>,
         extra_policy: Option<(Address, Val)>,
     ) -> u32 {
         self.e.mock_all_auths();
@@ -1176,7 +1180,7 @@ impl Guard {
     }
 
     /// `signer` calls `add_recipient` on the policy through `context_rule_id`.
-    fn add_recipient_as(&self, signer: &Signer, context_rule_id: u32, recipient: &Recipient) {
+    fn add_recipient_as(&self, signer: &Signer, context_rule_id: u32, recipient: &MuxedAddress) {
         let invocation = contract_fn(
             &self.policy,
             "add_recipient",
@@ -1229,7 +1233,7 @@ fn agent_pays_unlisted_recipient_panics() {
 fn agent_pays_listed_muxed_recipient() {
     let g = Guard::bare_with_mock_token();
     let exchange = MuxedAddress::generate(&g.e).address();
-    g.add_agent_rule(&vec![&g.e, Recipient { address: exchange.clone(), id: Some(5) }], None);
+    g.add_agent_rule(&vec![&g.e, MuxedAddress::new(exchange.clone(), 5)], None);
     g.pay(MuxedAddress::new(exchange.clone(), 5), 10);
 
     let enforced = RecipientGuardEnforced {
@@ -1239,7 +1243,7 @@ fn agent_pays_listed_muxed_recipient() {
             g.token.address.clone(),
             Symbol::new(&g.e, "transfer"),
         ),
-        recipient: Recipient { address: exchange, id: Some(5) },
+        recipient: MuxedAddress::new(exchange, 5),
         amount: 10,
     }
     .to_xdr(&g.e, &g.policy);
@@ -1251,7 +1255,7 @@ fn agent_pays_listed_muxed_recipient() {
 fn agent_pays_other_muxed_id_panics() {
     let g = Guard::bare_with_mock_token();
     let exchange = MuxedAddress::generate(&g.e).address();
-    g.add_agent_rule(&vec![&g.e, Recipient { address: exchange.clone(), id: Some(5) }], None);
+    g.add_agent_rule(&vec![&g.e, MuxedAddress::new(exchange.clone(), 5)], None);
     g.pay(MuxedAddress::new(exchange, 6), 10);
 }
 
@@ -1356,14 +1360,12 @@ fn max_recipient_payment_events_fit() {
     let g = Guard::bare_with_mock_token();
     let recipients = Vec::from_iter(
         &g.e,
-        (0..MAX_RECIPIENTS).map(|_| Recipient {
-            address: MuxedAddress::generate(&g.e).address(),
-            id: Some(u64::MAX),
-        }),
+        (0..MAX_RECIPIENTS)
+            .map(|_| MuxedAddress::new(MuxedAddress::generate(&g.e).address(), u64::MAX)),
     );
     g.add_agent_rule(&recipients, None);
     let last = recipients.get_unchecked(MAX_RECIPIENTS - 1);
-    g.pay(MuxedAddress::new(last.address.clone(), u64::MAX), i128::MAX);
+    g.pay(last.clone(), i128::MAX);
     // The whole transaction is this call, so it gets the full limit.
     assert_events_and_return_within(&g.e, (), 100);
 }

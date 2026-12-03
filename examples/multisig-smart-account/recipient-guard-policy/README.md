@@ -9,16 +9,13 @@ For more information, check:
 
 ## How It Works
 
-Alice owns smart account `A`. Its rule 0 is a `Default` rule with one signer, her passkey `pk1`. She gives an AI agent its own ed25519 key `ak` and wants it to pay in USDC, but only to her shop and to her deposit address at an exchange, which is shared and identifies her by muxed ID `1234`. `P` is the shared recipient guard policy contract.
+Alice owns smart account `A`. Its rule 0 is a `Default` rule with one signer, her passkey `pk1`. She gives an AI agent its own ed25519 key `ak` and wants it to pay in USDC, but only to her shop `SHOP` and to her exchange deposit address, the muxed address `EXCHANGE_1234`. `P` is the shared recipient guard policy contract.
 
 **Setup.** Alice signs one call with `pk1`. It adds rule 1 to `A`, scoped to calls on the USDC contract, with `ak` as its only signer and `P` among its policies:
 
 ```
 A.add_context_rule(CallContract(USDC), "agent", None, [ak], { P: {
-    recipients: [
-        { address: SHOP, id: None },
-        { address: EXCHANGE, id: Some(1234) },
-    ],
+    recipients: [SHOP, EXCHANGE_1234],
 }})
 ```
 
@@ -42,7 +39,7 @@ A.add_context_rule(CallContract(USDC), "agent", None, [ak], { P: {
 | `amount` is an `i128` greater than zero | `InvalidAmount` (3245), or `NotAllowed` (3244) if it is not an `i128` |
 | `to` is on the allowlist | `RecipientNotAllowed` (3246), or `NotAllowed` (3244) if `to` is not an address |
 
-A recipient matches exactly. `{ address: X, id: None }` matches a transfer to `X` and not to any muxed address based on `X`. `{ address: X, id: Some(n) }` matches only the muxed address `(X, n)`. List both entries when a recipient should be payable either way. Only account (`G...`) addresses have muxed variants, so an entry with a contract address and `id: Some(n)` never matches.
+A recipient matches exactly: the plain address `X` does not match a muxed address based on `X`, and a muxed address matches only itself. List both when a recipient should be payable either way.
 
 ## 1. Build and Deploy the Policy
 
@@ -71,12 +68,8 @@ The owner calls `add_context_rule` on the account, authorized through its admin 
 ```bash
 PARAMS='{"map":[
   {"key":{"symbol":"recipients"},"val":{"vec":[
-    {"map":[
-      {"key":{"symbol":"address"},"val":{"address":"G...SHOP"}},
-      {"key":{"symbol":"id"},"val":"void"}]},
-    {"map":[
-      {"key":{"symbol":"address"},"val":{"address":"G...EXCHANGE"}},
-      {"key":{"symbol":"id"},"val":{"u64":1234}}]}]}}]}'
+    {"address":"G...SHOP"},
+    {"address":"M...EXCHANGE_1234"}]}}]}'
 
 stellar contract invoke --id $ACCOUNT -- add_context_rule \
     --context_type "{\"CallContract\":\"$TOKEN\"}" \
@@ -96,8 +89,8 @@ account_client.add_context_rule(
     &map![&e, (policy.clone(), RecipientGuardAccountParams {
         recipients: vec![
             &e,
-            Recipient { address: shop, id: None },
-            Recipient { address: exchange, id: Some(1234) },
+            MuxedAddress::from(shop),
+            MuxedAddress::from_str(&e, "M...EXCHANGE_1234"),
         ],
     }
     .into_val(&e))],
@@ -109,10 +102,9 @@ account_client.add_context_rule(
 | Parameter | Rule | Error |
 |---|---|---|
 | The rule | `CallContract(token)` | `OnlyCallContractAllowed` (3242) |
-| The rule's target | Neither the smart account nor the policy contract | `InvalidRuleTarget` (3243) |
 | `recipients` | At most 20 entries | `TooManyRecipients` (3249) |
 | `recipients` | No entry listed twice | `RecipientAlreadyListed` (3247) |
-| `recipients` | Every entry is a `Recipient` | `NotAllowed` (3244) |
+| `recipients` | Every entry is an address | `NotAllowed` (3244) |
 
 An empty list is accepted and rejects every transfer. Give the rule the agent's key as its only signer (see [Safety](#safety)).
 
@@ -136,8 +128,8 @@ A successful payment emits `recipient_guard_enforced` with the account, the rule
 `add_recipient` and `remove_recipient` require the smart account's authorization for a call on the policy contract. The admin rule gives it; the agent rule does not, because it admits calls on the token only. As in step 2, submit these calls through the tool that signs for the account. In Rust:
 
 ```rust
-policy_client.add_recipient(&Recipient { address: new_shop, id: None }, &1, &account);
-policy_client.remove_recipient(&Recipient { address: shop, id: None }, &1, &account);
+policy_client.add_recipient(&MuxedAddress::from(new_shop), &1, &account);
+policy_client.remove_recipient(&MuxedAddress::from(shop), &1, &account);
 ```
 
 Anyone can read the current list:
@@ -162,7 +154,7 @@ The account calls `uninstall` on the policy, which deletes the allowlist. Removi
 
 - **Only the agent's rule.** The policy restricts the rule it is installed on. If the agent's key is also a signer of another rule, such as a `Default` rule without this policy, the agent can pay anyone through that rule. Keep the agent's key in its own rule only.
 - **Rules on the policy contract.** A rule that admits a call on the policy contract can call `add_recipient`, `remove_recipient` and `uninstall`, so it can list any address and holds the agent's full spending authority. Keep such a rule at least as strict as the admin rule, and never give it the agent's key.
-- **Signers.** Every authenticated signer of the agent rule can pay a listed recipient, including one added to the rule later. The policy only requires one authenticated signer, so add a threshold policy when the rule has several. A `Delegated` signer that authorizes back into the account can pass without a signature, so give the agent an `External` key.
+- **Signers.** Every authenticated signer of the agent rule can pay a listed recipient, including one added to the rule later. The policy only requires one authenticated signer, so add a threshold policy when the rule has several. A [`Signer::Delegated`](../../../packages/accounts/src/smart_account/storage.rs) signer must not delegate its authentication back to the smart account, unless it authenticates through `do_check_auth`.
 - **Amounts.** The policy does not limit how much the agent pays a listed recipient. Add a spending limit policy to the same rule to cap it.
 - **Upgrades.** The example contract is not upgradeable. Whoever can upgrade a deployment of this policy can change the checks for every smart account that uses it.
 
@@ -172,7 +164,7 @@ The account calls `uninstall` on the policy, which deletes the allowlist. Removi
 |---|---|---|
 | Adding the agent's key to another rule | The agent pays anyone through that rule | Keep the key in the agent rule only |
 | Giving the agent a rule on the policy contract | The agent lists its own address and pays it | Manage the list through the admin rule only |
-| Listing `{ address: X, id: None }` for an exchange deposit with a muxed ID | Payments to the muxed address fail with `RecipientNotAllowed` (3246) | List `{ address: X, id: Some(n) }` |
+| Listing the plain address `X` for an exchange deposit with a muxed ID | Payments to the muxed address fail with `RecipientNotAllowed` (3246) | List the muxed address the exchange gave |
 | Installing the policy on a `Default` rule | `OnlyCallContractAllowed` (3242) | Scope the agent rule to `CallContract(token)` |
 | Expecting the policy to cap amounts | A listed recipient can receive the whole balance of the token | Add a spending limit policy to the agent rule |
 | Removing the policy with `remove_policy` and keeping the rule | If it was the rule's only policy, the agent can pay anyone and call `approve`. Other policies, such as `spending_limit`, keep applying, but the agent can pay anyone those policies allow | Remove the agent rule with `remove_context_rule` |

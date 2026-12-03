@@ -5,13 +5,14 @@ use soroban_sdk::{
     contract,
     testutils::{
         Address as _, AuthorizedFunction, AuthorizedInvocation, Events, MockAuth, MockAuthInvoke,
+        MuxedAddress as _,
     },
     vec,
     xdr::{ScErrorCode, ScErrorType},
-    Address, Bytes, Env, Error, IntoVal, Map, String, Symbol, Val, Vec,
+    Address, Bytes, Env, Error, IntoVal, Map, MuxedAddress, String, Symbol, Val, Vec,
 };
 use stellar_accounts::{
-    policies::recipient_guard::{Recipient, RecipientGuardAccountParams},
+    policies::recipient_guard::RecipientGuardAccountParams,
     smart_account::{ContextRule, ContextRuleType, Signer},
 };
 
@@ -73,8 +74,8 @@ impl Fixture {
         f
     }
 
-    fn shop(&self) -> Recipient {
-        Recipient { address: self.shop.clone(), id: None }
+    fn shop(&self) -> MuxedAddress {
+        MuxedAddress::from(&self.shop)
     }
 
     fn params(&self) -> RecipientGuardAccountParams {
@@ -123,7 +124,7 @@ fn host_error() -> Error {
 fn account_gated_functions_require_account_auth() {
     let f = Fixture::new();
     let params = f.params();
-    let recipient = Recipient { address: f.mallory.clone(), id: Some(7) };
+    let recipient = MuxedAddress::new(MuxedAddress::generate(&f.e), 7);
 
     f.client.install(&params, &f.rule, &f.account);
     assert_eq!(
@@ -189,7 +190,7 @@ fn account_gated_functions_require_account_auth() {
 fn account_gated_functions_reject_other_signer() {
     let f = Fixture::installed();
     let params = f.params();
-    let recipient = Recipient { address: f.mallory.clone(), id: None };
+    let recipient = MuxedAddress::from(&f.mallory);
     let mut second_rule = f.rule.clone();
     second_rule.id = 2;
 
@@ -204,7 +205,7 @@ fn account_gated_functions_reject_other_signer() {
     let args: Vec<Val> = (f.shop(), RULE_ID, f.account.clone()).into_val(&f.e);
     f.mock_auth(&f.mallory, "remove_recipient", args);
     assert_eq!(
-        f.client.try_remove_recipient(&f.shop(), &RULE_ID, &f.account),
+        f.client.try_remove_recipient(f.shop(), &RULE_ID, &f.account),
         Err(Ok(host_error()))
     );
 
@@ -248,7 +249,7 @@ fn malformed_start_list_entry_fails() {
 fn failed_call_emits_no_events() {
     let f = Fixture::installed();
     assert_eq!(
-        f.client.try_add_recipient(&f.shop(), &RULE_ID, &f.account),
+        f.client.try_add_recipient(f.shop(), &RULE_ID, &f.account),
         Err(Ok(contract_error(3247))) // RecipientGuardError::RecipientAlreadyListed
     );
     assert_eq!(
@@ -261,12 +262,12 @@ fn failed_call_emits_no_events() {
 #[test]
 fn allowlist_view_follows_changes() {
     let f = Fixture::installed();
-    let other = Recipient { address: f.mallory.clone(), id: Some(1) };
+    let other = MuxedAddress::new(MuxedAddress::generate(&f.e), 1);
 
     f.client.add_recipient(&other, &RULE_ID, &f.account);
     assert_eq!(f.client.get_recipients(&RULE_ID, &f.account), vec![&f.e, f.shop(), other.clone()]);
 
-    f.client.remove_recipient(&f.shop(), &RULE_ID, &f.account);
+    f.client.remove_recipient(f.shop(), &RULE_ID, &f.account);
     assert_eq!(f.client.get_recipients(&RULE_ID, &f.account), vec![&f.e, other]);
     assert_eq!(
         f.client.try_enforce(&f.transfer(&f.shop, 10), &f.rule.signers, &f.rule, &f.account),

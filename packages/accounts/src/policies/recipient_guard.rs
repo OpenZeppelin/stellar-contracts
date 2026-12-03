@@ -1,15 +1,8 @@
 //! # Recipient Guard Policy Module
 //!
-//! This policy restricts a context rule to token transfers to an allowlist of
-//! recipients. It is meant for a rule that lets an AI agent pay with a token.
-//! Other policies on the rule, such as a spending limit, can cap the amounts.
-//! One deployment serves any number of smart accounts; all state is keyed by
-//! smart account and context rule ID.
-//!
-//! ## Setup
-//!
-//! The owner adds a rule scoped to the token, with the agent's key as its only
-//! signer and this policy among its policies:
+//! Restricts a context rule to token transfers to an allowlist of recipients,
+//! for example a rule that lets an AI agent pay with a token. One deployment
+//! serves any number of smart accounts.
 //!
 //! ```rust,ignore
 //! account.add_context_rule(
@@ -18,50 +11,27 @@
 //!     None,
 //!     vec![agent_signer],
 //!     map![(policy, RecipientGuardAccountParams {
-//!         recipients: vec![
-//!             Recipient { address: shop, id: None },
-//!             Recipient { address: exchange, id: Some(1234) },
-//!         ],
+//!         recipients: vec![MuxedAddress::from(shop), exchange_deposit],
 //!     })],
 //! );
 //! ```
 //!
-//! ## Enforcement
-//!
-//! [`enforce`] admits only a `transfer(from, to, amount)` call on the rule's
-//! token where `from` is the smart account, `amount` is positive and `to` is on
-//! the allowlist. A [`Recipient`] matches exactly: `id: None` matches only a
-//! non-muxed `to`, and `id: Some(n)` matches only the muxed address with that
-//! ID. Only account (`G...`) addresses have muxed variants, so an entry with a
-//! contract address and `id: Some(n)` never matches. Every other context is
-//! rejected, including `approve` and `transfer_from` on the same token.
-//!
-//! The allowlist holds at most [`MAX_RECIPIENTS`] entries. The smart account
-//! changes it with [`add_recipient`] and [`remove_recipient`], both effective
-//! immediately.
+//! [`enforce`] admits only `transfer(from, to, amount)` on the rule's token,
+//! with `from` the smart account, a positive `amount` and `to` on the
+//! allowlist. Entries match `to` exactly, muxed ID included.
 //!
 //! # Security Warning
 //!
-//! - **Only the agent's rule.** This policy restricts the rule it is installed
-//!   on. A signer that also appears in another rule of the smart account, such
-//!   as a `Default` rule without this policy, can pay anyone through that rule.
-//!   Keep the agent's key in this rule only.
-//! - **Rules on this policy contract.** Any rule that admits calls on this
-//!   policy contract can authorize [`add_recipient`], [`remove_recipient`] and
-//!   [`uninstall`]. It can list any recipient, so it holds the agent's full
-//!   spending authority. Keep such a rule at least as strict as the smart
-//!   account's admin rule.
-//! - **Signers.** Every authenticated signer of the rule can pay a listed
-//!   recipient, including one added to the rule later. This policy only
-//!   requires that at least one signer authenticated; combine it with a
-//!   threshold policy when a rule has several signers. A `Delegated` signer
-//!   that authorizes back into the smart account can pass without a signature,
-//!   so the agent's signer should be an `External` key.
-//! - **Removal.** When this policy is the rule's only policy, the rule falls
-//!   back to plain signer matching after `remove_policy`, and its signers can
-//!   call any function of the token. Other policies on the rule, such as
-//!   `spending_limit`, keep applying, but `spending_limit` does not limit the
-//!   recipients. Remove the agent's rule with `remove_context_rule` instead.
+//! - **Only the agent's rule.** A signer that is also in another rule, such as
+//!   a `Default` rule without this policy, can pay anyone through that rule.
+//! - **Rules on this policy contract.** A rule that admits calls on this
+//!   contract can change the allowlist. Keep it as strict as the admin rule.
+//! - **Signers.** Any authenticated signer of the rule can pay a listed
+//!   recipient; add a threshold policy when the rule has several. A
+//!   [`Signer::Delegated`] signer must not delegate its authentication back to
+//!   the smart account, unless it authenticates through `do_check_auth`.
+//! - **Removal.** After `remove_policy`, a rule with no other policy falls back
+//!   to plain signer matching. Use `remove_context_rule` instead.
 use soroban_sdk::{
     auth::{Context, ContractContext},
     contracterror, contractevent, contracttype, panic_with_error, symbol_short, Address, Env,
@@ -73,25 +43,12 @@ use crate::{
     smart_account::{ContextRule, ContextRuleType, Signer},
 };
 
-/// An allowlist entry.
-#[contracttype]
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Recipient {
-    /// The address of the recipient.
-    pub address: Address,
-    /// The muxed ID of the recipient. `None` matches only a non-muxed `to`,
-    /// and `Some(n)` matches only the muxed address with ID `n`. Only account
-    /// addresses have muxed variants, so `Some(n)` with a contract address
-    /// never matches.
-    pub id: Option<u64>,
-}
-
 /// Installation parameters for the recipient guard policy.
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RecipientGuardAccountParams {
     /// The initial allowlist, at most [`MAX_RECIPIENTS`] distinct entries.
-    pub recipients: Vec<Recipient>,
+    pub recipients: Vec<MuxedAddress>,
 }
 
 /// Storage keys for recipient guard policy data.
@@ -114,14 +71,8 @@ pub enum RecipientGuardError {
     AlreadyInstalled = 3241,
     /// Only the `CallContract` context rule type is allowed.
     OnlyCallContractAllowed = 3242,
-    /// The context rule targets the smart account or this policy contract.
-    InvalidRuleTarget = 3243,
-    /// In [`enforce`]: no signer authenticated, the rule is not a
-    /// `CallContract` rule, or the context is not a `transfer` call on the
-    /// rule's token with three arguments, `from` equal to the smart account,
-    /// an `i128` amount and an address `to`. In [`install`]: an element of the
-    /// allowlist does not decode as a [`Recipient`]. An entry that decodes but
-    /// can never match, such as a contract address with an `id`, is accepted.
+    /// The call is not a `transfer` of the rule's token from the smart account,
+    /// no signer authenticated, or an allowlist entry is not an address.
     NotAllowed = 3244,
     /// The transfer amount is not positive.
     InvalidAmount = 3245,
@@ -157,7 +108,7 @@ pub struct RecipientGuardEnforced {
     #[topic]
     pub context_rule_id: u32,
     pub context: EnforcedContext,
-    pub recipient: Recipient,
+    pub recipient: MuxedAddress,
     pub amount: i128,
 }
 
@@ -177,13 +128,13 @@ pub struct RecipientGuardEnforced {
 ///
 /// * topics - `["recipient_guard_enforced", smart_account: Address,
 ///   context_rule_id: u32]`
-/// * data - `[context: EnforcedContext, recipient: Recipient, amount: i128]`
+/// * data - `[context: EnforcedContext, recipient: MuxedAddress, amount: i128]`
 pub fn emit_recipient_guard_enforced(
     e: &Env,
     smart_account: &Address,
     context_rule_id: u32,
     context: &EnforcedContext,
-    recipient: &Recipient,
+    recipient: &MuxedAddress,
     amount: i128,
 ) {
     RecipientGuardEnforced {
@@ -204,7 +155,7 @@ pub struct RecipientGuardInstalled {
     pub smart_account: Address,
     #[topic]
     pub context_rule_id: u32,
-    pub recipients: Vec<Recipient>,
+    pub recipients: Vec<MuxedAddress>,
 }
 
 /// Emits an event indicating the recipient guard policy has been installed.
@@ -220,12 +171,12 @@ pub struct RecipientGuardInstalled {
 ///
 /// * topics - `["recipient_guard_installed", smart_account: Address,
 ///   context_rule_id: u32]`
-/// * data - `[recipients: Vec<Recipient>]`
+/// * data - `[recipients: Vec<MuxedAddress>]`
 pub fn emit_recipient_guard_installed(
     e: &Env,
     smart_account: &Address,
     context_rule_id: u32,
-    recipients: &Vec<Recipient>,
+    recipients: &Vec<MuxedAddress>,
 ) {
     RecipientGuardInstalled {
         smart_account: smart_account.clone(),
@@ -270,7 +221,7 @@ pub struct RecipientAdded {
     pub smart_account: Address,
     #[topic]
     pub context_rule_id: u32,
-    pub recipient: Recipient,
+    pub recipient: MuxedAddress,
 }
 
 /// Emits an event indicating a recipient has been added to the allowlist.
@@ -286,12 +237,12 @@ pub struct RecipientAdded {
 ///
 /// * topics - `["recipient_added", smart_account: Address, context_rule_id:
 ///   u32]`
-/// * data - `[recipient: Recipient]`
+/// * data - `[recipient: MuxedAddress]`
 pub fn emit_recipient_added(
     e: &Env,
     smart_account: &Address,
     context_rule_id: u32,
-    recipient: &Recipient,
+    recipient: &MuxedAddress,
 ) {
     RecipientAdded {
         smart_account: smart_account.clone(),
@@ -309,7 +260,7 @@ pub struct RecipientRemoved {
     pub smart_account: Address,
     #[topic]
     pub context_rule_id: u32,
-    pub recipient: Recipient,
+    pub recipient: MuxedAddress,
 }
 
 /// Emits an event indicating a recipient has been removed from the allowlist.
@@ -325,12 +276,12 @@ pub struct RecipientRemoved {
 ///
 /// * topics - `["recipient_removed", smart_account: Address, context_rule_id:
 ///   u32]`
-/// * data - `[recipient: Recipient]`
+/// * data - `[recipient: MuxedAddress]`
 pub fn emit_recipient_removed(
     e: &Env,
     smart_account: &Address,
     context_rule_id: u32,
-    recipient: &Recipient,
+    recipient: &MuxedAddress,
 ) {
     RecipientRemoved {
         smart_account: smart_account.clone(),
@@ -354,7 +305,7 @@ pub fn emit_recipient_removed(
 ///
 /// * [`RecipientGuardError::NotInstalled`] - When the policy is not installed
 ///   for the smart account and context rule.
-pub fn get_recipients(e: &Env, context_rule_id: u32, smart_account: &Address) -> Vec<Recipient> {
+pub fn get_recipients(e: &Env, context_rule_id: u32, smart_account: &Address) -> Vec<MuxedAddress> {
     let key = RecipientGuardStorageKey::Recipients(smart_account.clone(), context_rule_id);
     e.storage()
         .persistent()
@@ -371,15 +322,8 @@ pub fn get_recipients(e: &Env, context_rule_id: u32, smart_account: &Address) ->
 
 // ################## CHANGE STATE ##################
 
-/// Enforces the recipient guard policy. Admits only a transfer of the rule's
-/// token from the smart account to a listed recipient. Requires authorization
-/// from the smart account.
-///
-/// The checks run in this order, and the first failing one decides the error:
-/// at least one authenticated signer, the policy is installed, the rule is a
-/// `CallContract(token)` rule and the context is a call on `token`, the
-/// function is `transfer` with exactly three arguments, `from` is the smart
-/// account, `amount` is positive, and `to` is an address on the allowlist.
+/// Admits only a transfer of the rule's token from the smart account to a
+/// listed recipient.
 ///
 /// # Arguments
 ///
@@ -403,7 +347,7 @@ pub fn get_recipients(e: &Env, context_rule_id: u32, smart_account: &Address) ->
 ///
 /// * topics - `["recipient_guard_enforced", smart_account: Address,
 ///   context_rule_id: u32]`
-/// * data - `[context: EnforcedContext, recipient: Recipient, amount: i128]`
+/// * data - `[context: EnforcedContext, recipient: MuxedAddress, amount: i128]`
 ///
 /// # Notes
 ///
@@ -443,8 +387,7 @@ pub fn enforce(
         panic_with_error!(e, RecipientGuardError::InvalidAmount)
     }
     let to: MuxedAddress = decode_arg(e, args, 1);
-    let recipient = Recipient { address: to.address(), id: to.id() };
-    if !recipients.contains(&recipient) {
+    if !recipients.contains(&to) {
         panic_with_error!(e, RecipientGuardError::RecipientNotAllowed)
     }
 
@@ -453,14 +396,13 @@ pub fn enforce(
         smart_account,
         context_rule.id,
         &EnforcedContext::new(e, context),
-        &recipient,
+        &to,
         amount,
     );
 }
 
-/// Installs the recipient guard policy on a smart account's context rule.
-/// Only the `CallContract` context rule type is allowed, as it pins the policy
-/// to a single token contract. Requires authorization from the smart account.
+/// Installs the policy on a `CallContract` context rule with an initial
+/// allowlist.
 ///
 /// # Arguments
 ///
@@ -473,8 +415,6 @@ pub fn enforce(
 ///
 /// * [`RecipientGuardError::OnlyCallContractAllowed`] - When the context rule
 ///   type is not `CallContract`.
-/// * [`RecipientGuardError::InvalidRuleTarget`] - When the context rule targets
-///   the smart account or this policy contract.
 /// * [`RecipientGuardError::AlreadyInstalled`] - When the policy is already
 ///   installed for the smart account and context rule.
 /// * [`RecipientGuardError::TooManyRecipients`] - When the allowlist has more
@@ -482,13 +422,13 @@ pub fn enforce(
 /// * [`RecipientGuardError::RecipientAlreadyListed`] - When the allowlist holds
 ///   a duplicate entry.
 /// * [`RecipientGuardError::NotAllowed`] - When an allowlist element does not
-///   decode as a [`Recipient`].
+///   decode as a `MuxedAddress`.
 ///
 /// # Events
 ///
 /// * topics - `["recipient_guard_installed", smart_account: Address,
 ///   context_rule_id: u32]`
-/// * data - `[recipients: Vec<Recipient>]`
+/// * data - `[recipients: Vec<MuxedAddress>]`
 ///
 /// # Notes
 ///
@@ -502,11 +442,8 @@ pub fn install(
 ) {
     smart_account.require_auth();
 
-    let ContextRuleType::CallContract(target) = &context_rule.context_type else {
+    if !matches!(context_rule.context_type, ContextRuleType::CallContract(_)) {
         panic_with_error!(e, RecipientGuardError::OnlyCallContractAllowed)
-    };
-    if target == smart_account || target == &e.current_contract_address() {
-        panic_with_error!(e, RecipientGuardError::InvalidRuleTarget)
     }
 
     let key = RecipientGuardStorageKey::Recipients(smart_account.clone(), context_rule.id);
@@ -514,13 +451,10 @@ pub fn install(
         panic_with_error!(e, RecipientGuardError::AlreadyInstalled)
     }
 
-    // Length first, so the duplicate check below is bounded by MAX_RECIPIENTS.
     if params.recipients.len() > MAX_RECIPIENTS {
         panic_with_error!(e, RecipientGuardError::TooManyRecipients)
     }
     let mut recipients = Vec::new(e);
-    // `try_iter`: elements are decoded lazily, and `iter` would trap on a
-    // malformed one instead of raising a contract error.
     for recipient in params.recipients.try_iter() {
         let recipient =
             recipient.unwrap_or_else(|_| panic_with_error!(e, RecipientGuardError::NotAllowed));
@@ -535,8 +469,7 @@ pub fn install(
     emit_recipient_guard_installed(e, smart_account, context_rule.id, &recipients);
 }
 
-/// Uninstalls the recipient guard policy from a smart account's context rule.
-/// Removes the allowlist. Requires authorization from the smart account.
+/// Uninstalls the policy and removes the allowlist.
 ///
 /// # Arguments
 ///
@@ -571,9 +504,7 @@ pub fn uninstall(e: &Env, context_rule: &ContextRule, smart_account: &Address) {
     emit_recipient_guard_uninstalled(e, smart_account, context_rule.id);
 }
 
-/// Adds a recipient to the allowlist of a smart account's context rule. The
-/// recipient can be paid immediately. Requires authorization from the smart
-/// account.
+/// Adds a recipient to the allowlist of a smart account's context rule.
 ///
 /// # Arguments
 ///
@@ -594,14 +525,14 @@ pub fn uninstall(e: &Env, context_rule: &ContextRule, smart_account: &Address) {
 ///
 /// * topics - `["recipient_added", smart_account: Address, context_rule_id:
 ///   u32]`
-/// * data - `[recipient: Recipient]`
+/// * data - `[recipient: MuxedAddress]`
 ///
 /// # Notes
 ///
 /// * Authorization for `smart_account` is required.
 pub fn add_recipient(
     e: &Env,
-    recipient: &Recipient,
+    recipient: &MuxedAddress,
     context_rule_id: u32,
     smart_account: &Address,
 ) {
@@ -623,7 +554,6 @@ pub fn add_recipient(
 }
 
 /// Removes a recipient from the allowlist of a smart account's context rule.
-/// Requires authorization from the smart account.
 ///
 /// # Arguments
 ///
@@ -642,14 +572,14 @@ pub fn add_recipient(
 ///
 /// * topics - `["recipient_removed", smart_account: Address, context_rule_id:
 ///   u32]`
-/// * data - `[recipient: Recipient]`
+/// * data - `[recipient: MuxedAddress]`
 ///
 /// # Notes
 ///
 /// * Authorization for `smart_account` is required.
 pub fn remove_recipient(
     e: &Env,
-    recipient: &Recipient,
+    recipient: &MuxedAddress,
     context_rule_id: u32,
     smart_account: &Address,
 ) {

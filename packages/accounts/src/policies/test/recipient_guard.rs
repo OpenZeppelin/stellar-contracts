@@ -138,12 +138,12 @@ fn val<T: IntoVal<Env, Val>>(e: &Env, value: T) -> Val {
     value.into_val(e)
 }
 
-fn plain(address: &Address) -> Recipient {
-    Recipient { address: address.clone(), id: None }
+fn plain(address: &Address) -> MuxedAddress {
+    MuxedAddress::from(address)
 }
 
-fn muxed(address: &Address, id: u64) -> Recipient {
-    Recipient { address: address.clone(), id: Some(id) }
+fn muxed(address: &Address, id: u64) -> MuxedAddress {
+    MuxedAddress::new(address.clone(), id)
 }
 
 fn agent_rule(e: &Env, id: u32, context_type: ContextRuleType, policy: &Address) -> ContextRule {
@@ -179,12 +179,12 @@ impl Fixture {
         f
     }
 
-    fn list(&self, recipients: &[Recipient]) -> Vec<Recipient> {
+    fn list(&self, recipients: &[MuxedAddress]) -> Vec<MuxedAddress> {
         Vec::from_slice(&self.e, recipients)
     }
 
     /// `n` distinct non-muxed recipients.
-    fn many(&self, n: u32) -> Vec<Recipient> {
+    fn many(&self, n: u32) -> Vec<MuxedAddress> {
         Vec::from_iter(&self.e, (0..n).map(|_| plain(&Address::generate(&self.e))))
     }
 
@@ -192,15 +192,15 @@ impl Fixture {
         agent_rule(&self.e, id, context_type, &self.policy)
     }
 
-    fn install(&self, recipients: &Vec<Recipient>) {
+    fn install(&self, recipients: &Vec<MuxedAddress>) {
         self.install_on(&self.rule, recipients);
     }
 
-    fn install_on(&self, rule: &ContextRule, recipients: &Vec<Recipient>) {
+    fn install_on(&self, rule: &ContextRule, recipients: &Vec<MuxedAddress>) {
         self.install_for(rule, &self.account, recipients);
     }
 
-    fn install_for(&self, rule: &ContextRule, account: &Address, recipients: &Vec<Recipient>) {
+    fn install_for(&self, rule: &ContextRule, account: &Address, recipients: &Vec<MuxedAddress>) {
         let params = RecipientGuardAccountParams { recipients: recipients.clone() };
         self.e.as_contract(&self.policy, || install(&self.e, &params, rule, account));
     }
@@ -209,23 +209,23 @@ impl Fixture {
         self.e.as_contract(&self.policy, || uninstall(&self.e, &self.rule, &self.account));
     }
 
-    fn add(&self, recipient: &Recipient) {
+    fn add(&self, recipient: &MuxedAddress) {
         self.e.as_contract(&self.policy, || {
             add_recipient(&self.e, recipient, RULE_ID, &self.account)
         });
     }
 
-    fn remove(&self, recipient: &Recipient) {
+    fn remove(&self, recipient: &MuxedAddress) {
         self.e.as_contract(&self.policy, || {
             remove_recipient(&self.e, recipient, RULE_ID, &self.account)
         });
     }
 
-    fn recipients(&self) -> Vec<Recipient> {
+    fn recipients(&self) -> Vec<MuxedAddress> {
         self.recipients_of(RULE_ID, &self.account)
     }
 
-    fn recipients_of(&self, context_rule_id: u32, account: &Address) -> Vec<Recipient> {
+    fn recipients_of(&self, context_rule_id: u32, account: &Address) -> Vec<MuxedAddress> {
         self.e.as_contract(&self.policy, || get_recipients(&self.e, context_rule_id, account))
     }
 
@@ -289,7 +289,7 @@ impl Fixture {
         }
     }
 
-    fn enforced(&self, recipient: &Recipient, amount: i128) -> ContractEvent {
+    fn enforced(&self, recipient: &MuxedAddress, amount: i128) -> ContractEvent {
         RecipientGuardEnforced {
             smart_account: self.account.clone(),
             context_rule_id: RULE_ID,
@@ -405,30 +405,6 @@ fn install_create_contract_external_ref_rule_panics() {
             String::from_str(&f.e, "tag"),
         ),
     );
-    f.install_on(&rule, &f.list(&[plain(&f.x)]));
-}
-
-#[test]
-#[should_panic(expected = "Error(Contract, #3243)")] // RecipientGuardError::InvalidRuleTarget
-fn install_rule_on_smart_account_panics() {
-    let f = Fixture::new();
-    let rule = f.rule_with(RULE_ID, ContextRuleType::CallContract(f.account.clone()));
-    f.install_on(&rule, &f.list(&[plain(&f.x)]));
-}
-
-#[test]
-#[should_panic(expected = "Error(Contract, #3243)")] // RecipientGuardError::InvalidRuleTarget
-fn install_rule_on_policy_panics() {
-    let f = Fixture::new();
-    let rule = f.rule_with(RULE_ID, ContextRuleType::CallContract(f.policy.clone()));
-    f.install_on(&rule, &f.list(&[plain(&f.x)]));
-}
-
-#[test]
-#[should_panic(expected = "Error(Contract, #3243)")] // RecipientGuardError::InvalidRuleTarget
-fn install_rule_target_checked_before_already_installed() {
-    let f = Fixture::installed();
-    let rule = f.rule_with(RULE_ID, ContextRuleType::CallContract(f.account.clone()));
     f.install_on(&rule, &f.list(&[plain(&f.x)]));
 }
 
@@ -1058,7 +1034,7 @@ fn ttl_not_extended_above_threshold() {
 // ################## EVENT SIZES ##################
 
 /// `MAX_RECIPIENTS` distinct muxed entries with the largest ID.
-fn max_recipients(f: &Fixture) -> Vec<Recipient> {
+fn max_recipients(f: &Fixture) -> Vec<MuxedAddress> {
     Vec::from_iter(&f.e, (0..MAX_RECIPIENTS).map(|_| muxed(&account_address(&f.e), u64::MAX)))
 }
 
@@ -1085,7 +1061,7 @@ fn max_recipient_enforced_event_fits() {
     let recipients = max_recipients(&f);
     f.install(&recipients);
     let last = recipients.get_unchecked(MAX_RECIPIENTS - 1);
-    f.pay(f.to_muxed(&last.address, u64::MAX), i128::MAX);
+    f.pay(f.to_muxed(&last.address(), u64::MAX), i128::MAX);
     f.assert_events(&[f.enforced(&last, i128::MAX)]);
     assert_events_and_return_within(&f.e, (), LIBRARY_HEADROOM_PERCENT);
 }
