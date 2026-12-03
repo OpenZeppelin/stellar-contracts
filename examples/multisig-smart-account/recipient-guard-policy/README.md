@@ -121,7 +121,7 @@ AuthPayload {
 
 The account verifies the signature and runs every policy of rule 1. When this policy rejects the transfer inside `__check_auth`, simulation fails with an auth error. No funds move.
 
-A successful payment emits `recipient_guard_enforced` with the account, the rule ID, the token and function, the matched recipient and the amount, next to the token's own `transfer` event. `recipient_guard_enforced` alone is not proof of payment: a direct `enforce` call under the account's authorization, such as through rule 0, emits it without moving any token. An indexer confirms a payment by finding the token's `transfer` event in the same transaction.
+A successful payment emits `recipient_guard_enforced` with the account, the rule ID, the token and function, the matched recipient and the amount, next to the token's own `transfer` event. `recipient_guard_enforced` alone is not proof of payment: a direct `enforce` call under the account's authorization, such as through rule 0, emits it without moving any token. An indexer confirms a payment by finding the token's `transfer` event in the same transaction, with the account as `from`, the recipient's address as `to` and the same `amount`; a Stellar Asset Contract adds a muxed recipient's ID to the event data as `to_muxed_id`.
 
 ## 4. Manage the Allowlist
 

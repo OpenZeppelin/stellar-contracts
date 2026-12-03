@@ -19,7 +19,7 @@ pub struct RecipientGuardPolicyContract;
 impl Policy for RecipientGuardPolicyContract {
     type AccountParams = RecipientGuardAccountParams;
 
-    /// Admits only a transfer of the rule's token to a listed recipient.
+    /// Admit only a transfer of the rule's token to a listed recipient.
     fn enforce(
         e: &Env,
         context: Context,
@@ -30,7 +30,7 @@ impl Policy for RecipientGuardPolicyContract {
         recipient_guard::enforce(e, &context, &authenticated_signers, &context_rule, &smart_account)
     }
 
-    /// Stores the allowlist for the given context rule.
+    /// Store the allowlist for the given context rule.
     fn install(
         e: &Env,
         install_params: Self::AccountParams,
@@ -40,7 +40,7 @@ impl Policy for RecipientGuardPolicyContract {
         recipient_guard::install(e, &install_params, &context_rule, &smart_account)
     }
 
-    /// Removes the allowlist for the given context rule.
+    /// Remove the allowlist for the given context rule.
     fn uninstall(e: &Env, context_rule: ContextRule, smart_account: Address) {
         recipient_guard::uninstall(e, &context_rule, &smart_account)
     }

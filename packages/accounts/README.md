@@ -191,7 +191,7 @@ Once no valid rule covers calls to the account, nothing can authorize a manageme
 
 The `enforce()` function receives the current authorization context, the context rule, the smart account address, and the subset of rule signers whose authorization was verified. When a rule has policies, those policies decide which signers are required. If all attached policies accept an empty signer set and their other conditions are met, the call can proceed without signatures. Reject invalid authorization by panicking before applying state changes such as decrementing a spending allowance.
 
-The spending limit policy requires at least one authenticated rule signer. If the rule lists multiple signers, pair it with `simple_threshold` to require the intended quorum.
+The spending limit and recipient guard policies require at least one authenticated rule signer. If the rule lists multiple signers, pair the policy with `simple_threshold` to require the intended quorum.
 
 To test a custom policy, enable the crate's `testutils` feature in your dev-dependencies and use `testutils::PolicyTestHarness` to exercise the smart account's authorization hook with selected Ed25519 signers.
 
