@@ -266,6 +266,40 @@ fn enforce_total_overflow_fails() {
 }
 
 #[test]
+#[should_panic(expected = "Error(Contract, #3228)")]
+fn enforce_bucket_overflow_fails() {
+    let e = Env::default();
+    let address = e.register(MockContract, ());
+    let smart_account = Address::generate(&e);
+    let context_rule = create_context_rule(&e);
+
+    e.mock_all_auths();
+
+    e.as_contract(&address, || {
+        let params = SpendingLimitAccountParams { spending_limit: 10, period_ledgers: 100 };
+
+        install(&e, &params, &context_rule, &smart_account);
+    });
+
+    // A window wrapped by a build without overflow checks: the total stays
+    // within the limit while the current bucket holds `i128::MAX`.
+    e.as_contract(&address, || {
+        let mut data = get_spending_limit_data(&e, context_rule.id, &smart_account);
+        e.ledger().set_sequence_number(data.bucket_width);
+        data.latest_bucket = 1;
+        data.buckets.set(0, -i128::MAX);
+        data.buckets.set(1, i128::MAX);
+        let key = SpendingLimitStorageKey::AccountContext(smart_account.clone(), context_rule.id);
+        e.storage().persistent().set(&key, &data);
+    });
+
+    e.as_contract(&address, || {
+        let context = create_transfer_context(&e, 1);
+        enforce(&e, &context, &context_rule.signers, &context_rule, &smart_account);
+    });
+}
+
+#[test]
 #[should_panic(expected = "Error(Contract, #3223)")]
 fn enforce_no_singers() {
     let e = Env::default();
