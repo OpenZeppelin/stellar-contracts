@@ -24,17 +24,17 @@ fn print_generators() {
     println(f"H.y = {h_y}");
     assert(gens[0].x == G.x);
     assert(gens[0].y == G.y);
-    assert(gens[0].is_infinite == G.is_infinite);
+    assert(gens[0].is_infinite() == G.is_infinite());
     assert(gens[1].x == H.x);
     assert(gens[1].y == H.y);
-    assert(gens[1].is_infinite == H.is_infinite);
+    assert(gens[1].is_infinite() == H.is_infinite());
 }
 
 #[test]
 fn commit_identity() {
-    // Pedersen of (0, 0) is the curve identity, encoded as is_infinite = true.
+    // Pedersen of (0, 0) is the curve identity.
     let o = commit(0, 0);
-    assert(o.is_infinite);
+    assert(o.is_infinite());
 }
 
 #[test]
@@ -86,7 +86,7 @@ fn ecdh_binds_negated_key() {
     // must keep the two apart.
     let a: Field = 12345;
     let p = scalar_mul(67890, H);
-    let neg_p = EmbeddedCurvePoint { x: p.x, y: 0 - p.y, is_infinite: false };
+    let neg_p = EmbeddedCurvePoint { x: p.x, y: 0 - p.y };
     assert_on_curve_non_identity(neg_p);
     assert(ecdh(a, p) != ecdh(a, neg_p));
 }
@@ -102,13 +102,13 @@ fn on_curve_accepts_G_and_H() {
 fn on_curve_non_identity_rejects_identity() {
     // Identity must be rejected when the point will be used as a key in ECDH:
     // S = sk * O = O regardless of sk, collapsing the shared secret.
-    let o = EmbeddedCurvePoint { x: 0, y: 0, is_infinite: true };
+    let o = EmbeddedCurvePoint { x: 0, y: 0 };
     assert_on_curve_non_identity(o);
 }
 
 #[test(should_fail)]
 fn on_curve_non_identity_rejects_off_curve() {
-    let bad = EmbeddedCurvePoint { x: 7, y: 11, is_infinite: false };
+    let bad = EmbeddedCurvePoint { x: 7, y: 11 };
     assert_on_curve_non_identity(bad);
 }
 
@@ -134,8 +134,8 @@ fn key_derivation_chain() {
     let dvk = dvk_from_vk_op(vk, 0xabcd);
 
     // None collapse to identity.
-    assert(!pvk.is_infinite);
-    assert(!y.is_infinite);
+    assert(!pvk.is_infinite());
+    assert(!y.is_infinite());
     assert(dvk != 0);
 
     // Re-derivation is deterministic.
@@ -215,7 +215,7 @@ fn sponge_empty_input_applies_squeeze_permutation() {
     // over an empty absorb (IV = 0 for length 0). The in-circuit sponge must
     // agree at the boundary rather than return the initial rate cell (0).
     let h = sponge::<0>([]);
-    assert(h == poseidon2_permutation([0, 0, 0, 0], 4)[0]);
+    assert(h == poseidon2_permutation([0, 0, 0, 0])[0]);
     assert(h != 0);
 }
 

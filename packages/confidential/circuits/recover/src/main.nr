@@ -149,7 +149,7 @@ fn main(
     assert(r_e_derived.y == r_e_y);
 
     // RV5
-    let pvk_b = EmbeddedCurvePoint { x: pvk_b_x, y: pvk_b_y, is_infinite: false };
+    let pvk_b = EmbeddedCurvePoint { x: pvk_b_x, y: pvk_b_y };
     let s = ecdh(r_e, pvk_b);
 
     // RV6
@@ -164,7 +164,7 @@ fn main(
     assert(encrypt_amount(v, s, sigma) == v_tilde);
 
     // K_aud_r point validation (path (3)).
-    let k_aud_r = EmbeddedCurvePoint { x: k_aud_r_x, y: k_aud_r_y, is_infinite: false };
+    let k_aud_r = EmbeddedCurvePoint { x: k_aud_r_x, y: k_aud_r_y };
     assert_on_curve_non_identity(k_aud_r);
 
     // RV_a1

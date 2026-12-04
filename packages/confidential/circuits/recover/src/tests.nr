@@ -200,7 +200,7 @@ fn wrong_recipient_key_is_rejected() {
 #[test(should_fail)]
 fn identity_auditor_key_is_rejected() {
     let mut i = honest(V_S, R_S, V_R, R_R);
-    i.k_aud_r = EmbeddedCurvePoint { x: 0, y: 0, is_infinite: false };
+    i.k_aud_r = EmbeddedCurvePoint { x: 0, y: 0 };
     run(i);
 }
 

@@ -169,7 +169,7 @@ fn main(
     assert(r_e_derived.y == r_e_y);
 
     // K_aud_s point validation (docs/protocol/proof-system.md#on-chain-point-arithmetic: public-input key).
-    let k_aud_s = EmbeddedCurvePoint { x: k_aud_s_x, y: k_aud_s_y, is_infinite: false };
+    let k_aud_s = EmbeddedCurvePoint { x: k_aud_s_x, y: k_aud_s_y };
     assert_on_curve_non_identity(k_aud_s);
 
     // W_a2 (shared-secret scalar)
