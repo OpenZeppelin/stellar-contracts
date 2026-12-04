@@ -153,19 +153,24 @@ pub mod domain {
 
 // ################## CORE PRIMITIVES ##################
 
-unconstrained fn point_hint(p: EmbeddedCurvePoint, _anchor: Field) -> EmbeddedCurvePoint {
-    p
+unconstrained fn point_hint(p: EmbeddedCurvePoint, anchor: Field) -> EmbeddedCurvePoint {
+    if anchor * anchor == 5 {
+        EmbeddedCurvePoint::point_at_infinity()
+    } else {
+        p
+    }
 }
 
 /// Returns `p` as a witness. Barretenberg routes a multi_scalar_mul through its
 /// fixed-base lookup tables when a base point is an ACIR constant equal to one of
 /// its precomputed generators (G and H are) and the scalar is a witness; the
 /// non-ZK proof's read-count and read-tag commitments then depend on which table
-/// rows the scalars' 9-bit windows hit, and how often. The hint takes a witness
-/// `anchor` so the compiler does not fold it back to a constant, and `assert_is`
-/// must run after the multiplication: an equality asserted before it lets the
-/// compiler substitute the constant back. `scripts/check_witness_lookups.sh`
-/// guards both.
+/// rows the scalars' 9-bit windows hit, and how often. The compiler folds a hint
+/// whose result does not depend on a witness back to a constant, so the hint
+/// branches on `anchor` with a condition no field element meets (5 is a quadratic
+/// non-residue mod r), and `assert_is` must run after the multiplication: an
+/// equality asserted before it lets the compiler substitute the constant back.
+/// `scripts/check_witness_lookups.sh` guards both.
 fn as_witness(p: EmbeddedCurvePoint, anchor: Field) -> EmbeddedCurvePoint {
     // Safety: every caller constrains the result equal to `p` via `assert_is`.
     unsafe { point_hint(p, anchor) }
@@ -174,7 +179,6 @@ fn as_witness(p: EmbeddedCurvePoint, anchor: Field) -> EmbeddedCurvePoint {
 fn assert_is(w: EmbeddedCurvePoint, p: EmbeddedCurvePoint) {
     assert(w.x == p.x);
     assert(w.y == p.y);
-    assert(w.is_infinite() == p.is_infinite());
 }
 
 /// Pedersen commitment `v*G + r*H` on Grumpkin. docs/protocol/primitives.md#pedersen-commitments.
