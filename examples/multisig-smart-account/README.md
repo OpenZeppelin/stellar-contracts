@@ -228,6 +228,10 @@ the [factory example](factory/README.md).
 
 If you want a quorum of guardians to restore access to an account whose owner lost their keys, see the [social recovery policy example](social-recovery-policy/README.md).
 
+## Restricting Who an Agent Can Pay
+
+If you want an automated signer, such as an AI agent, to pay with a token only to addresses you listed, see the [recipient guard policy example](recipient-guard-policy/README.md).
+
 ## Next Steps
 
 1. Review the [Smart Accounts documentation](https://docs.openzeppelin.com/stellar-contracts/accounts/smart-account) to learn more about:

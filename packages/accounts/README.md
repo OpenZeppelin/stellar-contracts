@@ -167,6 +167,7 @@ Policies follow a well-defined lifecycle that integrates with context rule manag
 - Multisig: Threshold-based authorization
 - Session Policies: Temporary, scoped permissions
 - Recovery Policies: Account recovery mechanisms
+- Recipient Allowlists: Limits on who a token transfer may pay
 
 #### Caveats
 
@@ -190,7 +191,7 @@ Once no valid rule covers calls to the account, nothing can authorize a manageme
 
 The `enforce()` function receives the current authorization context, the context rule, the smart account address, and the subset of rule signers whose authorization was verified. When a rule has policies, those policies decide which signers are required. If all attached policies accept an empty signer set and their other conditions are met, the call can proceed without signatures. Reject invalid authorization by panicking before applying state changes such as decrementing a spending allowance.
 
-The spending limit policy requires at least one authenticated rule signer. If the rule lists multiple signers, pair it with `simple_threshold` to require the intended quorum.
+The spending limit and recipient guard policies require at least one authenticated rule signer. If the rule lists multiple signers, pair the policy with `simple_threshold` to require the intended quorum.
 
 To test a custom policy, enable the crate's `testutils` feature in your dev-dependencies and use `testutils::PolicyTestHarness` to exercise the smart account's authorization hook with selected Ed25519 signers.
 
@@ -328,6 +329,8 @@ create_context_rule(
 )
 ```
 
+For an agent that pays with a token, see [Recipient Allowlist](#6-recipient-allowlist).
+
 ### 4. Multisig
 
 ```rust
@@ -360,6 +363,25 @@ create_context_rule(
 ```
 
 The `social_recovery` policy lets a quorum of guardians restore access when the owner's keys are lost. Guardians approve a new signer set on the policy contract, and once `threshold` of them agree and `delay_ledgers` pass, anyone can add a `Default` rule named `recovered` with those signers and no policies, selecting the recovery rule with no signatures. The owner can cancel during the delay. The policy covers lost keys only, since anyone holding the old keys can also cancel or remove it. See the [social recovery policy example](../../examples/multisig-smart-account/social-recovery-policy/README.md) for the full flow.
+
+### 6. Recipient Allowlist
+
+```rust
+// An AI agent that may only pay listed recipients
+create_context_rule(
+    context_type: CallContract(token),
+    name: "Agent",
+    valid_until: None,
+    signers: vec![&e, agent_key],
+    policies: map![
+        &e,
+        (recipient_guard_policy, allowlist_params),
+        (spending_limit_policy, spending_params)
+    ]
+)
+```
+
+The `recipient_guard` policy admits only `transfer` calls on the rule's token, from the smart account, with a positive amount, to a recipient on the rule's allowlist of at most 20 entries. A recipient matches exactly, including its muxed ID. The smart account changes the list on the policy contract, effective immediately. Add `spending_limit` to cap the amounts. See the [recipient guard policy example](../../examples/multisig-smart-account/recipient-guard-policy/README.md) for the full flow.
 
 ## Getting Started
 
@@ -673,5 +695,5 @@ This crate is organized into three submodules that provide building blocks for i
 - `ed25519` and `webauthn` (passkey authentication) utility functions for implementing the `Verifier` trait
 
 3. **policies**
-- `simple_threshold`, `weighted_threshold`, `spending_limit` and `social_recovery` utility functions for implementing the `Policy` trait
+- `simple_threshold`, `weighted_threshold`, `spending_limit`, `social_recovery` and `recipient_guard` utility functions for implementing the `Policy` trait
 

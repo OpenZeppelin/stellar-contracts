@@ -4,24 +4,29 @@ use core::cell::Cell;
 
 use soroban_sdk::{
     auth::Context,
-    contract, contractimpl, map, panic_with_error, symbol_short,
-    testutils::{Address as _, Events, Ledger},
+    contract, contractevent, contractimpl, map, panic_with_error, symbol_short,
+    testutils::{Address as _, Events, Ledger, MuxedAddress as _},
+    token::{StellarAssetClient, TokenClient},
     vec,
     xdr::{
         InvokeContractArgs, ScVal, SorobanAddressCredentials, SorobanAuthorizationEntry,
         SorobanAuthorizedFunction, SorobanAuthorizedInvocation, SorobanCredentials, VecM,
     },
-    Address, Bytes, BytesN, Env, Event, IntoVal, Map, String, TryFromVal, Val, Vec,
+    Address, Bytes, BytesN, Env, Event, IntoVal, Map, MuxedAddress, String, Symbol, TryFromVal,
+    Val, Vec,
 };
 use stellar_accounts::{
     policies::{
+        recipient_guard::{
+            self, RecipientGuardAccountParams, RecipientGuardEnforced, MAX_RECIPIENTS,
+        },
         simple_threshold::SimpleThresholdAccountParams,
         social_recovery::{
             self, hash_signers, RecoveryAttempt, RecoveryAuthorized, SocialRecoveryAccountParams,
             RECOVERED_RULE_NAME,
         },
         spending_limit::{self, SpendingLimitAccountParams},
-        Policy,
+        EnforcedContext, Policy,
     },
     smart_account::{
         AuthPayload, ContextRule, ContextRuleAdded, ContextRuleType, Signer, SignerRegistered,
@@ -968,4 +973,429 @@ fn max_signer_completion_events_fit() {
     let rule = r.complete(&signers);
     // The whole transaction is this call, so it gets the full limit.
     assert_events_and_return_within(&r.e, rule, 100);
+}
+
+// ################## RECIPIENT GUARD ##################
+
+#[contract]
+struct RecipientGuardPolicyContract;
+
+#[contractimpl]
+impl Policy for RecipientGuardPolicyContract {
+    type AccountParams = RecipientGuardAccountParams;
+
+    fn enforce(
+        e: &Env,
+        context: Context,
+        authenticated_signers: Vec<Signer>,
+        context_rule: ContextRule,
+        smart_account: Address,
+    ) {
+        recipient_guard::enforce(e, &context, &authenticated_signers, &context_rule, &smart_account)
+    }
+
+    fn install(
+        e: &Env,
+        install_params: Self::AccountParams,
+        context_rule: ContextRule,
+        smart_account: Address,
+    ) {
+        recipient_guard::install(e, &install_params, &context_rule, &smart_account)
+    }
+
+    fn uninstall(e: &Env, context_rule: ContextRule, smart_account: Address) {
+        recipient_guard::uninstall(e, &context_rule, &smart_account)
+    }
+}
+
+#[contractimpl]
+impl RecipientGuardPolicyContract {
+    pub fn add_recipient(
+        e: &Env,
+        recipient: MuxedAddress,
+        context_rule_id: u32,
+        smart_account: Address,
+    ) {
+        recipient_guard::add_recipient(e, &recipient, context_rule_id, &smart_account)
+    }
+
+    pub fn get_recipients(
+        e: &Env,
+        context_rule_id: u32,
+        smart_account: Address,
+    ) -> Vec<MuxedAddress> {
+        recipient_guard::get_recipients(e, context_rule_id, &smart_account)
+    }
+}
+
+/// A token whose `transfer` only requires `from`'s authorization, so
+/// transfers to muxed account addresses need no trustline.
+#[contract]
+struct MockTokenContract;
+
+#[contractimpl]
+impl MockTokenContract {
+    pub fn transfer(_e: &Env, from: Address, _to: MuxedAddress, _amount: i128) {
+        from.require_auth();
+    }
+}
+
+#[contractevent(topics = ["transfer"], data_format = "single-value")]
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct SacTransfer {
+    #[topic]
+    from: Address,
+    #[topic]
+    to: Address,
+    #[topic]
+    sep0011_asset: String,
+    amount: i128,
+}
+
+const BALANCE: i128 = 1_000;
+
+struct Guard {
+    e: Env,
+    account: Address,
+    client: MultisigContractClient<'static>,
+    policy: Address,
+    policy_client: RecipientGuardPolicyContractClient<'static>,
+    token: TokenClient<'static>,
+    owner: Signer,
+    agent: Signer,
+    agent_rule: Cell<u32>,
+    shop: Address,
+    mallory: Address,
+    nonce: Cell<i64>,
+}
+
+impl Guard {
+    /// An account with an owner rule (ID 0), a Stellar Asset Contract balance
+    /// and no agent rule.
+    fn bare() -> Self {
+        let g = Self::on_token(|e| {
+            e.register_stellar_asset_contract_v2(Address::generate(e)).address()
+        });
+        StellarAssetClient::new(&g.e, &g.token.address).mint(&g.account, &BALANCE);
+        g
+    }
+
+    /// An account with an owner rule (ID 0), a [`MockTokenContract`] and no
+    /// agent rule.
+    fn bare_with_mock_token() -> Self {
+        Self::on_token(|e| e.register(MockTokenContract, ()))
+    }
+
+    fn on_token(register_token: impl FnOnce(&Env) -> Address) -> Self {
+        let e = Env::default();
+        e.mock_all_auths();
+        e.ledger().set_sequence_number(START);
+        let verifier = e.register(MockVerifierContract, ());
+        let owner = Signer::External(verifier.clone(), Bytes::from_array(&e, &[1; 32]));
+        let agent = Signer::External(verifier, Bytes::from_array(&e, &[2; 32]));
+        let account = e.register(
+            MultisigContract,
+            (String::from_str(&e, "owner"), vec![&e, owner.clone()], Map::<Address, Val>::new(&e)),
+        );
+        let token = register_token(&e);
+        let policy = e.register(RecipientGuardPolicyContract, ());
+        Guard {
+            client: MultisigContractClient::new(&e, &account),
+            policy_client: RecipientGuardPolicyContractClient::new(&e, &policy),
+            token: TokenClient::new(&e, &token),
+            agent_rule: Cell::new(u32::MAX),
+            shop: Address::generate(&e),
+            mallory: Address::generate(&e),
+            nonce: Cell::new(0),
+            e,
+            account,
+            policy,
+            owner,
+            agent,
+        }
+    }
+
+    /// An account with an owner rule and an agent rule listing `shop`.
+    fn new() -> Self {
+        let g = Self::bare();
+        g.add_agent_rule(&vec![&g.e, g.plain(&g.shop)], None);
+        g
+    }
+
+    fn plain(&self, address: &Address) -> MuxedAddress {
+        MuxedAddress::from(address)
+    }
+
+    /// Adds a rule on the token with the agent's key, this policy listing
+    /// `recipients` and an optional extra policy.
+    fn add_agent_rule(
+        &self,
+        recipients: &Vec<MuxedAddress>,
+        extra_policy: Option<(Address, Val)>,
+    ) -> u32 {
+        self.e.mock_all_auths();
+        let params = RecipientGuardAccountParams { recipients: recipients.clone() };
+        let mut policies = map![&self.e, (self.policy.clone(), params.into_val(&self.e))];
+        if let Some((policy, install_param)) = extra_policy {
+            policies.set(policy, install_param);
+        }
+        let rule = self.client.add_context_rule(
+            &ContextRuleType::CallContract(self.token.address.clone()),
+            &String::from_str(&self.e, "agent"),
+            &None,
+            &vec![&self.e, self.agent.clone()],
+            &policies,
+        );
+        self.agent_rule.set(rule.id);
+        rule.id
+    }
+
+    /// Returns an authorization entry for the account whose `AuthPayload`
+    /// holds a signature of `signer` and selects `context_rule_id`.
+    fn account_entry(
+        &self,
+        signer: &Signer,
+        context_rule_id: u32,
+        root_invocation: SorobanAuthorizedInvocation,
+    ) -> SorobanAuthorizationEntry {
+        let nonce = self.nonce.get() + 1;
+        self.nonce.set(nonce);
+        let payload = AuthPayload {
+            signers: map![&self.e, (signer.clone(), Bytes::from_array(&self.e, &[9; 64]))],
+            context_rule_ids: vec![&self.e, context_rule_id],
+        };
+        SorobanAuthorizationEntry {
+            credentials: SorobanCredentials::Address(SorobanAddressCredentials {
+                address: (&self.account).into(),
+                nonce,
+                signature_expiration_ledger: self.e.ledger().sequence() + 100,
+                signature: to_scval(&self.e, payload),
+            }),
+            root_invocation,
+        }
+    }
+
+    /// The agent transfers `amount` to `to` through the agent rule.
+    fn pay(&self, to: impl Into<MuxedAddress>, amount: i128) {
+        let to: MuxedAddress = to.into();
+        let invocation = contract_fn(
+            &self.token.address,
+            "transfer",
+            &[
+                to_scval(&self.e, self.account.clone()),
+                to_scval(&self.e, to.clone()),
+                to_scval(&self.e, amount),
+            ],
+        );
+        self.e.set_auths(&[self.account_entry(&self.agent, self.agent_rule.get(), invocation)]);
+        self.token.transfer(&self.account, &to, &amount);
+    }
+
+    /// `signer` calls `add_recipient` on the policy through `context_rule_id`.
+    fn add_recipient_as(&self, signer: &Signer, context_rule_id: u32, recipient: &MuxedAddress) {
+        let invocation = contract_fn(
+            &self.policy,
+            "add_recipient",
+            &[
+                to_scval(&self.e, recipient.clone()),
+                to_scval(&self.e, self.agent_rule.get()),
+                to_scval(&self.e, self.account.clone()),
+            ],
+        );
+        self.e.set_auths(&[self.account_entry(signer, context_rule_id, invocation)]);
+        self.policy_client.add_recipient(recipient, &self.agent_rule.get(), &self.account);
+    }
+
+    /// The owner calls `name(args)` on the account through the owner rule.
+    fn as_owner_on_account(&self, name: &str, args: &[ScVal]) {
+        let invocation = contract_fn(&self.account, name, args);
+        self.e.set_auths(&[self.account_entry(&self.owner, 0, invocation)]);
+    }
+}
+
+#[test]
+fn agent_pays_listed_recipient() {
+    let g = Guard::new();
+    g.pay(&g.shop, 10);
+
+    let events = g.e.events().all();
+    assert_eq!(events.events().len(), 2);
+    assert_eq!(
+        events.events().first().unwrap(),
+        &RecipientGuardEnforced {
+            smart_account: g.account.clone(),
+            context_rule_id: g.agent_rule.get(),
+            context: EnforcedContext::CallContract(
+                g.token.address.clone(),
+                Symbol::new(&g.e, "transfer"),
+            ),
+            recipient: g.plain(&g.shop),
+            amount: 10,
+        }
+        .to_xdr(&g.e, &g.policy)
+    );
+    assert_eq!(
+        events.events().get(1).unwrap(),
+        &SacTransfer {
+            from: g.account.clone(),
+            to: g.shop.clone(),
+            sep0011_asset: g.token.name(),
+            amount: 10,
+        }
+        .to_xdr(&g.e, &g.token.address)
+    );
+    assert_eq!(g.token.balance(&g.shop), 10);
+    assert_eq!(g.token.balance(&g.account), BALANCE - 10);
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #3245)")] // RecipientGuardError::RecipientNotAllowed
+fn agent_pays_unlisted_recipient_panics() {
+    let g = Guard::new();
+    g.pay(&g.mallory, 10);
+}
+
+#[test]
+fn agent_pays_listed_muxed_recipient() {
+    let g = Guard::bare_with_mock_token();
+    let exchange = MuxedAddress::generate(&g.e).address();
+    g.add_agent_rule(&vec![&g.e, MuxedAddress::new(exchange.clone(), 5)], None);
+    g.pay(MuxedAddress::new(exchange.clone(), 5), 10);
+
+    let events = g.e.events().all();
+    assert_eq!(events.events().len(), 1);
+    assert_eq!(
+        events.events().first().unwrap(),
+        &RecipientGuardEnforced {
+            smart_account: g.account.clone(),
+            context_rule_id: g.agent_rule.get(),
+            context: EnforcedContext::CallContract(
+                g.token.address.clone(),
+                Symbol::new(&g.e, "transfer"),
+            ),
+            recipient: MuxedAddress::new(exchange, 5),
+            amount: 10,
+        }
+        .to_xdr(&g.e, &g.policy)
+    );
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #3245)")] // RecipientGuardError::RecipientNotAllowed
+fn agent_pays_other_muxed_id_panics() {
+    let g = Guard::bare_with_mock_token();
+    let exchange = MuxedAddress::generate(&g.e).address();
+    g.add_agent_rule(&vec![&g.e, MuxedAddress::new(exchange.clone(), 5)], None);
+    g.pay(MuxedAddress::new(exchange, 6), 10);
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #3243)")] // RecipientGuardError::NotAllowed
+fn agent_approve_panics() {
+    let g = Guard::new();
+    let invocation = contract_fn(
+        &g.token.address,
+        "approve",
+        &[
+            to_scval(&g.e, g.account.clone()),
+            to_scval(&g.e, g.shop.clone()),
+            to_scval(&g.e, 10_i128),
+            to_scval(&g.e, 1_000u32),
+        ],
+    );
+    g.e.set_auths(&[g.account_entry(&g.agent, g.agent_rule.get(), invocation)]);
+    g.token.approve(&g.account, &g.shop, &10, &1_000);
+}
+
+#[test]
+fn owner_adds_recipient_through_owner_rule() {
+    let g = Guard::new();
+    g.add_recipient_as(&g.owner, 0, &g.plain(&g.mallory));
+    assert_eq!(
+        g.policy_client.get_recipients(&g.agent_rule.get(), &g.account),
+        vec![&g.e, g.plain(&g.shop), g.plain(&g.mallory)]
+    );
+    g.pay(&g.mallory, 10);
+    assert_eq!(g.token.balance(&g.mallory), 10);
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #3002)")] // SmartAccountError::UnvalidatedContext
+fn agent_cannot_add_recipient() {
+    let g = Guard::new();
+    g.add_recipient_as(&g.agent, g.agent_rule.get(), &g.plain(&g.mallory));
+}
+
+/// An agent rule with this policy and a spending limit of 100.
+fn guard_with_spending_limit() -> Guard {
+    let g = Guard::bare();
+    let spending_limit = g.e.register(SpendingLimitPolicyContract, ());
+    let limit = SpendingLimitAccountParams { spending_limit: 100, period_ledgers: DELAY };
+    g.add_agent_rule(&vec![&g.e, g.plain(&g.shop)], Some((spending_limit, limit.into_val(&g.e))));
+    g
+}
+
+#[test]
+fn agent_pays_listed_recipient_within_spending_limit() {
+    let g = guard_with_spending_limit();
+    g.pay(&g.shop, 60);
+    g.pay(&g.shop, 40);
+    assert_eq!(g.token.balance(&g.shop), 100);
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #3221)")] // SpendingLimitError::SpendingLimitExceeded
+fn agent_pays_listed_recipient_above_spending_limit_panics() {
+    let g = guard_with_spending_limit();
+    g.pay(&g.shop, 60);
+    g.pay(&g.shop, 60);
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #3245)")] // RecipientGuardError::RecipientNotAllowed
+fn agent_pays_unlisted_recipient_within_spending_limit_panics() {
+    let g = guard_with_spending_limit();
+    g.pay(&g.mallory, 10);
+}
+
+#[test]
+fn removing_the_policy_lets_the_agent_pay_anyone() {
+    let g = Guard::new();
+    let rule = g.client.get_context_rule(&g.agent_rule.get());
+    let index = rule.policies.first_index_of(&g.policy).unwrap();
+    let policy_id = rule.policy_ids.get_unchecked(index);
+    g.as_owner_on_account(
+        "remove_policy",
+        &[to_scval(&g.e, g.agent_rule.get()), to_scval(&g.e, policy_id)],
+    );
+    g.client.remove_policy(&g.agent_rule.get(), &policy_id);
+
+    g.pay(&g.mallory, 10);
+    assert_eq!(g.token.balance(&g.mallory), 10);
+}
+
+#[test]
+fn removing_the_agent_rule_uninstalls_the_policy() {
+    let g = Guard::new();
+    g.as_owner_on_account("remove_context_rule", &[to_scval(&g.e, g.agent_rule.get())]);
+    g.client.remove_context_rule(&g.agent_rule.get());
+    assert_eq!(
+        g.policy_client.try_get_recipients(&g.agent_rule.get(), &g.account),
+        Err(Ok(soroban_sdk::Error::from_contract_error(3240))) // RecipientGuardError::NotInstalled
+    );
+}
+
+#[test]
+fn max_recipient_payment_events_fit() {
+    let g = Guard::bare_with_mock_token();
+    let recipients = Vec::from_iter(
+        &g.e,
+        (0..MAX_RECIPIENTS)
+            .map(|_| MuxedAddress::new(MuxedAddress::generate(&g.e).address(), u64::MAX)),
+    );
+    g.add_agent_rule(&recipients, None);
+    let last = recipients.get_unchecked(MAX_RECIPIENTS - 1);
+    g.pay(last.clone(), i128::MAX);
+    // The whole transaction is this call, so it gets the full limit.
+    assert_events_and_return_within(&g.e, (), 100);
 }
