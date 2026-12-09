@@ -59,51 +59,11 @@ stellar-macros = "=0.8.0"
 > Install from tagged releases, never from the development branch — see
 > [`RELEASING.md`](RELEASING.md).
 
-### Example
-
-```rust
-use soroban_sdk::{contract, contractimpl, contracttype, Address, Env};
-use stellar_access::ownable::{set_owner, Ownable};
-use stellar_macros::only_owner;
-
-#[contracttype]
-pub enum DataKey {
-    Owner,
-    Counter,
-}
-
-#[contract]
-pub struct ExampleContract;
-
-#[contractimpl]
-impl ExampleContract {
-    pub fn __constructor(e: &Env, owner: Address) {
-        set_owner(e, &owner);
-        e.storage().instance().set(&DataKey::Counter, &0);
-    }
-
-    #[only_owner]
-    pub fn increment(e: &Env) -> i32 {
-        let mut counter: i32 =
-            e.storage().instance().get(&DataKey::Counter).expect("counter should be set");
-
-        counter += 1;
-
-        e.storage().instance().set(&DataKey::Counter, &counter);
-
-        counter
-    }
-}
-
-#[contractimpl(contracttrait)]
-impl Ownable for ExampleContract {}
-```
-
-We provide a set of example contracts that demonstrate how to use the library. You can find them in the [`examples/`](examples) directory.
-
 ### Deploy an example to testnet
 
 These steps follow the [Stellar "Hello World" guide](https://developers.stellar.org/docs/build/smart-contracts/getting-started/hello-world); refer to it if you get stuck or want to dive deeper. Install the Stellar CLI first, following the [official installation guide](https://developers.stellar.org/docs/tools/cli/install-cli).
+
+We provide a set of example contracts that demonstrate how to use the library. You can find them in the [`examples/`](examples) directory.
 
 1. `git clone https://github.com/OpenZeppelin/stellar-contracts.git`
 2. `cd stellar-contracts/examples`
