@@ -29,8 +29,8 @@ older line), and the audit PDF path (or "not available").
 ## The release PR
 
 On a new branch from `PREFLIGHT_SHA`: the version bump below, then the audit report. Copy the
-PDF into `audits/`, matching the naming pattern already used there, and add its row to
-[`audits/README.md`](audits/README.md); skip if there's no report or it's an unaudited RC.
+PDF into `audits/`, matching the naming pattern already used there; skip if there's no report or
+it's an unaudited RC.
 
 If a package is new, or about to be published for the first time, add it to
 `publish-crates.yml`: a publish step after the crates it depends on, and a dry-run step (or a
@@ -118,12 +118,6 @@ stop.
 The Wizard's CI compiles against crates.io, so its PR merges only after the release is published.
 Look for the PR by version (`v<X.Y.Z>` in the title, branch `wizard/stellar-v<X.Y.Z>`), not by
 "stellar". If there's no PR, follow the Wizard companion skill. RCs normally skip this step.
-
-### Release skills
-
-List what didn't match the skills during the release: moved files, changed conventions, obsolete
-or missing steps. Propose edits to the affected skill files only. For Dev3, edit
-`languages/soroban/`, not `build/`.
 
 ## Installing releases
 

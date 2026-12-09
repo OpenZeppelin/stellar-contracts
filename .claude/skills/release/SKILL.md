@@ -82,7 +82,9 @@ Follow [Contracts Wizard](../../../RELEASING.md#contracts-wizard).
 
 ### 9. Update the release skills
 
-Follow [Release skills](../../../RELEASING.md#release-skills); skip this step if nothing came up.
+List what didn't match the skills during this run: moved files, changed conventions, obsolete or
+missing steps. Propose edits to the affected skill files only; skip this step if nothing came up.
+For Dev3, edit `languages/soroban/`, not `build/`.
 
 ## Wrap-up
 
