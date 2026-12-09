@@ -84,27 +84,20 @@ The single source of truth for how changes land — humans and agents follow the
 
 ## AI-assisted contributions
 
-We welcome contributions regardless of how they are written — including with the help of AI coding assistants. That said, AI-generated code requires the same level of scrutiny as any other code, and in practice it often requires *more*.
+AI coding assistants are welcome (see [`AGENTS.md`](AGENTS.md) for the agent setup), but
+review thoroughly every line you submit. What does not change is who is answerable for the
+result:
 
-Even capable AI models frequently produce subtle mistakes: incorrect assumptions about library conventions, unnecessary abstractions, hallucinated APIs, or code that compiles but doesn't align with the project's design. These issues are not always obvious at first glance, but they add up quickly during review.
+- **You are responsible for the quality of everything you submit, whatever tools produced it.**
+  Read, understand and test the code before opening a PR — if you cannot explain why a change
+  is correct, it is not ready.
+- **Respect reviewers' time.** Review bandwidth is the scarcest resource in this project, and
+  an unreviewed generated diff spends it faster than anything else.
+- **Do a local review pass before requesting a human one.** Run the tests, the formatter and the
+  linter, then follow the `code-quality` review procedure (see [`AGENTS.md`](AGENTS.md) for how to
+  use it with your agent). Act on what these checks report.
 
-**What we expect from AI-assisted contributions:**
-
-- **You are responsible for the code you submit.** Treat AI output as a first draft, not a finished product. Review it thoroughly, understand every line, and verify that it follows the conventions of this library.
-- **Run the full CI pipeline locally before opening a PR.** At a minimum, ensure that `cargo test`, `cargo clippy`, and `cargo fmt` all pass. The [workflow section below](#a-typical-workflow) has the exact commands.
-- **Match the library's patterns and style.** All code submitted to this repository, whether written by hand or with the help of an AI assistant, is expected to follow the conventions documented in [`GUIDELINES.md`](GUIDELINES.md). The rules cover module and file layout, naming, storage TTL patterns, the `#[contracttrait]` / `ContractType` pattern, error / event / section ordering, the high-level vs `_no_auth` authorization split, macro selection (`only_*` vs `has_*`), testing, and more. PRs that violate these conventions may be rejected. This file is not only designed for AI, it is also human-readable, so we strongly advise you to read it if it is your first contribution to our repository.
-
-**What happens with low-effort, unreviewed submissions:**
-
-Our team has limited time and a tight development schedule. When a PR is clearly unreviewed AI output — full of basic mistakes, inconsistent style, or misaligned design — we cannot justify the time it takes to review it. In such cases:
-
-- The PR will be closed without a detailed review.
-- Repeated low-effort submissions from the same contributor may result in future PRs not being considered (blacklisting the author).
-
-This is not about discouraging AI usage — it's about respecting everyone's time. A good contribution, whether written by hand or with AI assistance, should feel like it has already been reviewed by someone who understands the library.
-
-We genuinely want to encourage external contributions, and we are always happy to help you get your PR across the finish line. If something is unclear or you are unsure about a design choice, open an issue or ask in the PR — we'd much rather help early than close a PR late.
-
+We may close low-effort AI output without further explanation.
 
 ## A typical workflow
 
