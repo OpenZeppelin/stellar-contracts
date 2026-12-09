@@ -6,10 +6,16 @@ on:
       - main
     paths:
       - "packages/confidential/**"
+      - "AGENTS.md"
+      - "ARCHITECTURE.md"
+      - "GUIDELINES.md"
       - ".github/workflows/docs.yml"
   pull_request:
     paths:
       - "packages/confidential/**"
+      - "AGENTS.md"
+      - "ARCHITECTURE.md"
+      - "GUIDELINES.md"
       - ".github/workflows/docs.yml"
   workflow_dispatch:
 
@@ -32,7 +38,7 @@ jobs:
       - name: collect code citations
         working-directory: packages/confidential
         run: |
-          grep -rhoE '(\.\./)*docs/[A-Za-z0-9_./-]+\.md(#[A-Za-z0-9_-]+)?' --include='*.rs' --include='*.nr' --include='CLAUDE.md' . \
+          grep -rhoE '(\.\./)*docs/[A-Za-z0-9_./-]+\.md(#[A-Za-z0-9_-]+)?' --include='*.rs' --include='*.nr' --include='GUIDELINES.md' . \
             | sed -E 's|^(\.\./)+||' | sort -u | sed -E 's|.*|[&](/&)|' > "$RUNNER_TEMP/citations.md"
 
       - name: check documentation references
