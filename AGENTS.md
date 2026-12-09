@@ -24,8 +24,8 @@ conventions.
 
 Maintainers cut releases as described in [`RELEASING.md`](RELEASING.md). In Claude Code,
 `/release` and `/version-bump` walk through that process step by step; other agents follow the
-same procedures in [`.claude/skills/release/SKILL.md`](.claude/skills/release/SKILL.md) and
-[`.claude/skills/version-bump/SKILL.md`](.claude/skills/version-bump/SKILL.md).
+same procedures in [`.claude/commands/release.md`](.claude/commands/release.md) and
+[`.claude/commands/version-bump.md`](.claude/commands/version-bump.md).
 
 ## Using the library
 

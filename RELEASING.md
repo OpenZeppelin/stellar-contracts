@@ -9,8 +9,8 @@ needed, except for a patch on an older version line.
 
 In Claude Code, `/release` walks through this process step by step with confirmation, and
 `/version-bump` covers the version bump of the release PR; see
-[`.claude/skills/release/SKILL.md`](.claude/skills/release/SKILL.md) and
-[`.claude/skills/version-bump/SKILL.md`](.claude/skills/version-bump/SKILL.md).
+[`.claude/commands/release.md`](.claude/commands/release.md) and
+[`.claude/commands/version-bump.md`](.claude/commands/version-bump.md).
 
 ## Inputs and preflight
 

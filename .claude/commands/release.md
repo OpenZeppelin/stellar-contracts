@@ -1,11 +1,12 @@
 ---
 name: release
 description: Run the full stellar-contracts release (READMEs, version bump, audit report, docs site, GitHub release and crates.io publish, Wizard, skill upkeep), confirming with the user at each step
+user_invocable: true
 ---
 
 # Release
 
-The process is defined in [`RELEASING.md`](../../../RELEASING.md). Each step below links to the
+The process is defined in [`RELEASING.md`](../../RELEASING.md). Each step below links to the
 section of `RELEASING.md` that says what the step consists of.
 
 ## Rules
@@ -20,7 +21,7 @@ section of `RELEASING.md` that says what the step consists of.
 
 | Repo (default branch)       | Companion skill                                  |
 | --------------------------- | ------------------------------------------------ |
-| stellar-contracts (`main`)  | `.claude/skills/version-bump/SKILL.md`           |
+| stellar-contracts (`main`)  | `.claude/commands/version-bump.md`               |
 | docs (`main`)               | `.claude/skills/update-stellar-docs.md`          |
 | contracts-wizard (`master`) | `.claude/skills/stellar-release-update/SKILL.md` |
 | Dev3 (`main`)               | pointer skills in `languages/soroban/`           |
@@ -28,7 +29,7 @@ section of `RELEASING.md` that says what the step consists of.
 ## Inputs and preflight
 
 Ask for the inputs and run the checks in
-[Inputs and preflight](../../../RELEASING.md#inputs-and-preflight). Confirm `PREV_TAG` with the
+[Inputs and preflight](../../RELEASING.md#inputs-and-preflight). Confirm `PREV_TAG` with the
 user. The release diff is reused as evidence by every gate.
 
 ## Checklist
@@ -47,7 +48,7 @@ user. The release diff is reused as evidence by every gate.
 
 ### 1–3. Prepare the release PR
 
-Follow [The release PR](../../../RELEASING.md#the-release-pr): the `version-bump` skill for steps
+Follow [The release PR](../../RELEASING.md#the-release-pr): `version-bump` for steps
 1–2, then the audit report for step 3. If a package is new, or about to be published for the
 first time, ask the user which packages should be published.
 
@@ -55,22 +56,22 @@ Open the PR.
 
 ### 4. Update the docs site
 
-Follow [Docs site](../../../RELEASING.md#docs-site) through the docs companion skill. Its plan of
+Follow [Docs site](../../RELEASING.md#docs-site) through the docs companion skill. Its plan of
 page changes is this gate.
 
 ### 5. Merge the release PR and record RELEASE_SHA
 
-Follow [Merge the release PR and record RELEASE_SHA](../../../RELEASING.md#merge-the-release-pr-and-record-release_sha).
+Follow [Merge the release PR and record RELEASE_SHA](../../RELEASING.md#merge-the-release-pr-and-record-release_sha).
 Show the log it prescribes and ask whether those commits belong in the release.
 
 ### 6. Draft the release
 
-Follow [Draft the release](../../../RELEASING.md#draft-the-release). Show the full draft, then
+Follow [Draft the release](../../RELEASING.md#draft-the-release). Show the full draft, then
 create the draft release.
 
 ### 7. Publish the release
 
-Before asking, show the checks in [Publish the release](../../../RELEASING.md#publish-the-release).
+Before asking, show the checks in [Publish the release](../../RELEASING.md#publish-the-release).
 Then ask for "yes, publish v<X.Y.Z>".
 
 Publish as that section says. If the publish run fails partway, report which crates were
@@ -78,7 +79,7 @@ published and stop.
 
 ### 8. Merge the Wizard PR
 
-Follow [Contracts Wizard](../../../RELEASING.md#contracts-wizard).
+Follow [Contracts Wizard](../../RELEASING.md#contracts-wizard).
 
 ### 9. Update the release skills
 
