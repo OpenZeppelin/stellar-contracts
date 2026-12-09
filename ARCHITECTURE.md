@@ -421,11 +421,6 @@ The non-fungible token implementation is designed to be compatible with existing
 
 The coding rules that follow from this cost model are in [`GUIDELINES.md`](GUIDELINES.md#cost-model-and-style).
 
-## Upgrade and versioning
-
-<!-- TODO: whether and how modules can be upgraded, who holds the authority, what is frozen,
-     how storage compatibility is preserved across versions, and how consumers pin versions. -->
-
 ## Testing architecture
 
 - **Unit Tests**: Individual function testing
