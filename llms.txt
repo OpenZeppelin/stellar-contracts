@@ -6,9 +6,8 @@ These links describe the development branch (`main`). Releases are installed fro
 from `main`, so read the documentation of the version you installed: for everything except the
 audits index — the Start-here documents, the package catalogs and the examples — replace `main`
 in the URL with the installed tag (for example `v1.2.0`), since install instructions and toolchain
-versions differ between releases; for the API reference, select that version in the reference
-itself; for audits, always use the current index below — reports are published after releases,
-and each row names the commit and scope it covers.
+versions differ between releases; for audits, always use the current index below — reports are
+published after releases, and each row names the commit and scope it covers.
 
 ## Start here
 
@@ -42,11 +41,10 @@ and each row names the commit and scope it covers.
 - [stellar-zk-email](https://raw.githubusercontent.com/OpenZeppelin/stellar-contracts/main/packages/zk-email/README.md):
   On-chain DKIM registry for zkEmail verification
 
-## Examples and API reference
+## Examples
 
 - [Example contracts](https://github.com/OpenZeppelin/stellar-contracts/tree/main/examples):
   example contracts that demonstrate how to use the library
-- [{{Generated API reference}}]({{api-reference-url}}): {{where to look up the public API}}
 
 ## Audits
 

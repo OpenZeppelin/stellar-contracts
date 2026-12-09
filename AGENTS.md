@@ -30,4 +30,4 @@ same procedures in [`.claude/skills/release/SKILL.md`](.claude/skills/release/SK
 ## Using the library
 
 For agents integrating this library into another project, [`llms.txt`](llms.txt) is the discovery
-entry point for packages, examples, API reference and audits.
+entry point for packages, examples and audits.

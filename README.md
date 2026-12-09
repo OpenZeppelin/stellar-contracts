@@ -121,7 +121,7 @@ High-level guides live on the [documentation website](https://docs.openzeppelin.
 cargo doc --no-deps --lib --open
 ```
 
-**AI agents:** [`llms.txt`](llms.txt) is the discovery entry point for integrating this library into a downstream project — it points to the package catalogs, examples, generated API reference, and audits.
+**AI agents:** [`llms.txt`](llms.txt) is the discovery entry point for integrating this library into a downstream project — it points to the package catalogs, examples, and audits.
 
 ## Tooling
 
