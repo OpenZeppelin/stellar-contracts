@@ -140,4 +140,6 @@ or no violations), there is nothing to summarise — say so and stop.
 
 ## Important notes
 
-- Never add a `Co-Authored-By` trailer to commits.
+- Commits follow the
+  [commit and PR conventions](../../../CONTRIBUTING.md#commit-and-pr-conventions) of
+  `CONTRIBUTING.md`.
