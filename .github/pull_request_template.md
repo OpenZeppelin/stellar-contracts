@@ -1,8 +1,9 @@
 <!-- Thank you for your interest in contributing to OpenZeppelin! -->
 
-<!-- Before submitting, see "Opening an issue" and "Commit and PR conventions" in CONTRIBUTING.md. -->
+<!-- Consider opening an issue for discussion prior to submitting a PR. -->
+<!-- New features will be merged faster if they were first discussed and designed with the team. -->
 
-Fixes #??? <!-- Fill in the issue number; CONTRIBUTING.md covers partial work and changes without an issue. -->
+Fixes #??? <!-- Fill in with issue number -->
 
 <!-- Describe the changes introduced in this pull request. -->
 <!-- Include any context necessary for understanding the PR's purpose. -->
@@ -15,4 +16,4 @@ Fixes #??? <!-- Fill in the issue number; CONTRIBUTING.md covers partial work an
 
 - [ ] Tests
 - [ ] Documentation
-- [ ] Changelog entry in `CHANGELOG.md` under `## Unreleased` (user-facing changes only)
+

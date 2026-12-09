@@ -1,10 +1,10 @@
-# Confidential Token Guidelines
+# Confidential Token — Agent Guide
 
-Package-scoped guidelines for the confidential token, for humans and AI agents alike. They cover everything under `packages/confidential/` and apply together with the root [`GUIDELINES.md`](../../GUIDELINES.md), which still applies in full; this file only covers what is specific to this subtree.
+Scoped to `packages/confidential/`. The root [`GUIDELINES.md`](../../GUIDELINES.md) still applies in full; this file only covers what is specific to this subtree.
 
 ## Orientation
 
-The crate ships the token module at its root (`src/lib.rs` / `src/storage.rs` / `src/test.rs`) plus three satellites, each with the standard `mod.rs` / `storage.rs` / `test.rs` shape (`compliance` keeps its tests in a `test/` directory):
+The crate ships one token contract at its root (`src/lib.rs` / `src/storage.rs` / `src/test.rs`) plus three satellites, each with the standard `mod.rs` / `storage.rs` / `test.rs` shape:
 
 | Path | Role |
 |:---|:---|
@@ -19,7 +19,7 @@ Balances are Pedersen commitments on Grumpkin. Every operation that opens or re-
 
 ## Errors
 
-The crate has four `#[contracterror]` enums, each with its own block of codes inside the `stellar-confidential` range: `ConfidentialTokenError` (`src/lib.rs`), `AuditorError` (`src/auditor/`), `VerifierError` (`src/verifier/`) and `ComplianceError` (`src/compliance/`). The range and the blocks are allocated in the table in [`ARCHITECTURE.md`](../../ARCHITECTURE.md#error-codes), which is the only place the numbers are written down and which says where a new variant takes its code; how an error enum is declared is in the root [`GUIDELINES.md`](../../GUIDELINES.md#declaring-errors). `ComplianceError` here is a different enum from `stellar_tokens::rwa::compliance::ComplianceError`, which has its own block in the `stellar-tokens` range.
+`ConfidentialTokenError` occupies **3500–3510**. The root guide's range list predates this module and omits it. Stay in the 3500s; do not open a new range for the satellites.
 
 ## Canonical encoding is a security boundary
 
@@ -33,7 +33,7 @@ Rust and Noir comments cite the docs as `docs/<file>.md#<heading-slug>` paths, a
 
 ## Tests
 
-Beyond the [testing conventions](../../GUIDELINES.md#testing) of the root guidelines:
+Beyond the root guide's conventions:
 
 - Proof verification is mocked. `MockVerifier` / `MockAuditor` in `src/test.rs` stand in for the real contracts, and proofs are empty `Bytes::new(e)`. Do not attempt to generate real proofs in Rust tests.
 - Use `fixture_point` / `fixture_field`, not arbitrary bytes. The fixtures are canonical and on-curve; random values fail the canonicality guards before reaching any logic under test.
@@ -41,25 +41,24 @@ Beyond the [testing conventions](../../GUIDELINES.md#testing) of the root guidel
 
 ## Noir circuits
 
-The Noir package model and the layout of `circuits/` are described in [`ARCHITECTURE.md`](../../ARCHITECTURE.md#noir-circuits). Run the commands below from `circuits/`; CI is `.github/workflows/noir.yml`. There is no `nargo fmt` step and no formatter config.
+Run from `circuits/`; CI is `.github/workflows/noir.yml`. There is no `nargo fmt` step and no formatter config.
 
-| Task | Command |
-|:---|:---|
-| Type-check the workspace | `nargo check` |
-| Run all tests | `nargo test` |
-| Constraint counts per package (one gadget package per primitive) | `nargo info` |
-| Compile a single operation circuit | `nargo compile --package circuit_<name>` |
-| Regenerate `vks/*.vk.json` | `./scripts/extract_vks.sh` |
-| Regenerate `vks/*.vk.bin` | `./scripts/build_vk_bins.sh` |
-| Check that no witness reaches a lookup table | `./scripts/check_witness_lookups.sh` |
-| Check that bb opens blindings in `[r, q)` and rejects the limb encoding of `q + 1` | `./scripts/check_folded_openings.sh` |
+```bash
+nargo check && nargo test          # type-check the workspace, run all tests
+nargo info                          # per-package constraint counts
+nargo compile --package circuit_<name>  # compile a single circuit
+./scripts/extract_vks.sh            # regenerate vks/*.vk.json
+./scripts/build_vk_bins.sh          # regenerate vks/*.vk.bin
+./scripts/check_witness_lookups.sh  # no witness reaches a lookup table
+./scripts/check_folded_openings.sh  # bb opens blindings in [r, q), rejects limbs above q
+```
 
 Each change below spans several files and lands in one PR with all of its sites:
 
-- **Adding a circuit.** The package and the `members` list in `circuits/Nargo.toml`; for an operation circuit (`circuit_<name>`), also the hardcoded `CIRCUITS` arrays in both `circuits/scripts/extract_vks.sh` and `circuits/scripts/build_vk_bins.sh`. Then regenerate `constraints.baseline` and, for an operation circuit, both VK formats.
+- **Adding a circuit.** The package, the `members` list in `circuits/Nargo.toml`, and the hardcoded `CIRCUITS` arrays in both `circuits/scripts/extract_vks.sh` and `circuits/scripts/build_vk_bins.sh`; then regenerate `constraints.baseline` and both VK formats.
 - **Renaming a package.** Directory `transfer/` is package `circuit_transfer`. Both VK scripts derive `circuit_${name}` and `target/${pkg}.json` from the directory name, and every row of `constraints.baseline` is keyed on the package name.
-- **Bumping the toolchain.** `NARGO_VERSION` and `BB_VERSION` in `noir.yml` are the source of truth and move together; the VKs are byte-sensitive to bb. Both versions are restated in the comment above `compiler_version` in every package `Nargo.toml` and in `circuits/vks/README.md`; the nargo version in the `constraints.baseline` header; the bb version in `circuits/scripts/check_witness_lookups.sh`, whose blackbox allowlist must be re-confirmed against the new bb, and in `README.md`, which names the bb version the on-chain verifier accepts. The CI installers are pinned by commit with SHA256 verification; bump URL and hash together. `circuits/scripts/check_folded_openings.sh` has to pass under the new bb before anything is regenerated. It fails when the new bb no longer opens a valid folded blinding in `[r, q)`, which would strand the accounts that hold one, and when it accepts the limb encoding of `q + 1`, which it must reject; investigate either failure before going on. Then regenerate the baseline and both VK formats.
-- **`address_to_field` vectors.** `circuits/lib/testdata/address_to_field.json` has no Noir guard; the Rust test that guards it, and the rule for changing the two, are in [`circuits/lib/testdata/README.md`](circuits/lib/testdata/README.md).
+- **Bumping the toolchain.** `NARGO_VERSION` and `BB_VERSION` in `noir.yml` are the source of truth and move together; the VKs are byte-sensitive to bb. Both versions are restated in the comment above `compiler_version` in every package `Nargo.toml` and in `circuits/vks/README.md`; the nargo version in the `constraints.baseline` header; the bb version in `circuits/scripts/check_witness_lookups.sh`, whose blackbox allowlist must be re-confirmed against the new bb, and in `README.md`, which names the bb version the on-chain verifier accepts. The CI installers are pinned by commit with SHA256 verification; bump URL and hash together. `circuits/scripts/check_folded_openings.sh` has to pass under the new bb before anything is regenerated: a failure means the new bb changes which folded blindings open, and its VKs would strand accounts whose blinding lies in `[r, q)`. Then regenerate the baseline and both VK formats.
+- **`address_to_field` vectors.** The derivation has no Noir implementation (circuits take `addr_f` as an opaque public input), so `circuits/lib/testdata/address_to_field.json` is guarded only by `address_to_field_matches_testdata_vectors` in `src/test.rs`, which transcribes the hex values as literals rather than reading the JSON. Update both together.
 
 Regenerating `constraints.baseline` with the command in its header overwrites that header, and CI strips comments before diffing, so nothing flags the loss. Restore the header by hand.
 

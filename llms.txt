@@ -1,69 +1,52 @@
 # OpenZeppelin Stellar Soroban Contracts
 
-> Soroban smart contract libraries in Rust for the Stellar network: tokens, access control, smart
-> accounts, governance, fee abstraction and utilities, published as `stellar-*` crates.
+> A collection of secure smart contract libraries written in Rust for the Stellar network.
 
-These links describe the development branch (`main`). The library is installed from tagged
-releases (see the README), so read the documentation of the version you installed: replace `main`
-in a URL with the installed tag (for example `v0.8.0`), and select the same version on docs.rs for
-the API reference. A file can be missing or named differently at an older tag; when a link returns
-404, list the files of that tag instead. The audits index is the exception: always read it on
-`main`, where each row names the commit and scope its report covers.
+These links describe the development branch (`main`). Releases are installed from tags, never
+from `main`, so read the documentation of the version you installed: for everything except the
+audits index — the Start-here documents, the package catalogs and the examples — replace `main`
+in the URL with the installed tag (for example `v1.2.0`), since install instructions and toolchain
+versions differ between releases; for the API reference, select that version in the reference
+itself; for audits, always use the current index below — reports are published after releases,
+and each row names the commit and scope it covers.
 
 ## Start here
 
-- [README.md](https://raw.githubusercontent.com/OpenZeppelin/stellar-contracts/main/README.md):
-  overview, installation and usage
+- [README.md](https://raw.githubusercontent.com/OpenZeppelin/stellar-contracts/main/README.md): overview,
+  installation and usage
 - [ARCHITECTURE.md](https://raw.githubusercontent.com/OpenZeppelin/stellar-contracts/main/ARCHITECTURE.md):
   design decisions and constraints
 - [GUIDELINES.md](https://raw.githubusercontent.com/OpenZeppelin/stellar-contracts/main/GUIDELINES.md):
   coding conventions for contributors
-- [Documentation site](https://docs.openzeppelin.com/stellar-contracts): guides to the high-level
-  concepts of the library
 
 ## Packages
 
-Each package README is the catalog of that crate's modules.
-
 - [stellar-access](https://raw.githubusercontent.com/OpenZeppelin/stellar-contracts/main/packages/access/README.md):
-  role-based access control, ownable and two-step role transfer
+  Role-based access controls and ownable
 - [stellar-accounts](https://raw.githubusercontent.com/OpenZeppelin/stellar-contracts/main/packages/accounts/README.md):
-  smart accounts with context rules, signers, verifiers and policies
+  Smart accounts with custom authentication and authorization
 - [stellar-confidential](https://raw.githubusercontent.com/OpenZeppelin/stellar-contracts/main/packages/confidential/README.md):
-  confidential token with encrypted balances and zero-knowledge proofs
+  Confidential token with encrypted balances and zero-knowledge proofs
 - [stellar-contract-utils](https://raw.githubusercontent.com/OpenZeppelin/stellar-contracts/main/packages/contract-utils/README.md):
-  pausable, upgradeable, cryptography, fixed-point math and Merkle distributor
+  Utilities for contracts (pausable, upgradeable, cryptography, etc.)
 - [stellar-fee-abstraction](https://raw.githubusercontent.com/OpenZeppelin/stellar-contracts/main/packages/fee-abstraction/README.md):
-  fee forwarding, to pay transaction fees in fungible tokens
+  Utilities for covering transaction fees with fungible tokens instead of XLM
 - [stellar-finance](https://raw.githubusercontent.com/OpenZeppelin/stellar-contracts/main/packages/finance/README.md):
-  vesting
+  Finance utilities (vesting)
 - [stellar-governance](https://raw.githubusercontent.com/OpenZeppelin/stellar-contracts/main/packages/governance/README.md):
-  governor, votes and timelock
+  Governance utilities (governor, votes, timelock)
 - [stellar-macros](https://raw.githubusercontent.com/OpenZeppelin/stellar-contracts/main/packages/macros/README.md):
-  procedural macros such as `#[only_owner]`, `#[only_role]` and `#[when_not_paused]`
+  Proc macros for some of the modules (`#[only_owner]`, `#[when_not_paused]`, etc.)
 - [stellar-tokens](https://raw.githubusercontent.com/OpenZeppelin/stellar-contracts/main/packages/tokens/README.md):
-  fungible, non-fungible and real-world asset tokens, and the tokenized vault
+  Various token types (fungible, non-fungible, real-world assets, vaults)
 - [stellar-zk-email](https://raw.githubusercontent.com/OpenZeppelin/stellar-contracts/main/packages/zk-email/README.md):
-  on-chain DKIM registry for zkEmail verification
-
-The root README lists the crates published on crates.io.
+  On-chain DKIM registry for zkEmail verification
 
 ## Examples and API reference
 
-- [Example contracts](https://github.com/OpenZeppelin/stellar-contracts/tree/main/examples): one
-  directory of deployable example contracts per feature
-- API reference, generated from the inline documentation and published on docs.rs for every
-  crate on crates.io, at `https://docs.rs/<crate>/<version>`:
-  [stellar-access](https://docs.rs/stellar-access),
-  [stellar-accounts](https://docs.rs/stellar-accounts),
-  [stellar-confidential](https://docs.rs/stellar-confidential),
-  [stellar-contract-utils](https://docs.rs/stellar-contract-utils),
-  [stellar-fee-abstraction](https://docs.rs/stellar-fee-abstraction),
-  [stellar-governance](https://docs.rs/stellar-governance),
-  [stellar-macros](https://docs.rs/stellar-macros),
-  [stellar-tokens](https://docs.rs/stellar-tokens)
-- [Contracts Wizard](https://wizard.openzeppelin.com/stellar): interactive generator for starter
-  contracts built on this library
+- [Example contracts](https://github.com/OpenZeppelin/stellar-contracts/tree/main/examples):
+  example contracts that demonstrate how to use the library
+- [{{Generated API reference}}]({{api-reference-url}}): {{where to look up the public API}}
 
 ## Audits
 

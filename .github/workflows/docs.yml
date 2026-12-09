@@ -6,16 +6,10 @@ on:
       - main
     paths:
       - "packages/confidential/**"
-      - "AGENTS.md"
-      - "ARCHITECTURE.md"
-      - "GUIDELINES.md"
       - ".github/workflows/docs.yml"
   pull_request:
     paths:
       - "packages/confidential/**"
-      - "AGENTS.md"
-      - "ARCHITECTURE.md"
-      - "GUIDELINES.md"
       - ".github/workflows/docs.yml"
   workflow_dispatch:
 

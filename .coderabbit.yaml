@@ -6,4 +6,3 @@ knowledge_base:
     filePatterns:
       - "GUIDELINES.md"
       - "ARCHITECTURE.md"
-      - "packages/*/GUIDELINES.md"

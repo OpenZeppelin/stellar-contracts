@@ -1,16 +1,13 @@
 # Agent Guide
 
 Start here when contributing to this repository with an AI coding agent. The rules live in the
-same files that human contributors use; read the ones your change touches before writing or
-reviewing code:
+same files that human contributors use:
 
 - [`GUIDELINES.md`](GUIDELINES.md) — coding conventions, testing, linting and documentation.
-- [`ARCHITECTURE.md`](ARCHITECTURE.md) — repository layout, design decisions and constraints.
+- [`ARCHITECTURE.md`](ARCHITECTURE.md) — repository layout, design decisions and constraints;
+  read this first for context.
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — contribution process, build and test commands, coverage
   gate, and commit and PR conventions.
-
-Some packages add conventions of their own; `GUIDELINES.md` lists them under
-[Package-specific guidelines](GUIDELINES.md#package-specific-guidelines).
 
 ## Build, test and review
 

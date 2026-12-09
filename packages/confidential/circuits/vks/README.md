@@ -18,9 +18,8 @@ verifier (#701).
   default `bytes` output with the redundant 4-byte trailing header field (the
   user-public-input count, which the verifier recomputes) stripped. The key
   material is bb's verbatim output -- nothing is recomputed off-chain. The
-  point section holds the same 27 commitments as the matching `.vk.json`,
-  which splits each coordinate into two field elements (a 136-bit low limb
-  and a high limb) where the binary stores one 32-byte big-endian integer.
+  point section is byte-identical to the field elements in the matching
+  `.vk.json`.
 
 Reproducible from the circuit sources with the pinned toolchain:
 
@@ -55,9 +54,11 @@ including the zero-knowledge setting.
 
 ## Regenerating
 
-Run the two regeneration scripts listed in
-[`GUIDELINES.md`](../../GUIDELINES.md#noir-circuits): one regenerates the `*.vk.json`
-(CI-diffed), the other the `*.vk.bin` (the on-chain form).
+```bash
+cd packages/confidential/circuits
+./scripts/extract_vks.sh     # regenerates the *.vk.json (CI-diffed)
+./scripts/build_vk_bins.sh   # regenerates the *.vk.bin (the on-chain form)
+```
 
 Both scripts compile the circuits with the same pinned toolchain, so the
 two formats stay in lockstep -- always run both when a circuit changes and

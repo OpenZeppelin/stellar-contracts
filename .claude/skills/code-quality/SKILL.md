@@ -1,43 +1,157 @@
 ---
 name: code-quality
-description: Review or improve changed code, documentation and configuration against this repository's written conventions and design constraints. Use when asked for a code-quality, style, conventions or consistency review of a module, package or pull request.
+description: Review and (optionally) fix Rust source files against the OpenZeppelin Stellar Contracts Code Quality Checklist. Use this skill whenever the user wants to audit, review, or improve code quality of a Stellar/Soroban contract or library module, or mentions "/code-quality". Triggers on phrases like "check code quality", "review stellar style", "review soroban contract", "fix stellar style".
 ---
 
-# Code quality
+# OpenZeppelin Stellar Contracts — Code Quality Checklist
 
-Review the requested files against the repository's own sources of truth. Run repository commands
-from the repository root, unless the document that lists a command names another directory.
+Reviews `.rs` files in this workspace for convention violations and either
+reports them or fixes them in place — the user picks.
 
-1. Identify the files in scope from the user's path or request. A workspace package name (for
-   example `stellar-tokens`) means that package's directory. With no path, compare the current
-   branch with the base branch of its pull request, if there is one, and include staged, unstaged
-   and untracked changes. For a stacked pull request, use its immediate parent branch rather than
-   the stack's trunk. If there is no pull request, identify the intended base from the local
-   branch context and state your choice; do not assume it is `main`. Review the changed source,
-   documentation and configuration files, excluding generated files only when the repository
-   documents them. If there are no files in scope, say so.
-2. Read the files in scope in full, and the applicable parts of
-   [`GUIDELINES.md`](../../../GUIDELINES.md), [`ARCHITECTURE.md`](../../../ARCHITECTURE.md) and
-   [`CONTRIBUTING.md`](../../../CONTRIBUTING.md). When a file belongs to a package listed under
-   [Package-specific guidelines](../../../GUIDELINES.md#package-specific-guidelines), read that
-   package's guidelines too. Where the guidelines name an existing module as the model for a kind
-   of file, read that module as well. Use the toolchain in
-   [`README.md`](../../../README.md#usage) and the commands in
-   [`CONTRIBUTING.md`](../../../CONTRIBUTING.md#a-typical-workflow).
-3. Report concrete findings with a file and line and a proposed correction. For a convention
-   finding, name the document section it rests on. For a functional defect — a wrong condition,
-   a broken link, a failing test — give the evidence instead: the code path, the failing test or
-   a reproduction; it counts even when no document covers it. Report a departure from a
-   comparable existing module that no document covers as a discrepancy to confirm, separately
-   from the convention findings. Do not present an unwritten preference as a repository rule. If
-   the documents are silent on a point, or the established code contradicts them, identify that
-   gap rather than guessing.
-4. If the user asked only for a review, report findings without changing files. If the user
-   asked to improve or fix the code, check `git status` first and ask before mixing fixes into
-   unrelated uncommitted changes. When the request does not say which findings to fix, list them
-   and ask whether to apply all of them, go through them one by one, or stop at the report. Make
-   the supported corrections, then run the formatter, linter, test, coverage, build and
-   documentation checks from `CONTRIBUTING.md` that apply to the change, limited to the affected
-   packages where the commands allow it. When a check still reports a problem the fix cannot
-   resolve, follow what `GUIDELINES.md` says about it rather than working around the check.
-   State any checks that could not run and why.
+This is a local maintainer tool. It is not wired into CI.
+
+## Usage
+
+- `/code-quality` — review the file(s) changed on the current branch
+  (`git diff main...HEAD --name-only`, plus any uncommitted edits).
+- `/code-quality <path>` — review a specific file or directory.
+- `/code-quality <package-name>` — review a workspace member by package name
+  (e.g. `stellar-tokens`).
+
+## Workflow
+
+### 1. Check working tree
+
+```bash
+git rev-parse --abbrev-ref HEAD
+git status --short
+```
+
+If the working tree is dirty, warn the user and ask whether to:
+
+- Continue (the quality-fix commit will mix with their unrelated changes).
+- Stash first, run the skill, then unstash.
+- Abort.
+
+Do not silently mix unrelated changes. If the current branch is `main`, do
+not commit there — require a new branch (handled in step 6).
+
+### 2. Discover the file set
+
+If a path or package name was provided, expand it:
+
+- Path → glob `**/*.rs` under it, excluding `target/`.
+- Package name → look up the package in the workspace `Cargo.toml`, then
+  glob `**/*.rs` under its `src/`.
+
+If no argument was given, derive the file set from git:
+
+```bash
+git merge-base main HEAD                                          # base
+git diff $(git merge-base main HEAD) HEAD --name-only             # committed
+git diff --name-only ; git ls-files --others --exclude-standard   # uncommitted
+```
+
+Filter to `*.rs` under `packages/` and `examples/`. If empty, report "no
+Rust files in scope" and stop.
+
+Read every file in scope before checking rules — partial reads produce
+partial reviews.
+
+### 3. Identify violations & discrepancies
+
+Walk the file set against **two** reference points:
+
+1. **The rules in [`GUIDELINES.md`](../../../GUIDELINES.md).** These are the codified
+   conventions — explicit, named, and stable.
+2. **The closest existing sibling in the repo.** For each file under
+   review, pick the most relevant established counterpart and read it
+   in full as the working "ground truth". Anything the new file does
+   differently from its sibling is a *discrepancy* — possibly a
+   violation, possibly a deliberate choice, but always worth surfacing.
+
+How to pick the sibling: judge by context and relevancy.
+Read the file under review, understand what it is doing (what kind of
+module, which traits it touches, what state it manages), then scan the
+repo for the existing file whose purpose is closest. For example, if it
+is a token, a good example may be `packages/tokens/src/fungible`.
+Always compare file type to file type — a `mod.rs` against another
+`mod.rs`, a `storage.rs` against another `storage.rs`, a `test.rs`
+against another `test.rs`, an example `contract.rs` against another example
+`contract.rs`.
+
+If no good sibling exists take `packages/tokens/src/fungible` for the base
+example for styling (ordering of sections, inline documentation style, etc.).
+
+Build a numbered list of findings. Each entry has:
+
+- **file path** (repo-relative)
+- **line number** (or line range)
+- **kind** — either `rule:<short-rule-name>` or
+  `discrepancy:<reference-file-path>`
+- **finding** — what differs and why it matters
+- **fix** — one or two sentences describing what should change
+
+### 4. Choose an action
+
+Tell the user how many findings were collected and ask which mode to
+run in:
+
+1. **Apply all** — apply every fix in one pass without further prompts.
+   Stop only on a tool error or a finding the skill cannot fix on its
+   own.
+2. **One-by-one** — walk the findings in order. For each, describe it
+   (file, line, what's wrong, what the proposed edit would do), then
+   ask the user to approve before editing. Findings the user skips are
+   recorded in the final report so they can be revisited.
+3. **Report only** — print the full list of findings and stop. Do not
+   edit anything. Skip directly to step 7.
+
+The user may also cancel entirely; in that case stop without further
+action.
+
+If the list is empty, say so plainly and stop:
+
+> ✅ No violations or discrepancies found in <N> file(s).
+
+### 5. Apply fixes
+
+Use the `Edit` tool. After all edits, run from the repo root:
+
+```bash
+# Format (NIGHTLY required — rustfmt.toml uses unstable_features)
+cargo +nightly fmt --all
+
+# Clippy with all-targets, warnings as errors
+cargo clippy --release --locked --all-targets --package <name> -- -D warnings
+```
+
+Both must succeed. If clippy reports a warning the skill cannot reasonably
+fix on its own, stop and escalate to the user. Do not paper it over with
+`#[allow(...)]` — that is itself a violation (see "Linting and formatting" in
+[`GUIDELINES.md`](../../../GUIDELINES.md#linting-and-formatting)).
+
+### 6. Build, test, doc
+
+```bash
+# WASM release build — catches no_std and target-specific issues
+stellar contract build --package <name>
+
+# Unit + integration tests
+cargo test --package <name>
+
+# Doc check (no_deps so we don't pull in the world)
+cargo doc --no-deps --package <name>
+```
+
+CI runs `cargo llvm-cov --workspace --fail-under-lines 90`. If a fix
+removes test coverage, restore it before finishing.
+
+### 7. Report
+
+Summarise what changed, grouped by file. If nothing was edited (report-only
+or no violations), there is nothing to summarise — say so and stop.
+
+## Important notes
+
+- Never add a `Co-Authored-By` trailer to commits.

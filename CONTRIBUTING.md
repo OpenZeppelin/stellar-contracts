@@ -65,9 +65,7 @@ The single source of truth for how changes land — humans and agents follow the
 - **Sign every commit.** Configure commit signing before your first contribution; unsigned
   commits will not be merged.
 - Use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) for commit
-  messages: `type(scope): summary`, e.g. `fix(vesting): reject zero-duration schedules`. Give
-  the PR title the same form: when a PR with more than one commit is squash-merged, its title
-  becomes the commit message on `main`.
+  messages: `type(scope): summary`, e.g. `fix(vesting): reject zero-duration schedules`.
 - **Never add a `Co-Authored-By` trailer for an AI assistant.** Add one only for a human
   co-author — you are accountable for everything you submit under your own name, whatever
   tools helped produce it.
@@ -75,36 +73,38 @@ The single source of truth for how changes land — humans and agents follow the
   obvious from the diff.
 - Write the PR description following
   [`.github/pull_request_template.md`](.github/pull_request_template.md): the `Fixes #` line, a
-  short description of the change, and the PR checklist. Do not add sections the template does
-  not have, such as a "Test plan".
+  short description of the change, and the PR checklist. Do not invent a "Test plan" section —
+  it is not part of the template.
 - Link the issue in the PR description: `Fixes #123` / `Resolves #123` closes it on merge and
   belongs only on a PR that resolves it completely; for partial work a plain `#123` reference is
-  enough, and a trivial change that needs no issue drops the line. Closing keywords act only on
-  PRs targeting the default branch.
+  enough. Closing keywords act only on PRs targeting the default branch.
 - When you make a user-facing change, record it in [`CHANGELOG.md`](CHANGELOG.md) under
-  `## Unreleased`, following [Keep a Changelog](https://keepachangelog.com/): group the entry
-  under `### Added`, `### Changed`, `### Deprecated`, `### Removed`, `### Fixed` or
-  `### Security`, and end it with the PR number, `(#123)`. Start an entry that requires action
-  from users with `**Breaking:**`. How the section becomes a release is in
-  [`RELEASING.md`](RELEASING.md#changelog).
+  `## Unreleased`, grouped by change type (`### Added` / `Changed` / `Fixed` / ...), following
+  [Keep a Changelog](https://keepachangelog.com/), and reference the PR number.
 
 ## AI-assisted contributions
 
-AI coding assistants are welcome (see [`AGENTS.md`](AGENTS.md) for the agent setup), but
-review thoroughly every line you submit. What does not change is who is answerable for the
-result:
+We welcome contributions regardless of how they are written — including with the help of AI coding assistants. That said, AI-generated code requires the same level of scrutiny as any other code, and in practice it often requires *more*.
 
-- **You are responsible for the quality of everything you submit, whatever tools produced it.**
-  Read, understand and test the code before opening a PR — if you cannot explain why a change
-  is correct, it is not ready.
-- **Respect reviewers' time.** Review bandwidth is the scarcest resource in this project, and
-  an unreviewed generated diff spends it faster than anything else.
-- **Do a local review pass before requesting a human one.** Run the tests, the formatter and the
-  linter, then follow the `code-quality` review procedure (see [`AGENTS.md`](AGENTS.md) for how to
-  use it with your agent). Act on what these checks report.
+Even capable AI models frequently produce subtle mistakes: incorrect assumptions about library conventions, unnecessary abstractions, hallucinated APIs, or code that compiles but doesn't align with the project's design. These issues are not always obvious at first glance, but they add up quickly during review.
 
-We may close low-effort AI output without further explanation. Repeated low-effort submissions
-from the same contributor may result in their future PRs not being considered.
+**What we expect from AI-assisted contributions:**
+
+- **You are responsible for the code you submit.** Treat AI output as a first draft, not a finished product. Review it thoroughly, understand every line, and verify that it follows the conventions of this library.
+- **Run the full CI pipeline locally before opening a PR.** At a minimum, ensure that `cargo test`, `cargo clippy`, and `cargo fmt` all pass. The [workflow section below](#a-typical-workflow) has the exact commands.
+- **Match the library's patterns and style.** All code submitted to this repository, whether written by hand or with the help of an AI assistant, is expected to follow the conventions documented in [`GUIDELINES.md`](GUIDELINES.md). The rules cover module and file layout, naming, storage TTL patterns, the `#[contracttrait]` / `ContractType` pattern, error / event / section ordering, the high-level vs `_no_auth` authorization split, macro selection (`only_*` vs `has_*`), testing, and more. PRs that violate these conventions may be rejected. This file is not only designed for AI, it is also human-readable, so we strongly advise you to read it if it is your first contribution to our repository.
+
+**What happens with low-effort, unreviewed submissions:**
+
+Our team has limited time and a tight development schedule. When a PR is clearly unreviewed AI output — full of basic mistakes, inconsistent style, or misaligned design — we cannot justify the time it takes to review it. In such cases:
+
+- The PR will be closed without a detailed review.
+- Repeated low-effort submissions from the same contributor may result in future PRs not being considered (blacklisting the author).
+
+This is not about discouraging AI usage — it's about respecting everyone's time. A good contribution, whether written by hand or with AI assistance, should feel like it has already been reviewed by someone who understands the library.
+
+We genuinely want to encourage external contributions, and we are always happy to help you get your PR across the finish line. If something is unclear or you are unsure about a design choice, open an issue or ask in the PR — we'd much rather help early than close a PR late.
+
 
 ## A typical workflow
 
@@ -122,48 +122,45 @@ from the same contributor may result in their future PRs not being considered.
 
    ```sh
    git fetch upstream
-   git checkout -b fix/some-bug-short-description-123 --no-track upstream/main
+   git checkout -b fix/some-bug-short-description-123 upstream/main
    ```
 
    The issue number in the branch name (ex: `fix/typos-in-docs-123`) is for readability only;
    the PR is linked to the issue through its description (step 5).
 
-3. Make your changes, add your files and update documentation. Run the checks below locally and
-   make sure they pass. For external PRs, the checks on GitHub run once a maintainer approves
-   them.
+3. Make your changes, add your files and update documentation. Run the tests, the formatter
+   and the linter locally and make sure they pass. For external PRs, the checks on GitHub run
+   once a maintainer approves them.
 
    ```sh
-   # Format (nightly is required: rustfmt.toml uses unstable features).
-   # CI runs the check below; drop `-- --check` to apply the formatting.
+   # Format (NIGHTLY required — rustfmt.toml uses unstable_features)
    cargo +nightly fmt --all -- --check
 
-   # Lint (warnings are errors), with every feature enabled, so that feature-gated
-   # code such as the `testutils` feature of stellar-accounts is linted too
+   # Lint
    cargo clippy --all-targets --all-features -- -D warnings
 
-   # Lint as CI runs it
+   # Lint (warnings are errors in CI)
    cargo clippy --release --locked --all-targets -- -D warnings
 
-   # Tests
+   # Test the workspace
    cargo test
 
-   # Coverage gate (needs cargo-llvm-cov)
+   # Coverage (CI threshold: 90% line coverage)
    cargo llvm-cov --workspace --fail-under-lines 90
 
-   # WASM release build, per package (toolchain versions: README, "Usage")
+   # WASM release build (per-package; plain `cargo build --target wasm32v1-none`
+   # fails since soroban-sdk 28 — spec shaking needs stellar-cli >= 25.2.0)
    stellar contract build --package <name>
 
-   # Documentation
+   # Documentation checks
    cargo doc --all --no-deps
 
-   # Unique error codes
+   # Error codes (CI fails on a code shared by two #[contracterror] enums)
    python3 .github/scripts/check_error_codes.py
    ```
 
-   While iterating on one package, add `--package <name>` to the clippy and test commands, and
-   replace `--all` with it in the formatter and documentation commands. The coverage gate applies
-   to the whole workspace. For changes under `packages/confidential/circuits/`, also run
-   the `nargo` commands in
+   When iterating, prefer `--package <name>` to avoid rebuilding the whole workspace. The
+   `nargo` commands for the Noir circuits are in
    [`packages/confidential/GUIDELINES.md`](packages/confidential/GUIDELINES.md#noir-circuits).
 
 4. Commit (signed) and push to your fork.
@@ -171,7 +168,7 @@ from the same contributor may result in their future PRs not being considered.
    ```sh
    git add .
    git commit -S -m "fix: some bug short description #123"
-   git push -u origin fix/some-bug-short-description-123
+   git push origin fix/some-bug-short-description-123
    ```
 
 5. Go to [OpenZeppelin/stellar-contracts](https://github.com/OpenZeppelin/stellar-contracts) in

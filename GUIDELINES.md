@@ -8,11 +8,8 @@ restating the rules.
 > documentation. For **why** the library is shaped the way it is (design decisions, module
 > layout, constraints), see [`ARCHITECTURE.md`](ARCHITECTURE.md).
 
-These conventions target Rust (edition 2021) on the Soroban SDK and the toolchain versions
-pinned in [`README.md`](README.md#usage). They apply to the Rust code under `packages/` and
-`examples/`. Where this file is silent, follow idiomatic Rust as described by the
-[Rust Style Guide](https://doc.rust-lang.org/style-guide/) and the
-[Rust API Guidelines](https://rust-lang.github.io/api-guidelines/).
+These conventions target Rust (edition 2021) on the Soroban SDK and the toolchain version pinned
+in [`README.md`](README.md#usage). Where this file is silent, follow the idiomatic Rust style.
 
 ## Existing code is the reference
 
@@ -21,20 +18,11 @@ The rules below are derived from the established modules in `packages/access`,
 source of truth: a deviation counts as a violation only when the existing code consistently
 follows the opposite pattern.
 
-- Before writing or reviewing a file, read its closest existing sibling in full: the file whose
-  purpose is nearest (what kind of module it is, which traits it touches, what state it
-  manages). Compare file type to file type — a `mod.rs` against another `mod.rs`, a `storage.rs`
-  against another `storage.rs`, a `test.rs` against another `test.rs`, an example `contract.rs`
-  against another example `contract.rs`. Anything the new file does differently from its
-  sibling is a discrepancy: possibly a violation, possibly a deliberate choice, always worth
-  surfacing.
-- When no good sibling exists, `packages/tokens/src/fungible` is the reference for style
-  (ordering of sections, inline documentation style).
 - When unsure whether a piece of code is wrong or just different, read two or three sibling
-  modules first. If a pattern appears in at least one established module, it is the convention,
-  even where it differs from this file. When two established modules disagree, or the code and
-  this file disagree, raise the discrepancy (in the PR or in an issue) instead of picking a
-  winner or silently rewriting.
+  modules first. The library is consistent enough that real violations stand out. If a pattern
+  appears in at least one established module, it is the convention,
+  even where it differs from this file: surface the discrepancy instead of silently rewriting.
+  When two established modules disagree, surface the discrepancy rather than picking a winner.
 
 ## Naming
 
@@ -64,7 +52,8 @@ New code follows the existing folder structure; the repository map is in
 
 ### Module files
 
-A library module that owns state lives in its own directory and follows this shape:
+Each library package follows the same shape. A library module that owns state lives in its own
+directory and follows this shape:
 
 ```text
 <package>/src/<module>/
@@ -73,7 +62,7 @@ A library module that owns state lives in its own directory and follows this sha
 └── test.rs      # #[cfg(test)] mod test;
 ```
 
-Ordering inside `mod.rs`:
+Common ordering inside `mod.rs`:
 
 1. Module-level docstring (`//!`) explaining purpose, structure and design (see
    [Documentation](#documentation)).
@@ -87,7 +76,7 @@ Ordering inside `mod.rs`:
 8. `// ################## EVENTS ##################` — `#[contractevent]` structs, each
    paired with its `pub fn emit_*` helper.
 
-Ordering inside `storage.rs`:
+Common ordering inside `storage.rs`:
 
 1. `use` imports.
 2. The storage-key type(s) (`#[contracttype]`).
@@ -104,48 +93,38 @@ rewritten to the canonical form.
 ### Crate roots
 
 - A package crate's top-level `lib.rs` is `#![no_std]` and contains only `pub mod` declarations
-  and the crate-level docstring. No business logic. (`stellar-macros`, a procedural-macro crate,
-  is exempt.) Two crates define a module at the crate
-  root, so their `lib.rs` plays the role of `mod.rs`: `stellar-fee-abstraction` (its only
-  module) and `stellar-confidential` (the token, next to the `auditor`, `compliance` and
-  `verifier` modules).
+  and the crate-level docstring. No business logic.
 - An example crate's top-level `lib.rs` is `#![no_std]` and `#![allow(dead_code)]`, followed by
   `mod contract;` and `#[cfg(test)] mod test;`.
 
 ### Packages and manifests
 
 - All library packages are `#![no_std]`: do not reach for `std`. `[dependencies]` must not pull
-  in `std`-only crates; `[dev-dependencies]` may (`soroban-sdk` with `testutils`). The one
-  exception is `stellar-macros`, a procedural-macro crate (`[lib] proc-macro = true`) that runs
-  at compile time.
+  in `std`-only crates; `[dev-dependencies]` may (`soroban-sdk` with `testutils`).
 - Workspace fields use the `field.workspace = true` shorthand (`edition.workspace = true`,
   `version.workspace = true`, `license.workspace = true`, `repository.workspace = true`,
   `authors.workspace = true`).
 - Library packages declare `[lib] crate-type = ["lib", "cdylib"]` and `doctest = false`, set
-  `publish = true`, and have a `description = "..."`. `stellar-macros` declares
-  `proc-macro = true` in place of the `crate-type`.
+  `publish = true`, and have a `description = "..."`.
 - Example packages declare `[lib] crate-type = ["cdylib"]` and `doctest = false`, set
-  `publish = false`, and have no `description`. An example that another example's tests import
-  (the governor and timelock-controller examples) adds `"rlib"`.
+  `publish = false`, and have no `description`.
 - Every package declares `[package.metadata.stellar] cargo_inherit = true`.
 - Workspace-level dependencies are pulled in with `{ workspace = true }` — no inline versions in
-  member `Cargo.toml` files. `examples/upgradeable/v1` is the exception: it pins `v0.7.2` on
-  purpose, as the pre-migration contract of the upgrade example, and is never bumped.
-- Do not introduce a new dependency without justification.
+  member `Cargo.toml` files.
 
 ## Imports
 
 - `rustfmt.toml` sets `imports_granularity = "Crate"` and `group_imports = "StdExternalCrate"`.
   Hand-written import blocks must fit that style: one grouped `use` per crate, with the
   std / external / crate groups separated by a blank line.
-- Import the items a file uses directly instead of re-pathing through the crate at every call
-  site. When both the module path and the trait are needed:
+- Prefer importing items used in the file directly rather than re-pathing through the crate at
+  every call site. When both the module path and the trait are needed:
 
   ```rust
   use stellar_access::access_control::{self as access_control, AccessControl};
   ```
 
-- Do not use wildcard imports (`use foo::bar::*;`).
+- Wildcard imports (`use foo::bar::*;`) are not used anywhere in the codebase.
 - Avoid the `super` keyword, both in code and in inline documentation. Always write the full
   concrete path instead (`crate::fungible::...`).
 
@@ -153,9 +132,8 @@ rewritten to the canonical form.
 
 ### Signatures
 
-- Public library functions that use the environment take `e: &Env` as the first parameter
-  (after `self` on a method), then borrowed `&Address` arguments. Only a pure value helper that
-  needs no environment, such as `Wad::from_raw`, omits it.
+- All public library functions take `e: &Env` as the first parameter, then borrowed `&Address`
+  arguments.
 - Trait methods exposed to contracts take owned `Address` values and convert them to borrows
   when delegating: `Self::ContractType::transfer(e, &from, &to, amount)`.
 - Composability over self-transfers: library functions return objects / values rather than
@@ -172,34 +150,25 @@ rewritten to the canonical form.
 
 ### Declaring errors
 
-```rust
-#[contracterror]
-#[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
-#[repr(u32)]
-pub enum FungibleTokenError {
-    InsufficientBalance = 100,
-    InsufficientAllowance = 101,
-    // ...
-}
-```
-
-- Error enums carry exactly these attributes: `#[contracterror]`,
+- The error enum is `#[contracterror]`,
   `#[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]` and `#[repr(u32)]`.
-- Numeric codes come from the allocation in [`ARCHITECTURE.md`](ARCHITECTURE.md#error-codes), which
-  sets out the blocks, the code a new variant or a new enum takes, the retired codes, and the
-  uniqueness rule. Do not invent a range outside that allocation.
+- Numeric codes are unique across `packages/` and sequential within the enum's block from the
+  allocation in [`ARCHITECTURE.md`](ARCHITECTURE.md#error-codes), which
+  sets out the blocks, the code a new variant or a new enum takes, and the uniqueness rule. Do
+  not invent a range outside that allocation.
 
 ## Idioms and patterns
 
 These are the Soroban-specific patterns the library standardises on. The reasoning behind them
-is in [`ARCHITECTURE.md`](ARCHITECTURE.md).
+is in [`ARCHITECTURE.md`](ARCHITECTURE.md). These are non-obvious rules where AI-generated drafts
+most often go wrong.
 
 ### Storage and TTL
 
 Three storage tiers, each with a clear purpose:
 
-- **`instance`** — contract-wide singletons that live as long as the contract: metadata,
-  owner/admin, pause flag.
+- **`instance`** — contract-wide singletons that live as long as the contract: metadata, total
+  supply, owner/admin, pause flag.
 - **`persistent`** — long-lived per-key data: balances, role memberships, role enumeration,
   NFT ownership.
 - **`temporary`** — time-bounded data with a caller-specified expiry: allowances, pending
@@ -222,12 +191,9 @@ Missing entries:
 
 #### TTL on library-owned entries
 
-**Library-owned `persistent` entries extend their TTL on read, not on write.** Every read
-function that successfully fetches such an entry must call `extend_ttl` immediately after. A
-write extends the TTL only where it overwrites entries that are not read first: an overwrite
-keeps the previous expiry, so token removal in `packages/fee-abstraction/src/storage.rs`, the
-model, re-aligns both the slot it moves a token into and that token's index entry. The canonical
-pattern on read:
+**Library-managed entries extend TTL on read, not on write.** When the library owns a
+`persistent` or `temporary` entry, every read function that successfully fetches the entry must
+call `extend_ttl` immediately after. The canonical pattern is:
 
 ```rust
 if let Some(value) = e.storage().persistent().get::<_, T>(&key) {
@@ -254,12 +220,7 @@ if e.storage().persistent().has(&key) {
 }
 ```
 
-The argument order is always `(&key, TTL_THRESHOLD, EXTEND_AMOUNT)`. Reversing it is a bug.
-
-`temporary` entries are the exception, because they carry a caller-specified expiry: the write
-sets their TTL from the `live_until_ledger` it was given, and reads do not extend it. Allowances
-(`Base::set_allowance` in `packages/tokens/src/fungible/storage.rs`) and pending role transfers
-(`packages/access/src/role_transfer/storage.rs`) are the models.
+The argument order is always `(&key, TTL_THRESHOLD, EXTEND_AMOUNT)`. Reversing it is a silent bug.
 
 #### TTL on `instance` storage
 
@@ -270,8 +231,8 @@ sets their TTL from the `live_until_ledger` it was given, and reads do not exten
 - **Utility modules with caller-managed instance state do not extend TTL on read.** The
   pausable module is the canonical example: its `paused()` reader deliberately does not call
   `extend_ttl`, because the contract using pausable already manages its instance TTL. A new
-  utility that stores a single `instance` flag follows this pattern and adds an explanatory
-  `// NOTE: ...` comment.
+  utility that stores a single `instance` flag should follow this pattern and add an
+  explanatory `// NOTE: ...` comment.
 
 #### TTL constants
 
@@ -287,12 +248,11 @@ pub const FOO_TTL_THRESHOLD: u32 = FOO_EXTEND_AMOUNT - DAY_IN_LEDGERS;
 
 ### Authorization
 
-- **High-level and low-level halves.** A high-level function handles its own authorization via
-  `<address>.require_auth()` and makes sure the event is emitted. A `_no_auth` function never
-  requires authorization; when its event names the caller, it accepts a `caller: &Address`
-  purely for that event (`grant_role_no_auth`). A low-level helper such as `Base::set_allowance`
-  handles neither authorization nor events. Do not mix the two halves: calling `require_auth()`
-  inside a `_no_auth` function, or omitting it from the high-level entry point, is a violation.
+- **High-level and low-level halves.** High-level functions handle their own auth via
+  `<address>.require_auth()` and emit events. Low-level `_no_auth` siblings do neither — they
+  accept a `caller: &Address` purely for event emission. The split must be honoured:
+  `require_auth()` inside a `_no_auth` function, or omitting it from the high-level entry point,
+  is a violation.
   The reason for the split is in [`ARCHITECTURE.md`](ARCHITECTURE.md#dual-layer-architecture).
 - **Never call `require_auth()` twice on the same address in one invocation** — Soroban
   panics. This is why `#[has_role]` / `#[has_any_role]` exist alongside `#[only_role]` /
@@ -310,10 +270,10 @@ pub const FOO_TTL_THRESHOLD: u32 = FOO_EXTEND_AMOUNT - DAY_IN_LEDGERS;
 - **Constructor responsibilities.** `__constructor` is the only place where one-shot setters
   (`set_owner`, `set_admin`, ...) may be called without auth. Calling them outside the
   constructor without an auth check is a violation.
-- **Two-step transfers for sensitive ownership.** A new module hands over an admin or owner role
-  through `role_transfer`, never in a single call and never with a mechanism of its own. The
-  protocol and the reasoning are in
-  [`ARCHITECTURE.md`](ARCHITECTURE.md#two-step-transfers-of-privileged-roles).
+- **Two-step transfers for sensitive ownership.** Admin and owner transfers are always 2-step:
+  an `initiate` call writes a pending entry to `temporary` storage with a `live_until_ledger`,
+  and a separate `accept` call by the recipient completes it. Direct, single-call transfers of
+  admin/owner are not allowed for new modules — reuse `role_transfer`.
 
 ### Macros
 
@@ -340,19 +300,17 @@ entry points:
 
 ### Traits and contract types
 
-- The methods of a new module that contracts are expected to implement belong in a trait. They
-  are not implemented directly on the contract with the storage functions; the contract
-  implements the trait instead.
-- Unless there is a good reason not to, every trait method has a default implementation that
-  uses the relevant storage functions.
+- The methods of a new module that contracts are expected to implement should be placed under a
+  trait. They shouldn't be implemented directly on the contract with the storage functions; the
+  trait should be implemented on the contract instead.
+- Unless there is a good reason not to, all the trait methods should have a default
+  implementation that uses the relevant storage functions.
 - Library traits that contracts implement are annotated `#[contracttrait]`. Default method bodies
   delegate either to a free function in the same module (`storage::has_role(e, &account, &role)`) or
-  to the associated contract type (`Self::ContractType::transfer(e, &from, &to, amount)`). A trait
-  that only declares a client interface, such as `Upgradeable` or the RWA `ClaimIssuer`, is
-  annotated `#[contractclient(name = "...")]` instead.
-- Token-style traits use the `type ContractType: ContractOverrides;` associated-type pattern, which
-  selects the extension set (`Base`, `AllowList`, `BlockList`, `Enumerable`, `Consecutive`, ...) and
-  rejects conflicting combinations at compile time. The design is explained in
+  to the associated contract type (`Self::ContractType::transfer(e, &from, &to, amount)`).
+- Token-style traits use the `type ContractType: ContractOverrides;` associated-type pattern to
+  enable mutually-exclusive extensions (`Base`, `AllowList`, `BlockList`, `Enumerable`,
+  `Consecutive`, ...). The design is explained in
   [`ARCHITECTURE.md`](ARCHITECTURE.md#trait-based-design-with-associated-types).
 
   ```rust
@@ -373,8 +331,7 @@ entry points:
      cannot co-exist with it.
 - In examples and downstream contracts:
   - `#[contractimpl(contracttrait)]` goes on `impl <Trait> for Contract`, so the macro picks up
-    the default method bodies of the `#[contracttrait]`. The `impl` of a `#[contractclient]`
-    trait such as `Upgradeable`, which has no default bodies, takes plain `#[contractimpl]`.
+    the default method bodies of the `#[contracttrait]`.
   - Plain `#[contractimpl]` goes on the contract's own inherent `impl` block (the one with
     `__constructor` and any helpers that are not part of a trait).
 
@@ -403,10 +360,16 @@ entry points:
   `enumerable` and `consecutive` extensions are the reference for the right balance.
 - Prefer declarative code over imperative code wherever applicable, and aim for the most
   idiomatic Rust.
-- Use existing types and functions when possible instead of adding new ones.
 
 The cost reasoning behind the first two rules is in
 [`ARCHITECTURE.md`](ARCHITECTURE.md#performance-considerations).
+
+### AI usage guidelines
+
+- Follow code conventions and folder structure
+- Use existing types/functions when possible
+- Avoid introducing new dependencies without justification
+- Always prefer declarative over imperative code where applicable
 
 ## Testing
 
@@ -419,14 +382,13 @@ decided in review — when unsure, open the PR and ask. The coverage gate itself
 [`CONTRIBUTING.md`](CONTRIBUTING.md#code-quality-standards).
 
 - Tests live in a `test.rs` file alongside the module they exercise, gated behind
-  `#[cfg(test)] mod test;` in the parent `mod.rs` (or `lib.rs` for examples). A module whose
-  tests outgrow one file splits them into a `test/` directory with its own `mod.rs`, as
-  `packages/accounts/src/smart_account/test/` does.
+  `#[cfg(test)] mod test;` in the parent `mod.rs` (or `lib.rs` for examples).
 - Test files start with `extern crate std;`, followed by the imports.
 - Setup uses `Env::default()`, `Address::generate(&e)`, and `e.register(MockContract, ())`
   (library) or `e.register(ExampleContract, (...))` (example with constructor arguments).
-- Library-internal calls go inside `e.as_contract(&address, || { ... })`. Example tests go
-  through the generated client (`ExampleContractClient::new(&e, &address)`).
+- Library-internal calls go inside `e.as_contract(&address, || { ... })`. Additionally, crates
+  can generate a client (`ExampleContractClient::new(&e, &address)`) and test through it;
+  example tests go through the generated client.
 - Authorization in tests uses `e.mock_all_auths()`. Do not hand-build auth payloads unless the
   test is specifically about the auth machinery.
 - Event assertions compare the emitted entry against the typed `#[contractevent]` struct
@@ -448,23 +410,18 @@ decided in review — when unsure, open the PR and ask. The coverage gate itself
   The numeric code must match the `#[repr(u32)]` value of the expected enum variant.
   String-pattern panics (`#[should_panic(expected = "InsufficientBalance")]`) are a violation.
 - A new public function without test coverage is a violation.
-- A change does not reduce coverage: when it removes or invalidates tests, restore the coverage
-  in the same change.
 
 ## Linting and formatting
 
 - `cargo fmt` and `cargo clippy` are followed strictly and enforced in CI. The detailed rules
   are in [`rustfmt.toml`](rustfmt.toml) and [`clippy.toml`](clippy.toml).
 - Formatting requires **nightly** `rustfmt`, because `rustfmt.toml` sets
-  `unstable_features = true`. Everything else builds on the stable toolchain pinned in
-  [`rust-toolchain.toml`](rust-toolchain.toml).
+  `unstable_features = true`.
 - Clippy runs on all targets, and warnings are errors.
 - `#[allow(...)]` attributes that silence clippy or compiler warnings are a violation. Resolve
-  every warning by fixing the underlying code. The only suppression these guidelines prescribe
-  is `#![allow(dead_code)]` in an example crate's `lib.rs` (see [Crate roots](#crate-roots)).
+  every warning by fixing the underlying code.
 - If a warning genuinely cannot be addressed (e.g. an upstream `soroban-sdk` macro emits
-  something unavoidable), stop and raise it with the maintainers instead of suppressing it. An
-  AI agent escalates to its user.
+  something unavoidable), stop and escalate to the user instead of suppressing.
 
 The commands are listed once, in [`CONTRIBUTING.md`](CONTRIBUTING.md#a-typical-workflow).
 
@@ -498,17 +455,6 @@ The commands are listed once, in [`CONTRIBUTING.md`](CONTRIBUTING.md#a-typical-w
   exclusivity of extensions, the contract-developer-owned `instance` TTL, etc.). A new library
   module without one is a violation.
 - The documentation build (the command is in
-  [`CONTRIBUTING.md`](CONTRIBUTING.md#a-typical-workflow)) must run cleanly, with no broken
+  [`CONTRIBUTING.md`](CONTRIBUTING.md#a-typical-workflow)) should run cleanly, with no broken
   intra-doc links. When a public item is renamed, update every ``[`OldName`]`` reference in
   docstrings.
-
-## Package-specific guidelines
-
-A package may add conventions of its own in a `GUIDELINES.md` next to its sources. Such a file
-applies **in addition to** this one, to everything under its directory.
-
-- [`packages/confidential/GUIDELINES.md`](packages/confidential/GUIDELINES.md) — applies to any
-  change under `packages/confidential/`: the confidential token crate, its Noir circuits and
-  its specification in `docs/`. It covers canonical encoding of proof inputs, how code cites
-  the specification, the test mocks, the `nargo` workflow and the rules for the documentation
-  set.
