@@ -5,8 +5,6 @@ Publishing the GitHub release `v<X.Y.Z>` creates the tag, and the tag triggers
 for `-rc.` tags). A published crate can only be yanked, never deleted. No release branch is
 needed, except for a patch on an older version line.
 
-<!-- TODO: how a release candidate is promoted to final, and how the changelog is assembled. -->
-
 In Claude Code, `/release` walks through this process step by step with confirmation, and
 `/version-bump` covers the version bump of the release PR; see
 [`.claude/commands/release.md`](.claude/commands/release.md) and
