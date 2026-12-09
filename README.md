@@ -2,7 +2,7 @@
 
 [![License](https://img.shields.io/github/license/OpenZeppelin/stellar-contracts)](LICENSE)
 [![Lint and Test](https://github.com/OpenZeppelin/stellar-contracts/actions/workflows/generic.yml/badge.svg)](https://github.com/OpenZeppelin/stellar-contracts/actions/workflows/generic.yml)
-[![Coverage Status](https://codecov.io/gh/OpenZeppelin/openzeppelin-contracts/graph/badge.svg)](https://codecov.io/gh/OpenZeppelin/stellar-contracts)
+[![Coverage Status](https://codecov.io/gh/OpenZeppelin/stellar-contracts/graph/badge.svg)](https://codecov.io/gh/OpenZeppelin/stellar-contracts)
 [![GitHub Release](https://img.shields.io/github/v/tag/OpenZeppelin/stellar-contracts.svg?filter=v*&sort=semver&label=github)](https://github.com/OpenZeppelin/stellar-contracts/releases/latest)
 [![crates.io](https://img.shields.io/crates/v/stellar-tokens.svg?label=crates.io)](https://crates.io/crates/stellar-tokens)
 [![Docs](https://img.shields.io/badge/docs-%F0%9F%93%84-yellow)](https://docs.openzeppelin.com/stellar-contracts)
@@ -101,7 +101,7 @@ We welcome contributions from the community!
 
 If you are looking for a good place to start, find a good first issue [here](https://github.com/OpenZeppelin/stellar-contracts/issues?q=is%3Aissue%20state%3Aopen%20label%3A%22good%20first%20issue%22).
 
-You can open an issue for a [bug report](https://github.com/OpenZeppelin/stellar-contracts/issues/new?template=bug_report.yml), [core implementation](https://github.com/OpenZeppelin/stellar-contracts/issues/new?template=core_implementation.yml), or [feature request](https://github.com/OpenZeppelin/stellar-contracts/issues/new?template=feature_request.ymll).
+You can open an issue for a [bug report](https://github.com/OpenZeppelin/stellar-contracts/issues/new?template=bug_report.yml), [core implementation](https://github.com/OpenZeppelin/stellar-contracts/issues/new?template=core_implementation.yml), or [feature request](https://github.com/OpenZeppelin/stellar-contracts/issues/new?template=feature_request.yml).
 
 You can find more details in our [Contributing](CONTRIBUTING.md) guide, and please read our [Code of Conduct](CODE_OF_CONDUCT.md).
 
