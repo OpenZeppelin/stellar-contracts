@@ -492,6 +492,32 @@ pub trait SmartAccount: CustomAccountInterface {
         storage::add_policy(e, context_rule_id, &policy, install_param)
     }
 
+    /// Updates an attached policy using the current context rule from storage.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `context_rule_id` - The ID of the context rule.
+    /// * `policy_id` - The ID of the policy attached to the rule.
+    /// * `update_params` - Policy-specific update parameters.
+    ///
+    /// # Errors
+    ///
+    /// * [`SmartAccountError::ContextRuleNotFound`] - When the rule does not
+    ///   exist.
+    /// * [`SmartAccountError::PolicyNotFound`] - When the policy is not
+    ///   attached to the rule.
+    /// * A Soroban host error is raised when the policy has no `update` entry
+    ///   point. Errors from an implemented `update` propagate to the caller.
+    ///
+    /// # Notes
+    ///
+    /// Requires authorization from the smart account itself.
+    fn update_policy(e: &Env, context_rule_id: u32, policy_id: u32, update_params: Val) {
+        e.current_contract_address().require_auth();
+        storage::update_policy(e, context_rule_id, policy_id, update_params);
+    }
+
     /// Removes a policy from an existing context rule and uninstalls it. The
     /// policy's `uninstall` method will be called during this operation.
     /// Removing the last policy is allowed only if the rule has at least
@@ -624,6 +650,8 @@ pub enum SmartAccountError {
     DelegatedSignerIsContextContract = 3017,
     /// A delegated signer's address is the smart account itself.
     SelfDelegatedSigner = 3018,
+    /// The default policy implementation does not support updates.
+    PolicyUpdateUnsupported = 3019,
 }
 
 // ################## EVENTS ##################

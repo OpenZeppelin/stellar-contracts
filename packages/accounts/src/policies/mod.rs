@@ -12,10 +12,11 @@ use soroban_sdk::{
         Context, ContractContext, ContractExecutable, ContractExecutableRef,
         CreateContractHostFnContext, CreateContractWithConstructorHostFnContext,
     },
-    contractclient, contracttype, Address, BytesN, Env, FromVal, Symbol, Val, Vec,
+    contractclient, contracttype, panic_with_error, Address, BytesN, Env, FromVal, Symbol, Val,
+    Vec,
 };
 
-use crate::smart_account::{ContextRule, Signer};
+use crate::smart_account::{ContextRule, Signer, SmartAccountError};
 
 pub mod recipient_guard;
 pub mod simple_threshold;
@@ -34,10 +35,11 @@ pub mod weighted_threshold;
 ///
 /// # Lifecycle
 ///
-/// Policies follow a three-phase lifecycle:
+/// Policies follow this lifecycle:
 /// 1. **Installation** - Policy is configured and attached to a context rule.
 /// 2. **Enforcement** - Policy validates and enforces authorization attempts.
-/// 3. **Uninstallation** - Policy is removed and cleaned up.
+/// 3. **Update (optional)** - The configuration is replaced after installation.
+/// 4. **Uninstallation** - Policy is removed and cleaned up.
 ///
 /// # Type Parameters
 ///
@@ -142,6 +144,36 @@ pub trait Policy {
         context_rule: ContextRule,
         smart_account: Address,
     );
+
+    /// Updates the policy configuration for an existing installation.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `update_params` - Policy-specific update parameters.
+    /// * `context_rule` - The current context rule for the installation.
+    /// * `smart_account` - The address of the smart account.
+    ///
+    /// # Errors
+    ///
+    /// * [`SmartAccountError::PolicyUpdateUnsupported`] - If Rust code calls
+    ///   the default implementation. A contract call to a policy without the
+    ///   `update` export fails with a Soroban host error.
+    ///
+    /// # Notes
+    ///
+    /// Implementations must require the smart account's authorization.
+    /// Policies opt in by overriding this method in their `#[contractimpl]`
+    /// block. The default method does not generate a contract export.
+    ///
+    /// # Security Warning
+    ///
+    /// Use [`crate::smart_account::SmartAccount::update_policy`] when
+    /// validation depends on the stored rule. Direct callers supply the
+    /// rule themselves.
+    fn update(e: &Env, _update_params: Val, _context_rule: ContextRule, _smart_account: Address) {
+        panic_with_error!(e, SmartAccountError::PolicyUpdateUnsupported)
+    }
 
     /// Uninstalls the policy from a context rule and cleans up associated data.
     ///
@@ -293,6 +325,8 @@ trait PolicyClientInterface {
     );
 
     fn install(e: &Env, install_params: Val, context_rule: ContextRule, smart_account: Address);
+
+    fn update(e: &Env, update_params: Val, context_rule: ContextRule, smart_account: Address);
 
     fn uninstall(e: &Env, context_rule: ContextRule, smart_account: Address);
 }

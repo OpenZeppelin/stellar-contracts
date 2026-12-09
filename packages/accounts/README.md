@@ -145,6 +145,9 @@ pub trait Policy {
     // Initialize policy-specific storage and configuration
     fn install(/* ... */);
 
+    // Optionally replace the configuration for an existing installation
+    fn update(/* ... */) { /* default rejects updates */ }
+
     // Clean up policy data for an account and context rule
     fn uninstall(/* ... */);
 }
@@ -158,7 +161,19 @@ Policies follow a well-defined lifecycle that integrates with context rule manag
 
 **Enforcement** is triggered when a context rule is validated. The smart account calls `enforce()` on each policy in the matched rule. This hook validates authorization requirements (for example, that enough signers are present or that a spending limit is not exceeded) and applies any necessary state changes (for example, updating counters or emitting events). If a policy rejects the authorization attempt, the transaction is reverted.
 
+**Updates** use `SmartAccount::update_policy(context_rule_id, policy_id, update_params)`. The call requires the account's authorization and passes the current context rule to the attached policy's `update` entry point. A `Default` rule or a `CallContract` rule for the smart account can authorize the call. A policy opts in by overriding `update` in its `#[contractimpl]` block. Calling a policy that omits the export fails with a Soroban host error.
+
 **Uninstallation** occurs when a policy is detached or its context rule is removed. The account attempts to call `uninstall()` so the policy can clean up state for that account and rule. Removal can succeed after a recoverable error from the hook, leaving policy state behind.
+
+#### Updating a threshold policy
+
+Read `get_epoch(context_rule_id, smart_account)` from the policy when preparing a proposal. Pass the complete replacement configuration and that epoch in `SimpleThresholdUpdateParams` or `WeightedThresholdUpdateParams`, encoded as a `Val`. Use the policy's registry ID from the account's `get_policy_id` or the rule's `policy_ids`.
+
+The Wasm interface exposes the generic `Val` parameter. Rust callers can use `IntoVal` with the policy's update type. Clients generated from the Wasm spec must encode that type themselves.
+
+Every successful install or update advances the epoch. Uninstall retains it, so an update prepared before reinstall fails with `StaleEpoch`. If two proposals name the same epoch, signers must rebuild and sign the second proposal after the first succeeds. A configuration carried forward from a previous version without an epoch can be updated with epoch zero.
+
+Updates emit `simple_config_updated` or `weighted_config_updated` with the new configuration and epoch. The weighted policy replaces the entire map of signer weights and the threshold in one call. Include all weights you want to keep.
 
 #### Policy Examples
 
@@ -173,13 +188,13 @@ Policies follow a well-defined lifecycle that integrates with context rule manag
 
 **Signer Set Divergence in Threshold Policies**
 
-Threshold policies (both simple and weighted) store authorization requirements that are validated at installation time. However, policies are not automatically notified when signers are added to or removed from their parent context rule. This creates a state divergence that can lead to operational issues.
+Threshold policies validate their authorization requirements against the rule's signers at installation and update. Signer changes alone leave the stored configuration and epoch unchanged.
 
 If signers are removed after policy installation, the total available signatures or weight may fall below the stored threshold, making it impossible to meet the authorization requirement and permanently blocking actions governed by that policy. For example, a 5-of-5 multisig where two signers are removed leaves only three signers, making the threshold of five unreachable.
 
 Conversely, if signers are added without updating the threshold, the security guarantee silently weakens. A strict 3-of-3 multisig becomes a 3-of-5 multisig after adding two signers, reducing the required approval from 100% to 60% without any explicit warning.
 
-Administrators must manually update thresholds and weights when modifying signer sets. Before removing signers, verify that the threshold remains achievable. After adding signers, adjust thresholds or assign weights to maintain the desired security level. Ideally, these updates should occur in the same transaction as the signer modifications.
+Before removing signers, lower the threshold if the remaining signers could not reach it. After adding signers, adjust thresholds or assign weights to maintain the desired security level. These updates can share a transaction with the signer changes.
 
 **Losing the Last Administrative Rule**
 
@@ -205,7 +220,7 @@ pub trait ExecutionEntryPoint {
 }
 ```
 
-This trait provides a secure mechanism for updating policy configuration after installation. As noted in the caveats above, administrators must manually adjust thresholds and weights when modifying signer sets. The execution entry point allows the smart account to call policy update functions (such as `set_threshold()` or `set_signer_weight()`) in a controlled manner, ensuring that configuration changes are properly authorized by the account itself. This enables administrators to maintain security invariants when adding or removing signers, ideally bundling signer modifications and threshold adjustments into a single authorized transaction.
+Use this entry point for authorized calls to other contracts, including policy-specific setters such as `set_spending_limit`. Route threshold configuration through `SmartAccount::update_policy` so it always receives the stored rule. Calls made directly to a threshold policy, including calls made through `execute`, use the rule supplied in their arguments.
 
 ## Authorization Flow
 
@@ -511,6 +526,12 @@ For external signers, there are two options:
   - Maximum signers per context rule: 15
   - Maximum policies per context rule: 5
 - Signers and policies are stored in a global registry and deduplicated across rules. The same signer object (identified by its XDR encoding) is stored once regardless of how many rules reference it. Each signer and policy is assigned a stable `u32` ID that is used when removing them from a rule (`remove_signer`, `remove_policy`).
+
+## Migrating policy configuration calls
+
+- Upgrade or recompile the smart account to expose `update_policy`, and use threshold policy contracts that implement `update`.
+- Replace `set_threshold` and `set_signer_weight` calls with full configuration updates. Replace subscriptions to `simple_threshold_changed`, `weighted_threshold_changed`, and `weighted_signer_weight_changed` with the corresponding configuration-updated event.
+- Pass a `context_rule_id: u32` to `set_spending_limit` in place of the full context rule. The setter continues to preserve the spending already tracked in the current window.
 
 ## Migration Guide: from v0.8.x to 0.9.0
 

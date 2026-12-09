@@ -7,9 +7,9 @@
 //! # Security Warning: Signer Set Divergence
 //!
 //! This policy stores a threshold value that is validated against the number of
-//! signers in a ContextRule at installation time. However, the policy is **NOT
-//! automatically notified** when signers are added or removed from the
-//! ContextRule. This creates a state divergence that can lead to:
+//! signers in a ContextRule at installation and update time. However, the
+//! policy is **NOT automatically notified** when signers are added or removed
+//! from the ContextRule. This creates a state divergence that can lead to:
 //!
 //! ## Denial of Service
 //!
@@ -39,8 +39,13 @@
 //!
 //! 1. **Review the current threshold** using `get_threshold()`
 //! 2. **Calculate the new threshold** based on the desired security level
-//! 3. **Update the threshold**, if necessary, with `set_threshold()` BEFORE
-//!    removing or AFTER adding signers, ideally in the same transaction
+//! 3. **Update the threshold**, if necessary, with
+//!    `SmartAccount::update_policy` before removing or after adding signers,
+//!    ideally in the same transaction.
+//!
+//! Read [`get_epoch`] when building the update and include it as
+//! `expected_epoch`. A successful update advances the epoch. Signer changes
+//! alone leave it unchanged.
 //!
 //! **Failure to follow this process may result in permanent DoS or silent
 //! security degradation.**
@@ -78,14 +83,47 @@ pub struct SimpleInstalled {
     pub threshold: u32,
 }
 
-/// Event emitted when the threshold of a simple threshold policy is changed.
+/// Event emitted when a simple threshold policy's configuration is replaced.
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct SimpleThresholdChanged {
+pub struct SimpleConfigUpdated {
     #[topic]
     pub smart_account: Address,
+    #[topic]
     pub context_rule_id: u32,
-    pub threshold: u32,
+    pub config: SimpleThresholdAccountParams,
+    pub epoch: u32,
+}
+
+/// Emits the new configuration and epoch for a simple threshold policy.
+///
+/// # Arguments
+///
+/// * `e` - Access to the Soroban environment.
+/// * `smart_account` - The address of the smart account.
+/// * `context_rule_id` - The ID of the context rule.
+/// * `config` - The new configuration.
+/// * `epoch` - The epoch after the update.
+///
+/// # Events
+///
+/// * topics - `["simple_config_updated", smart_account: Address,
+///   context_rule_id: u32]`
+/// * data - `[config: SimpleThresholdAccountParams, epoch: u32]`
+pub fn emit_simple_config_updated(
+    e: &Env,
+    smart_account: &Address,
+    context_rule_id: u32,
+    config: &SimpleThresholdAccountParams,
+    epoch: u32,
+) {
+    SimpleConfigUpdated {
+        smart_account: smart_account.clone(),
+        context_rule_id,
+        config: config.clone(),
+        epoch,
+    }
+    .publish(e);
 }
 
 /// Event emitted when a simple threshold policy is uninstalled.
@@ -99,10 +137,21 @@ pub struct SimpleUninstalled {
 
 /// Installation parameters for the simple threshold policy.
 #[contracttype]
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SimpleThresholdAccountParams {
     /// The minimum number of signers required for authorization.
     pub threshold: u32,
+}
+
+/// Replacement configuration and expected epoch for the simple threshold
+/// policy.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SimpleThresholdUpdateParams {
+    /// The configuration that will replace the current one.
+    pub config: SimpleThresholdAccountParams,
+    /// The epoch read when the update was prepared.
+    pub expected_epoch: u32,
 }
 
 /// Error codes for simple threshold policy operations.
@@ -118,12 +167,18 @@ pub enum SimpleThresholdError {
     NotAllowed = 3202,
     /// The context rule for the smart account has been already installed.
     AlreadyInstalled = 3203,
+    /// The expected epoch does not match the stored epoch.
+    StaleEpoch = 3204,
+    /// The epoch has reached its maximum value.
+    MathOverflow = 3205,
 }
 
 /// Storage keys for simple threshold policy data.
 #[contracttype]
 pub enum SimpleThresholdStorageKey {
     AccountContext(Address, u32),
+    /// Configuration epoch retained across uninstall and reinstall.
+    Epoch(Address, u32),
 }
 
 // ################## CONSTANTS ##################
@@ -159,6 +214,29 @@ pub fn get_threshold(e: &Env, context_rule_id: u32, smart_account: &Address) -> 
             );
         })
         .unwrap_or_else(|| panic_with_error!(e, SimpleThresholdError::SmartAccountNotInstalled))
+}
+
+/// Returns the configuration epoch for a smart account and context rule.
+/// Returns zero when no epoch has been recorded, including legacy installs.
+///
+/// # Arguments
+///
+/// * `e` - Access to the Soroban environment.
+/// * `context_rule_id` - The ID of the context rule.
+/// * `smart_account` - The address of the smart account.
+pub fn get_epoch(e: &Env, context_rule_id: u32, smart_account: &Address) -> u32 {
+    let key = SimpleThresholdStorageKey::Epoch(smart_account.clone(), context_rule_id);
+    e.storage()
+        .persistent()
+        .get(&key)
+        .inspect(|_| {
+            e.storage().persistent().extend_ttl(
+                &key,
+                SIMPLE_THRESHOLD_TTL_THRESHOLD,
+                SIMPLE_THRESHOLD_EXTEND_AMOUNT,
+            );
+        })
+        .unwrap_or(0)
 }
 
 // ################## CHANGE STATE ##################
@@ -212,55 +290,68 @@ pub fn enforce(
     }
 }
 
-/// Sets the threshold value for a smart account's simple threshold policy.
+/// Replaces the simple threshold configuration at the expected epoch.
 /// Requires authorization from the smart account.
-///
-/// # Security Warning
-///
-/// **ALWAYS call this function BEFORE removing and AFTER adding signers** from
-/// the ContextRule to maintain the desired security level and avoid DoS or
-/// security degradation.
 ///
 /// # Arguments
 ///
 /// * `e` - Access to the Soroban environment.
-/// * `threshold` - The minimum number of signers required for authorization.
-/// * `context_rule` - The context rule for this policy.
+/// * `params` - The replacement configuration and the expected epoch.
+/// * `context_rule` - The current context rule for this policy.
 /// * `smart_account` - The address of the smart account.
 ///
 /// # Errors
 ///
-/// * [`SimpleThresholdError::InvalidThreshold`] - When threshold is 0 or
-///   exceeds the total number of signers.
+/// * [`SimpleThresholdError::SmartAccountNotInstalled`] - When the policy is
+///   not installed on this rule.
+/// * [`SimpleThresholdError::StaleEpoch`] - When the expected epoch differs
+///   from the stored epoch.
+/// * [`SimpleThresholdError::InvalidThreshold`] - When the threshold is zero or
+///   exceeds the number of the rule's signers.
+/// * [`SimpleThresholdError::MathOverflow`] - When the epoch overflows.
 ///
 /// # Events
 ///
-/// * topics - `["simple_threshold_changed", smart_account: Address]`
-/// * data - `[context_rule_id: u32, threshold: u32]`
-pub fn set_threshold(e: &Env, threshold: u32, context_rule: &ContextRule, smart_account: &Address) {
-    // Require authorization from the smart_account
+/// * topics - `["simple_config_updated", smart_account: Address,
+///   context_rule_id: u32]`
+/// * data - `[config: SimpleThresholdAccountParams, epoch: u32]`
+///
+/// # Security Warning
+///
+/// Route the update through
+/// [`crate::smart_account::SmartAccount::update_policy`] to validate it against
+/// the stored rule. A direct call uses the supplied rule.
+pub fn update(
+    e: &Env,
+    params: &SimpleThresholdUpdateParams,
+    context_rule: &ContextRule,
+    smart_account: &Address,
+) {
     smart_account.require_auth();
 
-    validate_and_set_threshold(e, threshold, context_rule, smart_account);
-
-    SimpleThresholdChanged {
-        smart_account: smart_account.clone(),
-        context_rule_id: context_rule.id,
-        threshold,
+    let key = SimpleThresholdStorageKey::AccountContext(smart_account.clone(), context_rule.id);
+    if !e.storage().persistent().has(&key) {
+        panic_with_error!(e, SimpleThresholdError::SmartAccountNotInstalled)
     }
-    .publish(e);
+    e.storage().persistent().extend_ttl(
+        &key,
+        SIMPLE_THRESHOLD_TTL_THRESHOLD,
+        SIMPLE_THRESHOLD_EXTEND_AMOUNT,
+    );
+
+    let current_epoch = get_epoch(e, context_rule.id, smart_account);
+    if params.expected_epoch != current_epoch {
+        panic_with_error!(e, SimpleThresholdError::StaleEpoch)
+    }
+
+    validate_config(e, params.config.threshold, context_rule);
+    let epoch = advance_epoch(e, context_rule.id, smart_account, current_epoch);
+    e.storage().persistent().set(&key, &params.config.threshold);
+    emit_simple_config_updated(e, smart_account, context_rule.id, &params.config, epoch);
 }
 
 /// Installs the simple threshold policy on a smart account.
 /// Requires authorization from the smart account.
-///
-/// # Security Warning
-///
-/// After installation, the threshold is **NOT automatically updated** when
-/// signers are added or removed from the ContextRule. Administrators must
-/// manually call `set_threshold()` before or after modifying the signer set to
-/// avoid DoS or security degradation. See module-level documentation for
-/// details.
 ///
 /// # Arguments
 ///
@@ -275,11 +366,20 @@ pub fn set_threshold(e: &Env, threshold: u32, context_rule: &ContextRule, smart_
 ///   exceeds the total number of signers in the context rule.
 /// * [`SimpleThresholdError::AlreadyInstalled`] - When policy was already
 ///   installed for a given smart account and context rule.
+/// * [`SimpleThresholdError::MathOverflow`] - When the epoch would overflow.
 ///
 /// # Events
 ///
 /// * topics - `["simple_installed", smart_account: Address]`
 /// * data - `[context_rule_id: u32, threshold: u32]`
+///
+/// # Security Warning
+///
+/// After installation, the threshold is **NOT automatically updated** when
+/// signers are added or removed from the ContextRule. Administrators must
+/// use `SmartAccount::update_policy` before or after modifying the signer set
+/// to avoid DoS or security degradation. See module-level documentation for
+/// details.
 pub fn install(
     e: &Env,
     params: &SimpleThresholdAccountParams,
@@ -289,14 +389,14 @@ pub fn install(
     // Require authorization from the smart_account
     smart_account.require_auth();
 
-    if e.storage()
-        .persistent()
-        .has(&SimpleThresholdStorageKey::AccountContext(smart_account.clone(), context_rule.id))
-    {
+    let key = SimpleThresholdStorageKey::AccountContext(smart_account.clone(), context_rule.id);
+    if e.storage().persistent().has(&key) {
         panic_with_error!(e, SimpleThresholdError::AlreadyInstalled)
     }
 
-    validate_and_set_threshold(e, params.threshold, context_rule, smart_account);
+    validate_config(e, params.threshold, context_rule);
+    advance_epoch(e, context_rule.id, smart_account, get_epoch(e, context_rule.id, smart_account));
+    e.storage().persistent().set(&key, &params.threshold);
 
     SimpleInstalled {
         smart_account: smart_account.clone(),
@@ -307,7 +407,7 @@ pub fn install(
 }
 
 /// Uninstalls the simple threshold policy from a smart account.
-/// Removes all stored threshold data for the account and context rule.
+/// Removes the threshold and retains the epoch for future installations.
 /// Requires authorization from the smart account.
 ///
 /// # Arguments
@@ -341,31 +441,19 @@ pub fn uninstall(e: &Env, context_rule: &ContextRule, smart_account: &Address) {
         .publish(e);
 }
 
-/// Internal function that validates and sets the threshold.
-///
-/// # Arguments
-///
-/// * `e` - Access to the Soroban environment.
-/// * `threshold` - The minimum number of signers required for authorization.
-/// * `context_rule` - The context rule for this policy.
-/// * `smart_account` - The address of the smart account.
-///
-/// # Errors
-///
-/// * [`SimpleThresholdError::InvalidThreshold`] - When threshold is 0 or
-///   exceeds the total number of signers.
-fn validate_and_set_threshold(
-    e: &Env,
-    threshold: u32,
-    context_rule: &ContextRule,
-    smart_account: &Address,
-) {
+/// Validates the threshold against the current signers.
+fn validate_config(e: &Env, threshold: u32, context_rule: &ContextRule) {
     if threshold == 0 || threshold > context_rule.signers.len() {
         panic_with_error!(e, SimpleThresholdError::InvalidThreshold)
     }
+}
 
-    e.storage().persistent().set(
-        &SimpleThresholdStorageKey::AccountContext(smart_account.clone(), context_rule.id),
-        &threshold,
-    );
+/// Stores and returns the next epoch, preserving monotonicity on overflow.
+fn advance_epoch(e: &Env, context_rule_id: u32, smart_account: &Address, epoch: u32) -> u32 {
+    let next_epoch = epoch
+        .checked_add(1)
+        .unwrap_or_else(|| panic_with_error!(e, SimpleThresholdError::MathOverflow));
+    let key = SimpleThresholdStorageKey::Epoch(smart_account.clone(), context_rule_id);
+    e.storage().persistent().set(&key, &next_epoch);
+    next_epoch
 }
