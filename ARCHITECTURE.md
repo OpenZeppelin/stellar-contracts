@@ -319,11 +319,6 @@ Extending the `instance` storage entries is the responsibility of the contract d
 
 Which storage tier a piece of state belongs to, the patterns a module follows to extend the TTL of the entries it owns, and what the library offers for the `instance` TTL are specified in [`GUIDELINES.md`](GUIDELINES.md#storage-and-ttl).
 
-## Asset handling
-
-<!-- TODO: how value is held, moved and accounted for; who can move it and under which
-     capability; the rounding and conservation rules; what is checked on every transfer. -->
-
 ## Error codes
 
 A failed invocation reports `Error(Contract, #N)`, and the code alone does not say which contract in the call tree raised it. Every `#[contracterror]` code in `packages/` is therefore unique across the workspace, and each package owns a disjoint range:
