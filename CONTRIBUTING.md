@@ -161,7 +161,7 @@ We genuinely want to encourage external contributions, and we are always happy t
 
    When iterating, prefer `--package <name>` to avoid rebuilding the whole workspace. The
    `nargo` commands for the Noir circuits are in
-   [`packages/confidential/GUIDELINES.md`](packages/confidential/GUIDELINES.md#noir-circuits).
+   [`packages/confidential/AGENTS.md`](packages/confidential/AGENTS.md#noir-circuits).
 
 4. Commit (signed) and push to your fork.
 

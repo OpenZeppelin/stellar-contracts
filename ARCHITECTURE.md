@@ -476,7 +476,7 @@ The `main.nr` files in `gadgets/` and `<operation>/` are both Noir circuit entry
 
 Build output (`target/`) and `Prover.toml` are gitignored. Four kinds of generated file are committed: `constraints.baseline`, `vks/*.vk.json`, `vks/*.vk.bin`, and `lib/testdata/*.json`. CI regenerates the baseline and the verification keys and fails when they differ from the committed ones; `nargo test` checks the test vectors against the primitives.
 
-The `nargo` commands are run from `packages/<package>/circuits/`; for the confidential package they are listed, with the rules for changing circuits, in [`packages/confidential/GUIDELINES.md`](packages/confidential/GUIDELINES.md#noir-circuits).
+The `nargo` commands are run from `packages/<package>/circuits/`; for the confidential package they are listed, with the rules for changing circuits, in [`packages/confidential/AGENTS.md`](packages/confidential/AGENTS.md#noir-circuits).
 
 ## Constraints and non-goals
 
