@@ -1,6 +1,13 @@
 ---
 name: code-quality
-description: Review and (optionally) fix Rust source files against the OpenZeppelin Stellar Contracts Code Quality Checklist. Use this skill whenever the user wants to audit, review, or improve code quality of a Stellar/Soroban contract or library module, or mentions "/code-quality". Triggers on phrases like "check code quality", "review stellar style", "review soroban contract", "fix stellar style".
+description: >
+  Review and (optionally) fix Rust source files against the OpenZeppelin
+  Stellar Contracts Code Quality Checklist. Use this skill whenever the user
+  wants to audit, review, or improve code quality of a Stellar/Soroban
+  contract or library module, or mentions "/code-quality". Triggers on
+  phrases like "check code quality", "review stellar style", "review soroban
+  contract", "fix stellar style".
+user_invocable: true
 ---
 
 # OpenZeppelin Stellar Contracts — Code Quality Checklist
@@ -62,7 +69,7 @@ partial reviews.
 
 Walk the file set against **two** reference points:
 
-1. **The rules in [`GUIDELINES.md`](../../../GUIDELINES.md).** These are the codified
+1. **The rules in [`GUIDELINES.md`](../../GUIDELINES.md).** These are the codified
    conventions — explicit, named, and stable.
 2. **The closest existing sibling in the repo.** For each file under
    review, pick the most relevant established counterpart and read it
@@ -117,18 +124,18 @@ If the list is empty, say so plainly and stop:
 ### 5. Apply fixes
 
 Use the `Edit` tool. After all edits, run the formatter and clippy from the repo root, with the
-commands in [`CONTRIBUTING.md`](../../../CONTRIBUTING.md#a-typical-workflow): the formatter
+commands in [`CONTRIBUTING.md`](../../CONTRIBUTING.md#a-typical-workflow): the formatter
 without `-- --check`, so that it rewrites the files, and clippy with `--package <name>`.
 
 Both must succeed. If clippy reports a warning the skill cannot reasonably
 fix on its own, stop and escalate to the user. Do not paper it over with
 `#[allow(...)]` — that is itself a violation (see "Linting and formatting" in
-[`GUIDELINES.md`](../../../GUIDELINES.md#linting-and-formatting)).
+[`GUIDELINES.md`](../../GUIDELINES.md#linting-and-formatting)).
 
 ### 6. Build, test, doc
 
 Run the WASM release build, the tests and the documentation check for the package, with the
-commands in [`CONTRIBUTING.md`](../../../CONTRIBUTING.md#a-typical-workflow).
+commands in [`CONTRIBUTING.md`](../../CONTRIBUTING.md#a-typical-workflow).
 
 CI enforces the coverage threshold listed there. If a fix removes test coverage, restore it
 before finishing.
@@ -141,5 +148,5 @@ or no violations), there is nothing to summarise — say so and stop.
 ## Important notes
 
 - Commits follow the
-  [commit and PR conventions](../../../CONTRIBUTING.md#commit-and-pr-conventions) of
+  [commit and PR conventions](../../CONTRIBUTING.md#commit-and-pr-conventions) of
   `CONTRIBUTING.md`.

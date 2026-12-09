@@ -16,7 +16,7 @@ Use the toolchain versions in [`README.md`](README.md#usage) and the commands in
 `GUIDELINES.md` and `ARCHITECTURE.md` before submitting it.
 
 For a local code-quality review, run `/code-quality` in Claude Code. Codex and other agents should
-read and follow [the same procedure](.claude/skills/code-quality/SKILL.md) when asked to review
+read and follow [the same procedure](.claude/commands/code-quality.md) when asked to review
 code quality. The procedure reads the documents above instead of defining another set of
 conventions.
 
