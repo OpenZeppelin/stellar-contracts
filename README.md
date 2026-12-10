@@ -48,6 +48,8 @@ Refer to the [OpenZeppelin for Stellar Contracts](https://docs.openzeppelin.com/
 ## Docs
 We have a [documentation website](https://docs.openzeppelin.com/stellar-contracts/) explaining the high-level concepts of the library. You can find code-specific inline documentation in the source code, or alternatively you can locally generate the documentation using the `cargo doc --no-deps --lib --open` command, which will generate the documentation and open it using your default browser.
 
+**AI agents:** [`AGENTS.md`](AGENTS.md) is the entry point for contributing with an agent, and [`llms.txt`](llms.txt) for integrating this library into a downstream project.
+
 
 ## Setup
 
@@ -103,8 +105,7 @@ OpenZeppelin Stellar Soroban Contracts are released under the [MIT LICENSE](LICE
 
 ## Coding Standards
 
-We try to follow the idiomatic Rust style, and enforce `clippy` and `cargo fmt` checks in CI.
-The detailed rules are defined in the [.rustfmt.toml](./rustfmt.toml) and [.clippy.toml](./clippy.toml) files.
+The coding conventions are in [`GUIDELINES.md`](GUIDELINES.md).
 
 
 ## Contributing

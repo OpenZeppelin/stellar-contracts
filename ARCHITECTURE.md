@@ -464,16 +464,3 @@ The `main.nr` files in `gadgets/` and `<operation>/` are both Noir circuit entry
 | Compile a single circuit        | `nargo compile --package circuit_<name>`          |
 
 Build output (`target/`) and `Prover.toml` are gitignored. Four kinds of generated file are committed: `constraints.baseline`, `vks/*.vk.json`, `vks/*.vk.bin`, and `lib/testdata/*.json`. CI regenerates the baseline and the verification keys and fails when they differ from the committed ones; `nargo test` checks the test vectors against the primitives.
-
-## Code Conventions
-
-- We are strictly following `cargo fmt` and `cargo clippy` rules
-- We prefer to use declarative code over imperative code
-- We aim for the most idiomatic Rust code
-
-## AI Usage Guidelines
-
-- Follow code conventions and folder structure
-- Use existing types/functions when possible
-- Avoid introducing new dependencies without justification
-- Always prefer declarative over imperative code where applicable

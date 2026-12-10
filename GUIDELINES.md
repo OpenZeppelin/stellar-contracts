@@ -3,16 +3,22 @@
 Library of audited Soroban smart-contract building blocks for the Stellar
 network. Contracts target `wasm32v1-none`; library crates are `no_std`.
 
-## Rules
-
 The rules below are derived from existing modules in `packages/access`,
 `packages/contract-utils`, `packages/tokens`, and `packages/governance`.
 Those packages are the source of truth — a "violation" only counts if the
 existing code consistently follows the opposite pattern. When two
-established modules disagree, surface the discrepancy in the report rather
-than picking a winner.
+established modules disagree, surface the discrepancy rather than picking a winner.
 
-### Module file layout
+## Code conventions
+
+We try to follow the idiomatic Rust style, and enforce `clippy` and `cargo fmt` checks in CI.
+The detailed rules are defined in the [.rustfmt.toml](rustfmt.toml) and [.clippy.toml](clippy.toml) files.
+
+- We are strictly following `cargo fmt` and `cargo clippy` rules
+- We prefer to use declarative code over imperative code
+- We aim for the most idiomatic Rust code
+
+## Module file layout
 
 A library module that owns state lives in its own directory and follows
 this shape:
@@ -59,7 +65,7 @@ A package crate's top-level `lib.rs` is `#![no_std]` and contains only
 An example crate's top-level `lib.rs` is `#![no_std] #![allow(dead_code)]`
 followed by `mod contract;` and `#[cfg(test)] mod test;`.
 
-### Naming
+## Naming
 
 - **Errors**: PascalCase variants in a `#[contracterror]` enum named
   `<Module>Error` (`FungibleTokenError`, `AccessControlError`,
@@ -99,7 +105,7 @@ followed by `mod contract;` and `#[cfg(test)] mod test;`.
   contract's `#[contractimpl] impl <Contract> { ... }` block, and take
   `e: &Env` as the first parameter.
 
-### Module & package
+## Module & package
 
 - Crate name: `stellar-<scope>` (`stellar-access`, `stellar-tokens`).
   Internal Rust module names are snake_case.
@@ -118,7 +124,7 @@ followed by `mod contract;` and `#[cfg(test)] mod test;`.
 - Workspace-level dependencies are pulled in with `{ workspace = true }` —
   no inline versions in member `Cargo.toml` files.
 
-### Imports
+## Imports
 
 - `rustfmt.toml` sets `imports_granularity = "Crate"` and
   `group_imports = "StdExternalCrate"`. Hand-written import blocks must fit
@@ -131,11 +137,11 @@ followed by `mod contract;` and `#[cfg(test)] mod test;`.
 - Wildcard imports (`use foo::bar::*;`) are not used anywhere in the
   codebase.
 
-### `Super` keyword
+## `Super` keyword
 
 - `super` keyword is frowned upon and should be avoided for the sake of full concrete path, both in code and in inline documentation. Use the full path always instead of `super`.
 
-### Errors and panics
+## Errors and panics
 
 - Always raise contract errors with `panic_with_error!(e, EnumName::Variant)`.
   Bare `panic!`, `unreachable!`, and `unwrap()` are violations in non-test
@@ -153,7 +159,7 @@ followed by `mod contract;` and `#[cfg(test)] mod test;`.
   `# Security Warning`. Skip any section that doesn't apply, but do not
   reorder them.
 
-### Events
+## Events
 
 - All events are defined with `#[contractevent]` and
   `#[derive(Clone, Debug, Eq, PartialEq)]`. Topic fields are tagged
@@ -177,7 +183,7 @@ followed by `mod contract;` and `#[cfg(test)] mod test;`.
   /// * data - `[amount: i128]`
   ```
 
-### Storage and TTL
+## Storage and TTL
 
 - Three storage tiers, each with a clear purpose:
   - **`instance`** — contract-wide singletons that live as long as the
@@ -239,7 +245,7 @@ followed by `mod contract;` and `#[cfg(test)] mod test;`.
   missing read is only correct for required setup data (metadata, admin)
   where absence is a real error.
 
-### Functions and authorization
+## Functions and authorization
 
 - All public library functions take `e: &Env` as the first parameter, then
   borrowed `&Address` arguments. Trait methods exposed to contracts take
@@ -263,7 +269,7 @@ followed by `mod contract;` and `#[cfg(test)] mod test;`.
   `# Security Warning` block in their docs explaining the missing check
   and naming the recommended caller context.
 
-### Macros
+## Macros
 
 - The macros in `stellar-macros` are the canonical way to express access
   control on contract entry points:
@@ -282,7 +288,7 @@ followed by `mod contract;` and `#[cfg(test)] mod test;`.
   first argument to be `Env` or `&Env`. Putting another argument first is
   the most common bug.
 
-### Traits and contract types
+## Traits and contract types
 
 Token-style traits use an associated type to enforce mutually-exclusive
 extensions at compile time:
@@ -323,7 +329,7 @@ pub trait FungibleToken {
   containing `__constructor` and any helpers that aren't part of a trait).
   Reversing this is a violation.
 
-### Documentation
+## Documentation
 
 - Triple-slash `///` for items rendered in rustdoc; double-slash `//` for
   inline notes. JavaDoc-style `/** */` is not used.
@@ -343,7 +349,7 @@ pub trait FungibleToken {
   When a public item is renamed, every `[`OldName`]` reference in
   docstrings must be updated.
 
-### Testing
+## Testing
 
 - Tests live in a `test.rs` file alongside the module they exercise, gated
   behind `#[cfg(test)] mod test;` in the parent `mod.rs` (or `lib.rs` for
@@ -379,7 +385,7 @@ pub trait FungibleToken {
 - Coverage threshold is 90% (`cargo llvm-cov --fail-under-lines 90`). New
   public functions without test coverage are a violation.
 
-### Architecture and style
+## Architecture and style
 
 - **Reads are free; writes are expensive.** Optimise for fewer writes,
   not fewer reads. A read-then-decide-then-write pattern is preferred over
@@ -402,11 +408,18 @@ pub trait FungibleToken {
   / values rather than calling `transfer::*` internally. The caller
   decides what to do with the result.
 
-### Lint suppression
+## Lint suppression
 
 - `#[allow(...)]` attributes silencing clippy or compiler warnings are a
   violation. Every warning should be resolved by fixing the underlying
   code.
 - If a warning genuinely cannot be addressed (e.g. an upstream
   `soroban-sdk` macro emits something unavoidable), stop and escalate to
-  the user instead of suppressing.
+  the maintainers instead of suppressing.
+
+## AI usage guidelines
+
+- Follow code conventions and folder structure
+- Use existing types/functions when possible
+- Avoid introducing new dependencies without justification
+- Always prefer declarative over imperative code where applicable

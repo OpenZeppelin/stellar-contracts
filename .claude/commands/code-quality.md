@@ -69,7 +69,7 @@ partial reviews.
 
 Walk the file set against **two** reference points:
 
-1. **The rules in [`GUIDELINES.md`](../../GUIDELINES.md#rules).** These are the codified
+1. **The rules in [`GUIDELINES.md`](../../GUIDELINES.md).** These are the codified
    conventions — explicit, named, and stable.
 2. **The closest existing sibling in the repo.** For each file under
    review, pick the most relevant established counterpart and read it
