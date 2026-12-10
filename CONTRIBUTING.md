@@ -72,7 +72,7 @@ The single source of truth for how changes land — humans and agents follow the
 
     ```sh
     git add .
-    git commit "Fix some bug short description #123"
+    git commit -m "fix: some bug short description #123"
     git push origin fix/some-bug-short-description-#123
     ```
 

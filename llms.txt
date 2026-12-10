@@ -9,6 +9,9 @@ in the URL with the installed tag (for example `v1.2.0`), since install instruct
 versions differ between releases; for audits, always use the current index below — reports are
 published after releases, and each row names the commit and scope it covers.
 
+Tags up to `v0.9.0-rc.1` predate this layout: they have `Architecture.md` instead of
+`ARCHITECTURE.md` and no `GUIDELINES.md`.
+
 ## Start here
 
 - [README.md](https://raw.githubusercontent.com/OpenZeppelin/stellar-contracts/main/README.md): overview,
