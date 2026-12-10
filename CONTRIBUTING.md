@@ -68,7 +68,7 @@ The single source of truth for how changes land — humans and agents follow the
     git checkout -b fix/some-bug-short-description-#123
     ```
 
-3. Make your changes, add your files, update documentation ([see Documentation section](#documentation)), commit, and push to your fork.
+3. Make your changes, add your files, update documentation ([see Documentation section](GUIDELINES.md#documentation)), commit, and push to your fork.
 
     ```sh
     git add .

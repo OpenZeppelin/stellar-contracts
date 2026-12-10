@@ -34,6 +34,9 @@ If a package is new, or about to be published for the first time, add it to
 `publish-crates.yml`: a publish step after the crates it depends on, and a dry-run step (or a
 `# Skipped:` note if it depends on unpublished workspace versions).
 
+In [`CHANGELOG.md`](CHANGELOG.md), rename `## Unreleased` to the new version and add an empty
+`## Unreleased` above it.
+
 Open the PR.
 
 ### Version bump
