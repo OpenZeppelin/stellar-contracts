@@ -3,29 +3,36 @@
 Start here when contributing to this repository with an AI coding agent. The rules live in the
 same files that human contributors use:
 
-- [`GUIDELINES.md`](GUIDELINES.md) — coding conventions, testing, linting and documentation.
-- [`ARCHITECTURE.md`](ARCHITECTURE.md) — repository layout, design decisions and constraints;
-  read this first for context.
-- [`CONTRIBUTING.md`](CONTRIBUTING.md) — contribution process, build and test commands, coverage
-  gate, and commit and PR conventions.
+- [`GUIDELINES.md`](GUIDELINES.md) — repository map, commands, coding conventions and testing.
+- [`ARCHITECTURE.md`](ARCHITECTURE.md) — in-depth design doc — read this first for context.
+- [`CONTRIBUTING.md`](CONTRIBUTING.md) — workflow, PR rules, AI-usage policy.
+- [`RELEASING.md`](RELEASING.md) — release process.
 
-## Build, test and review
+## Slash commands
 
-Use the toolchain versions in [`README.md`](README.md#usage) and the commands in
-[`CONTRIBUTING.md`](CONTRIBUTING.md#a-typical-workflow). Review changed code against
-`GUIDELINES.md` and `ARCHITECTURE.md` before submitting it.
+- `/code-quality` — review the current package/file against the full
+  checklist. Lists violations and offers to apply fixes (all, a subset,
+  or none), then runs `cargo +nightly fmt` / `cargo clippy` /
+  `cargo test`. Local maintainer tool — not wired into CI. See
+  `.claude/commands/code-quality.md`.
+- `/release` — the full release, step by step with confirmation: READMEs,
+  version bump, audit report, docs site, GitHub release (tag + crates.io
+  publish), Wizard, skill upkeep. See `.claude/commands/release.md`.
+- `/version-bump` — README and `Cargo.toml` version bump plus lockfile
+  refresh. Steps 1–2 of `/release`. See `.claude/commands/version-bump.md`.
 
-For a local code-quality review, run `/code-quality` in Claude Code. Codex and other agents should
-read and follow [the same procedure](.claude/commands/code-quality.md) when asked to review
-code quality. The procedure reads the documents above instead of defining another set of
-conventions.
+## Working on contributions
 
-## Releasing
+`CONTRIBUTING.md` is the canonical reference for the human workflow,
+including the **start-with-an-issue** rule and the explicit AI-usage
+policy. Two points worth reinforcing:
 
-Maintainers cut releases as described in [`RELEASING.md`](RELEASING.md). In Claude Code,
-`/release` and `/version-bump` walk through that process step by step; other agents follow the
-same procedures in [`.claude/commands/release.md`](.claude/commands/release.md) and
-[`.claude/commands/version-bump.md`](.claude/commands/version-bump.md).
+- New features need a discussed issue first. PRs without an associated
+  issue may be redirected.
+- AI output is a first draft. Treat it that way: read every line, run
+  `cargo +nightly fmt`, `cargo clippy`, and `cargo test` locally before
+  opening a PR. The maintainers close low-effort, unreviewed AI submissions
+  without detailed review.
 
 ## Using the library
 

@@ -44,9 +44,8 @@ Beyond the root guide's conventions:
 Run from `circuits/`; CI is `.github/workflows/noir.yml`. There is no `nargo fmt` step and no formatter config.
 
 ```bash
-nargo check && nargo test          # type-check the workspace, run all tests
+nargo check && nargo test
 nargo info                          # per-package constraint counts
-nargo compile --package circuit_<name>  # compile a single circuit
 ./scripts/extract_vks.sh            # regenerate vks/*.vk.json
 ./scripts/build_vk_bins.sh          # regenerate vks/*.vk.bin
 ./scripts/check_witness_lookups.sh  # no witness reaches a lookup table

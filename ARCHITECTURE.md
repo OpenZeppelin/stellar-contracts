@@ -1,20 +1,14 @@
-# Architecture
+# OpenZeppelin Stellar Contracts Architecture
 
-The design decisions behind OpenZeppelin Stellar Soroban Contracts and the reasoning that holds them together. This document answers **why** the library is shaped the way it is. For **how** to write code that fits — naming, ordering, idioms — see [`GUIDELINES.md`](GUIDELINES.md).
-
-It is read by humans and by AI agents alike, to ground design choices in this project's constraints rather than generic patterns.
+This document outlines the architectural design and structure of the OpenZeppelin Stellar Contracts library, a comprehensive collection of smart contracts for the Stellar network built using the Soroban SDK.
 
 ## Overview
 
-OpenZeppelin Stellar Soroban Contracts is a library of audited Soroban smart-contract building blocks for the Stellar network, a comprehensive collection of smart contracts built using the Soroban SDK.
+The OpenZeppelin Stellar Contracts library follows a modular, trait-based architecture that promotes code reusability, extensibility, and maintainability. The architecture is designed to provide both high-level convenience functions and low-level granular control, allowing developers to choose the appropriate level of abstraction for their use cases.
 
-The library follows a modular, trait-based architecture that promotes code reusability, extensibility, and maintainability. The architecture is designed to provide both high-level convenience functions and low-level granular control, allowing developers to choose the appropriate level of abstraction for their use cases.
+## Project Structure
 
-Contracts compile to `wasm32v1-none`, and the library crates are `no_std` (see [Constraints and non-goals](#constraints-and-non-goals)).
-
-## Repository layout
-
-```text
+```
 stellar-contracts/
 ├── packages/                    # Core library packages
 │   ├── access/                  # Role-based access controls and ownable patterns
@@ -43,15 +37,13 @@ stellar-contracts/
 └── audits/                      # Security audit reports
 ```
 
-`examples/` holds one example crate per feature. What goes into each file of a module, and in which order, is specified in [`GUIDELINES.md`](GUIDELINES.md#layout-and-section-ordering).
+## Core Architectural Principles
 
-## Core design principles
-
-### Trait-based design with associated types
+### 1. Trait-Based Design with Associated Types
 
 The library extensively uses Rust traits to define standard interfaces and behaviors, with a sophisticated approach to enable method overriding, and enforce mutually exclusive extensions through associated types:
 
-#### Enforcing mutually exclusive extensions
+#### Enforcing Mutually Exclusive Extensions
 
 One of the most sophisticated aspects of this architecture is how it prevents incompatible extensions from being used together. This is achieved through **associated types** and **trait bounds**:
 
@@ -72,7 +64,7 @@ pub struct Enumerable;  // For enumeration features
 pub struct Consecutive; // For batch minting optimization
 ```
 
-#### Extension trait constraints
+#### Extension Trait Constraints
 
 Extensions are constrained to specific contract types using associated type bounds:
 
@@ -90,7 +82,7 @@ trait NonFungibleConsecutive: NonFungibleToken<ContractType: ConsecutiveContract
 
 `EnumerableContractType` and `ConsecutiveContractType` are marker traits implemented by `Enumerable` and `Consecutive` and by the curated combinations that include them (`EnumerableVotes`, `ConsecutiveVotes`).
 
-#### Mutual exclusivity enforcement
+#### Mutual Exclusivity Enforcement
 
 This design makes it **impossible** to implement conflicting extensions:
 
@@ -113,7 +105,7 @@ impl NonFungibleEnumerable for MyContract {
 //      ^^^ error[E0277]: `Enumerable` cannot be combined with `Consecutive` in a `Compose` list
 ```
 
-#### Override mechanism through `ContractOverrides`
+#### Override Mechanism Through ContractOverrides
 
 > **Note:** `ContractOverrides` (and its siblings such as `BurnableOverrides`)
 > are internal plumbing of the library. Contract
@@ -153,10 +145,10 @@ impl ContractOverrides for Consecutive {
 }
 ```
 
-#### Minting through the contract type
+#### Minting Through the Contract Type
 
-Minting is not part of any public trait, because no single
-`mint` signature fits every contract type. The contract type decides what the underlying primitive
+Minting is not part of any public trait, because no single `mint` signature
+fits every contract type. The contract type decides what the underlying primitive
 does: `TotalSupply` also increases the supply counter, `Capped` also checks the
 cap, `FungibleVotes` also moves voting units, `Enumerable` also records the token
 in its enumeration lists, and so on.
@@ -198,7 +190,7 @@ the checked promise that each contract type has these primitives with these
 exact signatures, and the path for library code that is generic over the
 contract type. Like `ContractOverrides`, contract authors never name them.
 
-#### Benefits of this approach
+#### Benefits of This Approach
 
 1. **Compile-Time Safety**: Incompatible extensions cannot be combined
 2. **Zero Runtime Overhead**: All dispatch is resolved at compile time
@@ -208,27 +200,23 @@ contract type. Like `ContractOverrides`, contract authors never name them.
 
 This pattern represents a novel solution to the challenge of providing both type safety and developer ergonomics in a trait-based extension system, avoiding the need for runtime checks or complex generic constraints.
 
-### Dual-layer architecture
+### 2. Dual-Layer Architecture
 
 The library provides two levels of abstraction:
 
-#### High-level functions
-
+#### High-Level Functions
 - Include all necessary checks, verifications, and authorizations
 - Handle state-changing logic and event emissions automatically
 - Provide secure defaults and comprehensive error handling
 - Ideal for standard use cases and rapid development
 
-#### Low-level functions
-
+#### Low-Level Functions
 - Offer granular control for custom workflows
 - Require manual handling of verifications and authorizations
 - Enable composition of complex business logic
 - Suitable for advanced use cases requiring customization
 
-The rule each half has to follow is in [`GUIDELINES.md`](GUIDELINES.md#authorization).
-
-### Modular extension system
+### 3. Modular Extension System
 
 The architecture supports optional extensions that can be mixed and matched. Below is the list of the extensions for the Fungible Token:
 
@@ -240,66 +228,9 @@ The architecture supports optional extensions that can be mixed and matched. Bel
 - **Votes**: Voting power tracking for governance
 - **Vault**: Asset deposit/withdrawal with share tokenization
 
-## Contract implementation patterns
+## Storage Architecture
 
-### Base implementation pattern
-
-```rust
-#[contract]
-pub struct MyToken;
-
-#[contractimpl(contracttrait)]
-impl FungibleToken for MyToken {
-    // `Compose` determines the base type of the token; the extension traits
-    // the contract implements decide which entry points it exposes. The rule
-    // for the list follows from that: an entry has to be listed when it
-    // changes the base type, and may be listed or left out otherwise.
-    // *Overriding* extensions change the base behavior and compete for the
-    // single `ContractType` slot, so `Compose` must resolve them; *additive*
-    // ones (e.g. `Burnable`) change nothing and override nothing, so listing
-    // them is optional: the entry is ignored by the resolution, and the
-    // extension is enabled by implementing its trait, listed or not. The
-    // same holds for `TotalSupply` next to a contract type that already
-    // tracks the supply (`RWA`, `Vault`, `Capped`), while next to `AllowList`
-    // or `BlockList` it changes the type and has to be listed. Accepting the
-    // optional entries unifies the developer experience: developers can list
-    // every extension they use and never have to figure out which ones
-    // change the type.
-    type ContractType = Compose<(Base,)>;
-    // The macro fills in every method body, no manual overrides needed.
-    // Alternatively, custom overrides can be provided here (optional)
-}
-```
-
-### Extension composition pattern
-
-```rust
-#[contractimpl(contracttrait)]
-impl FungibleBurnable for MyToken {
-    // Empty body: burn / burn_from are provided by the macro.
-}
-
-#[contractimpl(contracttrait)]
-impl Pausable for MyToken {
-    // Pausable functionality
-}
-```
-
-### Macros as helpers
-
-The library provides macros to improve clarity of the code by annotating the function instead of having the business logic inside the function as a regular code to improve the DevX (i.e. `#[only_owner]`, `#[when_not_paused]`)
-
-#### Principles for introducing new macros
-
-- The reduction in boilerplate must justify the added complexity of a new domain-specific language (DSL).
-- Macros should be intuitive: developers should be able to adopt them with minimal reference to documentation; a couple of clear examples should suffice.
-- Whenever possible, the logic abstracted by the macro should remain transparent and debuggable, for example by using cargo expand to inspect the generated code. To elaborate more on this: the newly introduced macro should preferably not work directly with other heavy proc macros, since the expanded code will be intertwined with the expanded code of the other macros, and will be much harder to inspect and debug.
-
-Which macro to pick for a given function is specified in [`GUIDELINES.md`](GUIDELINES.md#macros).
-
-## State and storage model
-
-### Storage key design
+### Storage Key Design
 
 The library uses a structured approach to storage keys:
 
@@ -312,14 +243,12 @@ pub enum FungibleStorageKey {
 }
 ```
 
-### TTL management
+### TTL Management:
 
 This library handles extension of storage entries to prevent expiration, except from `instance` storage entry.
 Extending the `instance` storage entries is the responsibility of the contract developer.
 
-Which storage tier a piece of state belongs to, the patterns a module follows to extend the TTL of the entries it owns, and what the library offers for the `instance` TTL are specified in [`GUIDELINES.md`](GUIDELINES.md#storage-and-ttl).
-
-## Error codes
+## Error Codes
 
 A failed invocation reports `Error(Contract, #N)`, and the code alone does not say which contract in the call tree raised it. Every `#[contracterror]` code in `packages/` is therefore unique across the workspace, and each package owns a disjoint range:
 
@@ -381,9 +310,64 @@ Within its package's range, each enum owns a block:
 
 A new variant takes the next free code in its enum's block, and a new enum takes the next free block in its package's range. An enum whose block is full continues in the next free block of its package's range, and that block is added to the enum's row above. `.github/scripts/check_error_codes.py` runs in CI and fails when two enums share a code.
 
-## Standards compatibility
+## Contract Implementation Patterns
 
-### SEP-41 compliance
+### 1. Base Implementation Pattern
+
+```rust
+#[contract]
+pub struct MyToken;
+
+#[contractimpl(contracttrait)]
+impl FungibleToken for MyToken {
+    // `Compose` determines the base type of the token; the extension traits
+    // the contract implements decide which entry points it exposes. The rule
+    // for the list follows from that: an entry has to be listed when it
+    // changes the base type, and may be listed or left out otherwise.
+    // *Overriding* extensions change the base behavior and compete for the
+    // single `ContractType` slot, so `Compose` must resolve them; *additive*
+    // ones (e.g. `Burnable`) change nothing and override nothing, so listing
+    // them is optional: the entry is ignored by the resolution, and the
+    // extension is enabled by implementing its trait, listed or not. The
+    // same holds for `TotalSupply` next to a contract type that already
+    // tracks the supply (`RWA`, `Vault`, `Capped`), while next to `AllowList`
+    // or `BlockList` it changes the type and has to be listed. Accepting the
+    // optional entries unifies the developer experience: developers can list
+    // every extension they use and never have to figure out which ones
+    // change the type.
+    type ContractType = Compose<(Base,)>;
+    // The macro fills in every method body, no manual overrides needed.
+    // Alternatively, custom overrides can be provided here (optional)
+}
+```
+
+### 2. Extension Composition Pattern
+
+```rust
+#[contractimpl(contracttrait)]
+impl FungibleBurnable for MyToken {
+    // Empty body: burn / burn_from are provided by the macro.
+}
+
+#[contractimpl(contracttrait)]
+impl Pausable for MyToken {
+    // Pausable functionality
+}
+```
+
+### 3. Macros As Helpers
+
+The library provides macros to improve clarity of the code by annotating the function instead of having the business logic inside the function as a regular code to improve the DevX (i.e. `#[only_owner]`, `#[when_not_paused]`)
+
+#### Principles for Introducing New Macros
+
+- The reduction in boilerplate must justify the added complexity of a new domain-specific language (DSL).
+- Macros should be intuitive: developers should be able to adopt them with minimal reference to documentation; a couple of clear examples should suffice.
+- Whenever possible, the logic abstracted by the macro should remain transparent and debuggable, for example by using cargo expand to inspect the generated code. To elaborate more on this: the newly introduced macro should preferably not work directly with other heavy proc macros, since the expanded code will be intertwined with the expanded code of the other macros, and will be much harder to inspect and debug.
+
+## Integration Architecture
+
+### SEP-41 Compliance
 
 The library ensures full compatibility with SEP-41 (Stellar Enhancement Proposal 41) for fungible tokens:
 
@@ -392,14 +376,14 @@ The library ensures full compatibility with SEP-41 (Stellar Enhancement Proposal
 - Event emission standards
 - Error handling conventions
 
-### Cross-ecosystem compatibility
+### Cross-Ecosystem Compatibility
 
 Designed to mirror familiar standards:
 
 - **ERC-20 Similarity**: Familiar interface for Ethereum developers
 - **Stellar Asset Contract Compatibility**: Seamless integration with existing Stellar infrastructure
 
-### NFT standard compatibility
+### NFT Standard Compatibility
 
 The non-fungible token implementation is designed to be compatible with existing NFT standards while leveraging Stellar's unique capabilities:
 
@@ -414,22 +398,28 @@ The non-fungible token implementation is designed to be compatible with existing
   - Compatible with the broader Stellar ecosystem
   - Designed for cross-chain interoperability
 
-## Performance considerations
+## Performance Considerations
 
 - **Read operations are free in Stellar**: this means when designing the contract, the main goal is to minimize the write operations. We can be generous with read operations.
 - **Computation is generally cheap in Stellar**: having clean code, that is maintainable, readable, and optimized for the developer experience is a higher priority than squeezing every last bit of performance out of the contract. Optimization whenever possible, is still our goal, but not at the cost of developer experience. A good balance can be seen in `enumerable` and `consecutive` extensions designs. These extensions have taken costs into consideration, have optimal code that minimizes the gas usage, yet provides clean and maintainable code that is easy to understand and debug.
 
-The coding rules that follow from this cost model are in [`GUIDELINES.md`](GUIDELINES.md#cost-model-and-style).
+## Testing Architecture
 
-## Testing architecture
+### Comprehensive Test Coverage
 
 - **Unit Tests**: Individual function testing
 - **Integration Tests**: Cross-module interaction testing
 - **Property-Based Testing**: Invariant verification
 
-The testing conventions are in [`GUIDELINES.md`](GUIDELINES.md#testing). The commands are in [`CONTRIBUTING.md`](CONTRIBUTING.md#a-typical-workflow), and the coverage gate is in its [code quality standards](CONTRIBUTING.md#code-quality-standards).
+## Deployment Architecture
 
-## Noir circuits
+### WASM Compilation
+
+- **Target**: `wasm32v1-none`
+- **Optimization**: Release builds with size optimization
+- **No-std Environment**: Minimal runtime footprint
+
+## Noir Circuits
 
 Packages that require zero-knowledge proofs (currently `confidential/`) ship Noir circuits alongside the Soroban contract. Noir is compiled by `nargo`, not `cargo`, and its packages are described by `Nargo.toml`, so the Noir tree forms its own workspace independent of the Cargo workspace — nothing in `Cargo.toml` references it and nothing inside the Noir tree references `Cargo.toml`.
 
@@ -464,15 +454,26 @@ The `main.nr` files in `gadgets/` and `<operation>/` are both Noir circuit entry
 - **Gadget `main`s** are measurement-only. Each one wraps a single lib primitive in the smallest circuit that exercises it, so `nargo info` can report per-primitive constraint costs. A Noir `bin` package has exactly one `fn main`, and `nargo info` only measures `main`. Per-primitive constraint counts therefore require one `bin` package per primitive. The alternative (one gadget that calls every primitive in sequence) collapses everything into a single combined number and loses the per-primitive breakdown the constraint baseline depends on.
 - **Operation `main`s** *are* the production circuits — one per proof type (in `confidential/`: register, withdraw, transfer, set_spender, spender_transfer, clawback, recover). They consume on-chain state as public inputs and enforce the constraint set that the wrapper contract relies on.
 
+### Commands
+
+| Task                            | Command (run from `packages/<package>/circuits/`) |
+| :------------------------------ | :------------------------------------------------ |
+| Type-check the workspace        | `nargo check`                                     |
+| Run all tests                   | `nargo test`                                      |
+| Per-primitive constraint counts | `nargo info`                                      |
+| Compile a single circuit        | `nargo compile --package circuit_<name>`          |
+
 Build output (`target/`) and `Prover.toml` are gitignored. Four kinds of generated file are committed: `constraints.baseline`, `vks/*.vk.json`, `vks/*.vk.bin`, and `lib/testdata/*.json`. CI regenerates the baseline and the verification keys and fails when they differ from the committed ones; `nargo test` checks the test vectors against the primitives.
 
-The `nargo` commands are run from `packages/<package>/circuits/`; for the confidential package they are listed, with the rules for changing circuits, in [`packages/confidential/AGENTS.md`](packages/confidential/AGENTS.md#noir-circuits).
+## Code Conventions
 
-## Constraints and non-goals
+- We are strictly following `cargo fmt` and `cargo clippy` rules
+- We prefer to use declarative code over imperative code
+- We aim for the most idiomatic Rust code
 
-- **Target**: `wasm32v1-none`
-- **Optimization**: Release builds with size optimization
-- **No-std Environment**: Minimal runtime footprint
-- **`instance` TTL is not managed by the library** (see [TTL management](#ttl-management)).
-- **Minting is not part of any public trait** (see [Minting through the contract type](#minting-through-the-contract-type)).
-- **No 1-to-1 mapping with other OpenZeppelin libraries.** The library follows the conventions and patterns of the other OpenZeppelin libraries where it can, but differences in the Stellar/Soroban architecture and capabilities mean that some features and implementations differ from their counterparts in other ecosystems.
+## AI Usage Guidelines
+
+- Follow code conventions and folder structure
+- Use existing types/functions when possible
+- Avoid introducing new dependencies without justification
+- Always prefer declarative over imperative code where applicable
