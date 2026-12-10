@@ -17,7 +17,7 @@ Ask for: the new version (`-rc.N` means RC), the release line (`main`, or a patc
 ## Checklist
 
 ```text
-[ ] 1. Update READMEs and ARCHITECTURE.md
+[ ] 1. Update READMEs, ARCHITECTURE.md and llms.txt
 [ ] 2. Bump the version and refresh the Cargo.lock files
 [ ] 3. Add the audit report to audits/
 [ ] 4. Update docs.openzeppelin.com
@@ -82,7 +82,7 @@ List what didn't match the skills during this run: moved files, changed conventi
 ### 1. Docs
 
 - READMEs: update every `"=OLD"` pin of a `stellar-*` crate. Add new packages, modules and examples, and remove deleted ones.
-- New packages also go in the root README. Check `ARCHITECTURE.md` for added or removed modules.
+- New packages also go in the root README and `llms.txt`. Check `ARCHITECTURE.md` for added or removed modules.
 
 ### 2. Cargo.toml
 

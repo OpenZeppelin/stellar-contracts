@@ -125,7 +125,8 @@ If the list is empty, say so plainly and stop:
 
 Use the `Edit` tool. After all edits, run the formatter and clippy from the repo root, with the
 commands in [`CONTRIBUTING.md`](../../CONTRIBUTING.md#a-typical-workflow): the formatter
-without `-- --check`, so that it rewrites the files, and clippy with `--package <name>`.
+without `-- --check`, so that it rewrites the files, and the CI form of clippy
+(`--release --locked`) with `--package <name>`.
 
 Both must succeed. If clippy reports a warning the skill cannot reasonably
 fix on its own, stop and escalate to the user. Do not paper it over with
