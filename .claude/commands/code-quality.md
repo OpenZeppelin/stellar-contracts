@@ -123,15 +123,9 @@ If the list is empty, say so plainly and stop:
 
 ### 5. Apply fixes
 
-Use the `Edit` tool. After all edits, run from the repo root:
-
-```bash
-# Format (NIGHTLY required — rustfmt.toml uses unstable_features)
-cargo +nightly fmt --all
-
-# Clippy with all-targets, warnings as errors
-cargo clippy --release --locked --all-targets --package <name> -- -D warnings
-```
+Use the `Edit` tool. After all edits, run the formatter and clippy from the repo root, with the
+commands in [`CONTRIBUTING.md`](../../CONTRIBUTING.md#a-typical-workflow): the formatter
+without `-- --check`, so that it rewrites the files, and clippy with `--package <name>`.
 
 Both must succeed. If clippy reports a warning the skill cannot reasonably
 fix on its own, stop and escalate to the user. Do not paper it over with
@@ -140,19 +134,11 @@ rule in [`GUIDELINES.md`](../../GUIDELINES.md#lint-suppression)).
 
 ### 6. Build, test, doc
 
-```bash
-# WASM release build — catches no_std and target-specific issues
-stellar contract build --package <name>
+Run the WASM release build, the tests and the documentation check for the package, with the
+commands in [`CONTRIBUTING.md`](../../CONTRIBUTING.md#a-typical-workflow).
 
-# Unit + integration tests
-cargo test --package <name>
-
-# Doc check (no_deps so we don't pull in the world)
-cargo doc --no-deps --package <name>
-```
-
-CI runs `cargo llvm-cov --workspace --fail-under-lines 90`. If a fix
-removes test coverage, restore it before finishing.
+CI enforces the coverage threshold listed there. If a fix removes test coverage, restore it
+before finishing.
 
 ### 7. Report
 
@@ -161,11 +147,9 @@ or no violations), there is nothing to summarise — say so and stop.
 
 ## Important notes
 
-- Never add a `Co-Authored-By` trailer to commits.
-- The PR body must follow the repo's `pull_request_template.md` shape:
-  `Fixes #???` line, a short description, and the `#### PR Checklist`
-  block. Do not invent a "Test plan" section — it is not part of the
-  template.
+- Commits and the PR body follow the
+  [commit and PR conventions](../../CONTRIBUTING.md#commit-and-pr-conventions) of
+  `CONTRIBUTING.md`.
 - When unsure whether a piece of code is "wrong" or just "different", read
   two or three sibling modules first. The library is consistent enough
   that real violations stand out; if a pattern appears in at least one

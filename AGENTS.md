@@ -3,9 +3,11 @@
 Start here when contributing to this repository with an AI coding agent. The rules live in the
 same files that human contributors use:
 
-- [`GUIDELINES.md`](GUIDELINES.md) — repository map, commands, coding conventions and testing.
-- [`ARCHITECTURE.md`](ARCHITECTURE.md) — in-depth design doc — read this first for context.
-- [`CONTRIBUTING.md`](CONTRIBUTING.md) — workflow, PR rules, AI-usage policy.
+- [`GUIDELINES.md`](GUIDELINES.md) — coding conventions, testing, linting and documentation.
+- [`ARCHITECTURE.md`](ARCHITECTURE.md) — repository layout, design decisions and constraints;
+  read this first for context.
+- [`CONTRIBUTING.md`](CONTRIBUTING.md) — contribution process, build and test commands, coverage
+  gate, and commit and PR conventions.
 - [`RELEASING.md`](RELEASING.md) — release process.
 
 ## Slash commands
@@ -20,19 +22,6 @@ same files that human contributors use:
   publish), Wizard, skill upkeep. See `.claude/commands/release.md`.
 - `/version-bump` — README and `Cargo.toml` version bump plus lockfile
   refresh. Steps 1–2 of `/release`. See `.claude/commands/version-bump.md`.
-
-## Working on contributions
-
-`CONTRIBUTING.md` is the canonical reference for the human workflow,
-including the **start-with-an-issue** rule and the explicit AI-usage
-policy. Two points worth reinforcing:
-
-- New features need a discussed issue first. PRs without an associated
-  issue may be redirected.
-- AI output is a first draft. Treat it that way: read every line, run
-  `cargo +nightly fmt`, `cargo clippy`, and `cargo test` locally before
-  opening a PR. The maintainers close low-effort, unreviewed AI submissions
-  without detailed review.
 
 ## Using the library
 

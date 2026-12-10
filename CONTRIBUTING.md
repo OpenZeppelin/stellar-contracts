@@ -42,6 +42,10 @@ The single source of truth for how changes land — humans and agents follow the
 - When you make a user-facing change, record it in [`CHANGELOG.md`](CHANGELOG.md) under
   `## Unreleased`, grouped by change type (`### Added` / `Changed` / `Fixed` / ...), following
   [Keep a Changelog](https://keepachangelog.com/), and reference the PR number.
+- The PR body must follow the repo's `pull_request_template.md` shape:
+  `Fixes #???` line, a short description, and the `#### PR Checklist`
+  block. Do not invent a "Test plan" section — it is not part of the
+  template.
 
 ## A typical workflow
 
@@ -84,12 +88,23 @@ The single source of truth for how changes land — humans and agents follow the
     # run linter
     cargo clippy --all-targets --all-features -- -D warnings
 
-    # run formatter
+    # run formatter (NIGHTLY required — rustfmt.toml uses unstable_features)
     cargo +nightly fmt --all -- --check
 
     # run documentation checks
     cargo doc --all --no-deps
+
+    # Lint (warnings are errors in CI)
+    cargo clippy --release --locked --all-targets -- -D warnings
+
+    # Coverage (CI threshold: 90% line coverage)
+    cargo llvm-cov --workspace --fail-under-lines 90
+
+    # Error codes (CI fails on a code shared by two #[contracterror] enums)
+    python3 .github/scripts/check_error_codes.py
     ```
+
+    When iterating, prefer `--package <name>` to avoid rebuilding the whole workspace.
 
 5. Go to [OpenZeppelin/stellar-contracts](https://github.com/OpenZeppelin/stellar-contracts) in your web browser and issue a new pull request.
     Begin the body of the PR with "Fixes #123" or "Resolves #123" to link the PR to the issue that it is resolving.
@@ -104,8 +119,6 @@ The single source of truth for how changes land — humans and agents follow the
 ## Tests
 
 If you are introducing a new feature, please add a new test to ensure that it works as expected. Unit tests are mandatory for each new feature. If you are unsure about whether to write an integration test, you can wait for the maintainer's feedback.
-
-Test coverage: minimum 90% line coverage required, enforced in CI.
 
 
 ## Use of AI Tools & Code Conventions
