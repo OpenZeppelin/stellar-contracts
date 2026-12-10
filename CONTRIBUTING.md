@@ -82,7 +82,8 @@ The single source of truth for how changes land — humans and agents follow the
     # run tests
     cargo test
 
-    # build (per package; needs stellar-cli >= 25.2.0)
+    # build (per package; plain `cargo build --target wasm32v1-none`
+    # fails since soroban-sdk 28 — spec shaking needs stellar-cli >= 25.2.0)
     stellar contract build --package <name>
 
     # run linter

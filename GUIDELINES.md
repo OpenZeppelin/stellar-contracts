@@ -382,8 +382,8 @@ pub trait FungibleToken {
   code must match the `#[repr(u32)]` value of the expected enum variant.
   String-pattern panics
   (`#[should_panic(expected = "InsufficientBalance")]`) are a violation.
-- Coverage threshold is 90% (`cargo llvm-cov --fail-under-lines 90`). New
-  public functions without test coverage are a violation.
+- New public functions without test coverage are a violation. The coverage
+  threshold is in [`CONTRIBUTING.md`](CONTRIBUTING.md#a-typical-workflow).
 
 ## Architecture and style
 

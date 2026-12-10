@@ -135,8 +135,8 @@ rule in [`GUIDELINES.md`](../../GUIDELINES.md#lint-suppression)).
 
 ### 6. Build, test, doc
 
-Run the WASM release build, the tests and the documentation check for the package, with the
-commands in [`CONTRIBUTING.md`](../../CONTRIBUTING.md#a-typical-workflow).
+Run the WASM release build (it catches `no_std` and target-specific issues), the tests and the
+documentation check for the package, with the commands in [`CONTRIBUTING.md`](../../CONTRIBUTING.md#a-typical-workflow).
 
 CI enforces the coverage threshold listed there. If a fix removes test coverage, restore it
 before finishing.

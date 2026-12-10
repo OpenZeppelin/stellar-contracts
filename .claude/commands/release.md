@@ -49,8 +49,6 @@ Follow [The release PR](../../RELEASING.md#the-release-pr): `version-bump` for s
 1–2, then the audit report for step 3. If a package is new, or about to be published for the
 first time, ask the user which packages should be published.
 
-Open the PR.
-
 ### 4. Update the docs site
 
 Follow [Docs site](../../RELEASING.md#docs-site) through the docs companion skill. Its plan of
@@ -71,8 +69,7 @@ create the draft release.
 Before asking, show the checks in [Publish the release](../../RELEASING.md#publish-the-release).
 Then ask for "yes, publish v<X.Y.Z>".
 
-Publish as that section says. If the publish run fails partway, report which crates were
-published and stop.
+Publish as that section says.
 
 ### 8. Merge the Wizard PR
 

@@ -1,6 +1,6 @@
 # Confidential Token — Agent Guide
 
-Scoped to `packages/confidential/`. The root `AGENTS.md` still applies in full; this file only covers what is specific to this subtree.
+Scoped to `packages/confidential/`. The root `GUIDELINES.md` still applies in full; this file only covers what is specific to this subtree.
 
 ## Orientation
 
