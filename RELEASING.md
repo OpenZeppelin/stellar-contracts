@@ -131,11 +131,17 @@ Check the verifier dependency in `packages/confidential/Cargo.toml` at `RELEASE_
     | jq -r '.versions[] | select(.yanked | not) | .num'
   curl -s -A release-check https://crates.io/api/v1/crates/ultrahonk_soroban_verifier/<V>/dependencies \
     | jq -r '.dependencies[] | select(.crate_id == "soroban-sdk" and .kind == "normal") | .req'
-  gh api repos/NethermindEth/rs-soroban-ultrahonk/compare/<rev>...ultrahonk_soroban_verifier-v<V> \
-    --jq '[.files[] | select(.filename | startswith("crates/ultrahonk-soroban-verifier/src/")) | .filename]'
+  d=$(mktemp -d) && mkdir "$d/crate" "$d/rev"
+  curl -sL -A release-check https://static.crates.io/crates/ultrahonk_soroban_verifier/ultrahonk_soroban_verifier-<V>.crate \
+    | tar -xz -C "$d/crate"
+  curl -sL https://codeload.github.com/NethermindEth/rs-soroban-ultrahonk/tar.gz/<rev> | tar -xz -C "$d/rev"
+  diff -r "$d"/rev/*/crates/ultrahonk-soroban-verifier/src "$d/crate/ultrahonk_soroban_verifier-<V>/src"
+  diff "$d"/rev/*/crates/ultrahonk-soroban-verifier/Cargo.toml \
+    "$d/crate/ultrahonk_soroban_verifier-<V>/Cargo.toml.orig"
   ```
 
-  If no release requires the workspace's soroban-sdk major, the publish waits for one. If the
+  If no release requires the workspace's soroban-sdk major, the publish waits for one. The source
+  matches `rev` when `src/` is identical and the manifests differ at most in `version`. If the
   source differs from `rev`, the new verifier can change the proof system and VK format, so it
   goes through a PR on `main` that moves `rev` and migrates the circuits and VKs as needed.
   Otherwise create `release-confidential-v<X.Y.Z>`
