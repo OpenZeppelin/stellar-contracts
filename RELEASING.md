@@ -122,20 +122,22 @@ skip this step, and so do older lines whose `publish-crates.yml` still publishes
 Check the verifier dependency in `packages/confidential/Cargo.toml` at `RELEASE_SHA`:
 
 - `version` only: dispatch on the tag.
-- `git` and `rev`: list the published verifier versions, take the newest `V` that is
-  semver-compatible with the dependency's `version` (`0.1.1` accepts `0.1.x` only), and check its
-  soroban-sdk requirement:
+- `git` and `rev`: find the newest published verifier `V` that requires the workspace's
+  soroban-sdk major, and check that its verifier source matches `rev`:
 
   ```bash
   curl -s -A release-check https://crates.io/api/v1/crates/ultrahonk_soroban_verifier \
     | jq -r '.versions[] | select(.yanked | not) | .num'
   curl -s -A release-check https://crates.io/api/v1/crates/ultrahonk_soroban_verifier/<V>/dependencies \
     | jq -r '.dependencies[] | select(.crate_id == "soroban-sdk" and .kind == "normal") | .req'
+  gh api repos/NethermindEth/rs-soroban-ultrahonk/compare/<rev>...ultrahonk_soroban_verifier-v<V> \
+    --jq '[.files[] | select(.filename | startswith("crates/ultrahonk-soroban-verifier/src/")) | .filename]'
   ```
 
-  If no compatible version requires the workspace's soroban-sdk major, the publish waits for one.
-  A new verifier line can change the proof system and VK format, so it goes through a PR on
-  `main` that migrates the circuits and VKs. Otherwise create `release-confidential-v<X.Y.Z>`
+  If no release requires the workspace's soroban-sdk major, the publish waits for one. If the
+  source differs from `rev`, the new verifier can change the proof system and VK format, so it
+  goes through a PR on `main` that moves `rev` and migrates the circuits and VKs as needed.
+  Otherwise create `release-confidential-v<X.Y.Z>`
   from the tag, set the dependency to `version = "<V>"` without `git` and `rev`, then run
   `cargo update -p ultrahonk_soroban_verifier`,
   `cargo test -p stellar-confidential -p confidential-verifier-example` (the example loads the
