@@ -1,6 +1,7 @@
 name: Publish on crates.io
 
-# This workflow publishes all crates on crates.io.
+# This workflow publishes the crates on crates.io, except stellar-confidential,
+# which `publish-confidential.yml` publishes on manual dispatch.
 on:
   push:
     tags:
@@ -55,7 +56,7 @@ jobs:
 
       # Skipped: stellar-fee-abstraction (dev-deps on stellar-tokens, stellar-macros)
       # Skipped: stellar-tokens (depends on stellar-contract-utils, stellar-governance)
-      # Skipped: stellar-confidential (depends on stellar-contract-utils)
+      # Skipped: stellar-confidential (published by publish-confidential.yml)
       # Skipped: stellar-finance (depends on stellar-access, stellar-contract-utils)
       # Skipped: stellar-zk-email (not published to crates.io yet)
 
@@ -107,10 +108,6 @@ jobs:
       # stellar-fee-abstraction dev-depends on stellar-tokens, stellar-macros
       - name: Publish stellar-fee-abstraction
         run: cargo publish -p stellar-fee-abstraction --no-verify
-
-      # stellar-confidential depends on stellar-contract-utils
-      - name: Publish stellar-confidential
-        run: cargo publish -p stellar-confidential --no-verify
 
       # stellar-finance depends on stellar-access, stellar-contract-utils
       - name: Publish stellar-finance

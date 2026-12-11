@@ -1,0 +1,39 @@
+name: Publish stellar-confidential on crates.io
+
+# stellar-confidential depends on ultrahonk_soroban_verifier, whose releases
+# trail soroban-sdk majors. Dispatch this from the release tag, or from a branch
+# cut at it that swaps the verifier's git `rev` for its crates.io release.
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  publish:
+    name: Publish
+    env:
+      CARGO_REGISTRY_TOKEN: ${{ secrets.CRATES_IO_TOKEN }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install rust
+        uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          target: wasm32v1-none
+
+      - name: Install Stellar CLI
+        run: curl -fsSL https://github.com/stellar/stellar-cli/raw/main/install.sh | sh
+
+      - name: Build with Stellar CLI
+        run: stellar contract build --package stellar-confidential
+
+      # Verification builds the packaged crate against crates.io dependencies,
+      # so a git `rev` without a matching crates.io release fails here.
+      - name: Publish stellar-confidential
+        run: cargo publish -p stellar-confidential
