@@ -1,0 +1,41 @@
+name: Publish stellar-confidential on crates.io
+
+# stellar-confidential depends on ultrahonk_soroban_verifier, whose releases
+# trail soroban-sdk majors. Dispatch this from the release tag, or from a branch
+# cut at it that swaps the verifier's git `rev` for its crates.io release.
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  publish:
+    name: Publish
+    if: ${{ !contains(github.ref_name, '-rc.') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install rust
+        uses: actions-rust-lang/setup-rust-toolchain@v1
+
+      - name: Check the verifier comes from crates.io
+        run: |
+          source=$(cargo metadata --format-version 1 --no-deps | jq -r '.packages[] | select(.name == "stellar-confidential") | .dependencies[] | select(.name == "ultrahonk_soroban_verifier") | .source')
+          if [[ "$source" != registry+* ]]; then
+            echo "::error::ultrahonk_soroban_verifier source is $source; dispatch from a release-confidential branch (see RELEASING.md)"
+            exit 1
+          fi
+
+      - name: Verify stellar-confidential
+        run: cargo publish -p stellar-confidential --dry-run
+
+      - name: Publish stellar-confidential
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CRATES_IO_TOKEN }}
+        run: cargo publish -p stellar-confidential --no-verify
