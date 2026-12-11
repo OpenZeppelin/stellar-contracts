@@ -1324,6 +1324,35 @@ pub fn add_policy(e: &Env, context_rule_id: u32, policy: &Address, install_param
     policy_id
 }
 
+/// Passes the current rule to the update entry point of an attached policy.
+///
+/// # Arguments
+///
+/// * `e` - Access to the Soroban environment.
+/// * `context_rule_id` - The ID of the context rule.
+/// * `policy_id` - The ID of the policy attached to the rule.
+/// * `update_params` - Policy-specific update parameters.
+///
+/// # Errors
+///
+/// * refer to [`get_context_rule`] errors.
+/// * [`SmartAccountError::PolicyNotFound`] - When the policy is not attached to
+///   the rule.
+///
+/// # Security Warning
+///
+/// The caller must require authorization from the smart account before
+/// calling this function.
+pub(super) fn update_policy(e: &Env, context_rule_id: u32, policy_id: u32, update_params: Val) {
+    let rule = get_context_rule(e, context_rule_id);
+    let position = rule
+        .policy_ids
+        .first_index_of(policy_id)
+        .unwrap_or_else(|| panic_with_error!(e, SmartAccountError::PolicyNotFound));
+    let policy = rule.policies.get_unchecked(position);
+    PolicyClient::new(e, &policy).update(&update_params, &rule, &e.current_contract_address());
+}
+
 /// Removes a policy from an existing context rule and tries to uninstall it.
 ///
 /// # Arguments

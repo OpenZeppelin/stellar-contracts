@@ -6,17 +6,22 @@ use soroban_sdk::{
     contract, contractimpl,
     crypto::Hash,
     map,
-    testutils::Ledger,
+    testutils::{Address as _, Ledger},
     vec,
     xdr::{
         Hash as XdrHash, HashIdPreimage, HashIdPreimageSorobanAuthorization, InvokeContractArgs,
-        Limits, ScVal, SorobanAddressCredentials, SorobanAuthorizationEntry,
-        SorobanAuthorizedFunction, SorobanAuthorizedInvocation, SorobanCredentials, VecM, WriteXdr,
+        Limits, ScErrorCode, ScErrorType, ScVal, SorobanAddressCredentials,
+        SorobanAuthorizationEntry, SorobanAuthorizedFunction, SorobanAuthorizedInvocation,
+        SorobanCredentials, VecM, WriteXdr,
     },
-    Address, Bytes, BytesN, Env, IntoVal, Map, String, TryFromVal, Val, Vec,
+    Address, Bytes, BytesN, Env, Error, FromVal, IntoVal, Map, String, TryFromVal, Val, Vec,
 };
 
 use crate::{
+    policies::{
+        simple_threshold::{self, SimpleThresholdAccountParams, SimpleThresholdUpdateParams},
+        Policy,
+    },
     smart_account::{
         add_context_rule, do_check_auth, AuthDigestPreimage, AuthPayload, ContextRule,
         ContextRuleType, Signer, SmartAccount, SmartAccountError,
@@ -52,6 +57,48 @@ impl CustomAccountInterface for SmartAccountContract {
 
 #[contractimpl(contracttrait)]
 impl SmartAccount for SmartAccountContract {}
+
+#[contract]
+struct ThresholdPolicy;
+
+#[contractimpl]
+impl Policy for ThresholdPolicy {
+    type AccountParams = SimpleThresholdAccountParams;
+
+    fn enforce(
+        e: &Env,
+        context: Context,
+        authenticated_signers: Vec<Signer>,
+        context_rule: ContextRule,
+        smart_account: Address,
+    ) {
+        simple_threshold::enforce(
+            e,
+            &context,
+            &authenticated_signers,
+            &context_rule,
+            &smart_account,
+        );
+    }
+
+    fn install(
+        e: &Env,
+        install_params: Self::AccountParams,
+        context_rule: ContextRule,
+        smart_account: Address,
+    ) {
+        simple_threshold::install(e, &install_params, &context_rule, &smart_account);
+    }
+
+    fn update(e: &Env, update_params: Val, context_rule: ContextRule, smart_account: Address) {
+        let params = SimpleThresholdUpdateParams::from_val(e, &update_params);
+        simple_threshold::update(e, &params, &context_rule, &smart_account);
+    }
+
+    fn uninstall(e: &Env, context_rule: ContextRule, smart_account: Address) {
+        simple_threshold::uninstall(e, &context_rule, &smart_account);
+    }
+}
 
 #[contract]
 struct Probe;
@@ -199,6 +246,137 @@ fn external_signer(e: &Env) -> (Signer, SigningKey) {
 
 fn sign(e: &Env, signing_key: &SigningKey, message: &BytesN<32>) -> Bytes {
     Bytes::from_array(e, &signing_key.sign(&message.to_array()).to_bytes())
+}
+
+fn install_threshold_rule(
+    e: &Env,
+    account: &Address,
+    policy: &Address,
+    signers: &Vec<Signer>,
+) -> ContextRule {
+    let config = SimpleThresholdAccountParams { threshold: 1 };
+    e.as_contract(account, || {
+        add_context_rule(
+            e,
+            &ContextRuleType::CallContract(account.clone()),
+            &String::from_str(e, "admin"),
+            None,
+            signers,
+            &map![e, (policy.clone(), config.into_val(e))],
+        )
+    })
+}
+
+fn update_params(e: &Env, threshold: u32, expected_epoch: u32) -> Val {
+    SimpleThresholdUpdateParams {
+        config: SimpleThresholdAccountParams { threshold },
+        expected_epoch,
+    }
+    .into_val(e)
+}
+
+#[test]
+fn update_policy_requires_only_the_signed_account_call() {
+    let e = Env::default();
+    let (signer, signing_key) = external_signer(&e);
+    let account = e.register(SmartAccountContract, ());
+    let policy = e.register(ThresholdPolicy, ());
+    let rule = install_threshold_rule(&e, &account, &policy, &vec![&e, signer.clone()]);
+    let policy_id = rule.policy_ids.first().unwrap();
+    let params = update_params(&e, 1, 1);
+    let client = SmartAccountContractClient::new(&e, &account);
+
+    assert!(client.try_update_policy(&rule.id, &policy_id, &params).is_err());
+    let invocation = contract_fn(
+        &account,
+        "update_policy",
+        std::vec![to_scval(&e, rule.id), to_scval(&e, policy_id), to_scval(&e, params)],
+    );
+    let preimage = account_preimage(&e, &account, rule.id, &invocation);
+    let sig_data = sign(&e, &signing_key, &preimage.digest(&e));
+    e.set_auths(&[account_entry(&e, &account, &signer, sig_data, rule.id, invocation)]);
+    client.update_policy(&rule.id, &policy_id, &params);
+
+    e.as_contract(&policy, || {
+        assert_eq!(simple_threshold::get_epoch(&e, rule.id, &account), 2);
+    });
+}
+
+#[test]
+fn update_policy_validates_against_current_signers_and_epoch() {
+    let e = Env::default();
+    let account = e.register(SmartAccountContract, ());
+    let policy = e.register(ThresholdPolicy, ());
+    let signers = vec![
+        &e,
+        Signer::Delegated(Address::generate(&e)),
+        Signer::Delegated(Address::generate(&e)),
+    ];
+    let rule = install_threshold_rule(&e, &account, &policy, &signers);
+    let policy_id = rule.policy_ids.first().unwrap();
+    let client = SmartAccountContractClient::new(&e, &account);
+    e.mock_all_auths();
+    client.remove_signer(&rule.id, &rule.signer_ids.last().unwrap());
+
+    let unreachable = update_params(&e, 2, 1);
+    assert_eq!(
+        client.try_update_policy(&rule.id, &policy_id, &unreachable),
+        Err(Ok(Error::from_contract_error(3201))),
+    );
+
+    let reachable = update_params(&e, 1, 1);
+    client.update_policy(&rule.id, &policy_id, &reachable);
+    assert_eq!(
+        client.try_update_policy(&rule.id, &policy_id, &reachable),
+        Err(Ok(Error::from_contract_error(3204))),
+    );
+
+    e.as_contract(&policy, || {
+        assert_eq!(simple_threshold::get_threshold(&e, rule.id, &account), 1);
+        assert_eq!(simple_threshold::get_epoch(&e, rule.id, &account), 2);
+    });
+}
+
+#[test]
+fn update_policy_requires_the_policy_on_the_selected_rule() {
+    let e = Env::default();
+    let account = e.register(SmartAccountContract, ());
+    let policy = e.register(ThresholdPolicy, ());
+    let signer = Signer::Delegated(Address::generate(&e));
+    let rule = install_threshold_rule(&e, &account, &policy, &vec![&e, signer.clone()]);
+    let other_rule = add_rule(&e, &account, &Address::generate(&e), &signer);
+    let policy_id = rule.policy_ids.first().unwrap();
+    let client = SmartAccountContractClient::new(&e, &account);
+    e.mock_all_auths();
+
+    assert_eq!(
+        client.try_update_policy(&other_rule, &policy_id, &update_params(&e, 1, 1)),
+        Err(Ok(Error::from_contract_error(3008))),
+    );
+    assert_eq!(
+        client.try_update_policy(&u32::MAX, &policy_id, &update_params(&e, 1, 1)),
+        Err(Ok(Error::from_contract_error(3000))),
+    );
+}
+
+#[test]
+fn policy_without_update_export_keeps_its_existing_lifecycle() {
+    let e = Env::default();
+    let account = e.register(SmartAccountContract, ());
+    let policy = e.register(super::signers_and_policies::MockPolicyContract, ());
+    let signer = Signer::Delegated(Address::generate(&e));
+    let rule_id = add_rule(&e, &account, &Address::generate(&e), &signer);
+    let client = SmartAccountContractClient::new(&e, &account);
+    e.mock_all_auths();
+
+    let policy_id = client.add_policy(&rule_id, &policy, &().into_val(&e));
+    assert_eq!(
+        client.try_update_policy(&rule_id, &policy_id, &().into_val(&e)),
+        Err(Ok(Error::from_type_and_code(ScErrorType::Context, ScErrorCode::InvalidAction))),
+    );
+    assert_eq!(client.get_context_rule(&rule_id).policies, vec![&e, policy]);
+    client.remove_policy(&rule_id, &policy_id);
+    assert!(client.get_context_rule(&rule_id).policies.is_empty());
 }
 
 #[test]
