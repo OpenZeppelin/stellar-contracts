@@ -83,7 +83,7 @@ jobs:
 
       - name: Install Stellar CLI
         if: steps.changes.outputs.code == 'true'
-        run: curl -fsSL https://github.com/stellar/stellar-cli/raw/main/install.sh | sh
+        uses: stellar/stellar-cli@v30.0.1
 
       - name: Check wasm build
         if: steps.changes.outputs.code == 'true'

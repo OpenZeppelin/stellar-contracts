@@ -29,7 +29,7 @@ jobs:
           target: wasm32v1-none
 
       - name: Install Stellar CLI
-        run: curl -fsSL https://github.com/stellar/stellar-cli/raw/main/install.sh | sh
+        uses: stellar/stellar-cli@v30.0.1
 
       - name: Build with Stellar CLI
         run: stellar contract build
