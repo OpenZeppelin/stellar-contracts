@@ -81,9 +81,13 @@ jobs:
         if: steps.changes.outputs.code == 'true'
         run: cargo +stable clippy --release --locked --all-targets -- -D warnings
 
-      # TODO: re-enable this after we find a stable solution to same name functions across multiple contracts
-      # - name: Check build
-      #   run: cargo build --target wasm32v1-none --release
+      - name: Install Stellar CLI
+        if: steps.changes.outputs.code == 'true'
+        run: curl -fsSL https://github.com/stellar/stellar-cli/raw/main/install.sh | sh
+
+      - name: Check wasm build
+        if: steps.changes.outputs.code == 'true'
+        run: stellar contract build
 
       - name: Run tests with coverage
         if: steps.changes.outputs.code == 'true'

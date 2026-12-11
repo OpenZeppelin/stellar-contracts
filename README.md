@@ -1,4 +1,4 @@
-[![Coverage Status](https://codecov.io/gh/OpenZeppelin/openzeppelin-contracts/graph/badge.svg)](https://codecov.io/gh/OpenZeppelin/stellar-contracts)
+[![Coverage Status](https://codecov.io/gh/OpenZeppelin/stellar-contracts/graph/badge.svg)](https://codecov.io/gh/OpenZeppelin/stellar-contracts)
 [![Docs](https://img.shields.io/badge/docs-%F0%9F%93%84-yellow)](https://docs.openzeppelin.com/stellar-contracts)
 [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/OpenZeppelin/stellar-contracts)
 
@@ -47,6 +47,8 @@ Refer to the [OpenZeppelin for Stellar Contracts](https://docs.openzeppelin.com/
 
 ## Docs
 We have a [documentation website](https://docs.openzeppelin.com/stellar-contracts/) explaining the high-level concepts of the library. You can find code-specific inline documentation in the source code, or alternatively you can locally generate the documentation using the `cargo doc --no-deps --lib --open` command, which will generate the documentation and open it using your default browser.
+
+**AI agents:** [`AGENTS.md`](AGENTS.md) is the entry point for contributing with an agent, and [`llms.txt`](llms.txt) for integrating this library into a downstream project.
 
 
 ## Setup
@@ -103,8 +105,7 @@ OpenZeppelin Stellar Soroban Contracts are released under the [MIT LICENSE](LICE
 
 ## Coding Standards
 
-We try to follow the idiomatic Rust style, and enforce `clippy` and `cargo fmt` checks in CI.
-The detailed rules are defined in the [.rustfmt.toml](./rustfmt.toml) and [.clippy.toml](./clippy.toml) files.
+The coding conventions are in [`GUIDELINES.md`](GUIDELINES.md).
 
 
 ## Contributing
@@ -113,6 +114,6 @@ We welcome contributions from the community!
 
 If you are looking for a good place to start, find a good first issue [here](https://github.com/OpenZeppelin/stellar-contracts/issues?q=is%3Aissue%20state%3Aopen%20label%3A%22good%20first%20issue%22).
 
-You can open an issue for a [bug report](https://github.com/OpenZeppelin/stellar-contracts/issues/new?template=bug_report.yml), [core implementation](https://github.com/OpenZeppelin/stellar-contracts/issues/new?template=core_implementation.yml), or [feature request](https://github.com/OpenZeppelin/stellar-contracts/issues/new?template=feature_request.ymll).
+You can open an issue for a [bug report](https://github.com/OpenZeppelin/stellar-contracts/issues/new?template=bug_report.yml), [core implementation](https://github.com/OpenZeppelin/stellar-contracts/issues/new?template=core_implementation.yml), or [feature request](https://github.com/OpenZeppelin/stellar-contracts/issues/new?template=feature_request.yml).
 
 You can find more details in our [Contributing](CONTRIBUTING.md) guide, and please read our [Code of Conduct](CODE_OF_CONDUCT.md).
