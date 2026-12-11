@@ -58,7 +58,7 @@ As a contributor, you are expected to fork this repository, work on your own for
     # run tests
     cargo test
 
-    # build (per package; needs stellar-cli >= 25.2.0)
+    # build (per package; needs stellar-cli >= 30.0.0)
     stellar contract build --package <name>
 
     # run linter

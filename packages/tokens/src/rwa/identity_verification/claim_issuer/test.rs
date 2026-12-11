@@ -925,16 +925,19 @@ fn max_registries_per_key_exceeded() {
     let public_key = Bytes::from_array(&e, &[1u8; 32]);
     let scheme = 1u32;
 
+    // One registry per topic, plus one past the cap.
+    let registries: std::vec::Vec<Address> =
+        (0..=MAX_REGISTRIES_PER_KEY).map(|i| setup_mock_registry(&e, &contract_id, &[i])).collect();
+
     e.as_contract(&contract_id, || {
         // Add MAX_REGISTRIES_PER_KEY registries for different topics
         for i in 0..MAX_REGISTRIES_PER_KEY {
-            let registry = setup_mock_registry(&e, &contract_id, &[i]);
-            allow_key(&e, &public_key, &registry, scheme, i);
+            allow_key(&e, &public_key, &registries[i as usize], scheme, i);
         }
 
         // Try to add one more - should panic
-        let extra_registry = setup_mock_registry(&e, &contract_id, &[MAX_REGISTRIES_PER_KEY]);
-        allow_key(&e, &public_key, &extra_registry, scheme, MAX_REGISTRIES_PER_KEY);
+        let extra_registry = &registries[MAX_REGISTRIES_PER_KEY as usize];
+        allow_key(&e, &public_key, extra_registry, scheme, MAX_REGISTRIES_PER_KEY);
     });
 }
 

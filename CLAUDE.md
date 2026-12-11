@@ -45,7 +45,7 @@ cargo clippy --release --locked --all-targets -- -D warnings
 cargo test
 
 # WASM release build (per-package; plain `cargo build --target wasm32v1-none`
-# fails since soroban-sdk 28 — spec shaking needs stellar-cli >= 25.2.0)
+# fails since soroban-sdk 28; soroban-sdk 30 needs stellar-cli >= 30.0.0)
 stellar contract build --package <name>
 
 # Coverage (CI threshold: 90% line coverage)
