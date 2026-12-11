@@ -6,7 +6,7 @@ user_invocable: true
 
 # Release
 
-Publishing the GitHub release `v<X.Y.Z>` creates the tag, and the tag triggers `.github/workflows/publish-crates.yml`, which publishes the crates it lists to crates.io (skipped for `-rc.` tags). A published crate can only be yanked, never deleted. No release branch is needed, except for a patch on an older version line.
+Publishing the GitHub release `v<X.Y.Z>` creates the tag, and the tag triggers `.github/workflows/publish-crates.yml`, which publishes the crates it lists to crates.io (skipped for `-rc.` tags). `stellar-confidential` is published separately, by dispatching `.github/workflows/publish-confidential.yml` (step 8). A published crate can only be yanked, never deleted. No release branch is needed, except for a patch on an older version line.
 
 ## Rules
 
@@ -42,8 +42,9 @@ Ask for: the new version (`-rc.N` means RC), the release line (`main`, or a patc
 [ ] 5. Merge the release PR and record RELEASE_SHA
 [ ] 6. Draft the GitHub release
 [ ] 7. Publish the GitHub release (creates the tag, publishes to crates.io)
-[ ] 8. Merge the Wizard PR
-[ ] 9. Update the release skills
+[ ] 8. Publish stellar-confidential
+[ ] 9. Merge the Wizard PR
+[ ] 10. Update the release skills
 ```
 
 ### 1–3. Prepare the release PR
@@ -87,14 +88,40 @@ Before asking, show: the draft targets `RELEASE_SHA`, the tag doesn't exist yet,
 
 Run `gh release edit v<X.Y.Z> --draft=false`, then check that the tag points at `RELEASE_SHA` and watch the `publish-crates.yml` run. If it fails partway, report which crates were published and stop.
 
-### 8. Merge the Wizard PR
+### 8. Publish stellar-confidential
+
+`stellar-confidential` depends on `ultrahonk_soroban_verifier`, whose releases trail soroban-sdk majors, so `publish-confidential.yml` publishes it on manual dispatch, with verification on. RCs skip this step, and so do older lines whose `publish-crates.yml` still publishes it.
+
+Check the verifier dependency in `packages/confidential/Cargo.toml` at `RELEASE_SHA`:
+
+- **`version` only**: dispatch on the tag.
+- **`git` and `rev`**: list the published verifier versions, take the newest `V` that is semver-compatible with the dependency's `version` (`0.1.1` accepts `0.1.x` only), and check its soroban-sdk requirement:
+
+  ```bash
+  curl -s -A release-check https://crates.io/api/v1/crates/ultrahonk_soroban_verifier \
+    | jq -r '.versions[] | select(.yanked | not) | .num'
+  curl -s -A release-check https://crates.io/api/v1/crates/ultrahonk_soroban_verifier/<V>/dependencies \
+    | jq -r '.dependencies[] | select(.crate_id == "soroban-sdk" and .kind == "normal") | .req'
+  ```
+
+  If no compatible version requires the workspace's soroban-sdk major, skip with that reason. A new verifier line can change the proof system and VK format, so it goes through a PR on `main` that migrates the circuits and VKs, not through this step. Otherwise create `release-confidential-v<X.Y.Z>` from the tag, set the dependency to `version = "<V>"` without `git` and `rev`, then run `cargo update -p ultrahonk_soroban_verifier`, `cargo test -p stellar-confidential -p confidential-verifier-example` (the example loads the committed VKs into the real verifier) and `cargo publish -p stellar-confidential --dry-run`. Commit, push the branch, dispatch on it, and open a PR to `main` with the same dependency change.
+
+Show the ref, then ask for "yes, publish stellar-confidential v<X.Y.Z>":
+
+```bash
+gh workflow run publish-confidential.yml --ref <v<X.Y.Z> or release-confidential-v<X.Y.Z>>
+```
+
+Watch the run. If verification fails, nothing was uploaded; report the error and stop.
+
+### 9. Merge the Wizard PR
 
 The Wizard's CI compiles against crates.io, so its PR merges only after step 7. Look for the PR by version (`v<X.Y.Z>` in the title, branch `wizard/stellar-v<X.Y.Z>`), not by "stellar". If there's no PR, follow the Wizard companion skill. RCs normally skip this step.
 
-### 9. Update the release skills
+### 10. Update the release skills
 
 List what didn't match the skills during this run: moved files, changed conventions, obsolete or missing steps. Propose edits to the affected skill files only; skip this step if nothing came up. For Dev3, edit `languages/soroban/`, not `build/`.
 
 ## Wrap-up
 
-Print the final checklist, `RELEASE_SHA`, and links to every PR, the release, and the publish run. List what's left for the user.
+Print the final checklist, `RELEASE_SHA`, and links to every PR, the release, and the publish runs. List what's left for the user, including a skipped step 8 and the verifier release it waits on.
