@@ -1,0 +1,55 @@
+# OpenZeppelin Stellar Soroban Contracts
+
+> A collection of secure smart contract libraries written in Rust for the Stellar network.
+
+These links describe the development branch (`main`). Releases are installed from tags, never
+from `main`, so read the documentation of the version you installed: for everything except the
+audits index — the Start-here documents, the package catalogs and the examples — replace `main`
+in the URL with the installed tag (for example `v1.2.0`), since install instructions and toolchain
+versions differ between releases; for audits, always use the current index below — reports are
+published after releases, and each row names the commit and scope it covers.
+
+Tags up to `v0.9.0-rc.1` predate this layout: they have `Architecture.md` instead of
+`ARCHITECTURE.md` and no `GUIDELINES.md`.
+
+## Start here
+
+- [README.md](https://raw.githubusercontent.com/OpenZeppelin/stellar-contracts/main/README.md): overview,
+  installation and usage
+- [ARCHITECTURE.md](https://raw.githubusercontent.com/OpenZeppelin/stellar-contracts/main/ARCHITECTURE.md):
+  design decisions and constraints
+- [GUIDELINES.md](https://raw.githubusercontent.com/OpenZeppelin/stellar-contracts/main/GUIDELINES.md):
+  coding conventions for contributors
+
+## Packages
+
+- [stellar-access](https://raw.githubusercontent.com/OpenZeppelin/stellar-contracts/main/packages/access/README.md):
+  Role-based access controls and ownable
+- [stellar-accounts](https://raw.githubusercontent.com/OpenZeppelin/stellar-contracts/main/packages/accounts/README.md):
+  Smart accounts with custom authentication and authorization
+- [stellar-confidential](https://raw.githubusercontent.com/OpenZeppelin/stellar-contracts/main/packages/confidential/README.md):
+  Confidential token with encrypted balances and zero-knowledge proofs
+- [stellar-contract-utils](https://raw.githubusercontent.com/OpenZeppelin/stellar-contracts/main/packages/contract-utils/README.md):
+  Utilities for contracts (pausable, upgradeable, cryptography, etc.)
+- [stellar-fee-abstraction](https://raw.githubusercontent.com/OpenZeppelin/stellar-contracts/main/packages/fee-abstraction/README.md):
+  Utilities for covering transaction fees with fungible tokens instead of XLM
+- [stellar-finance](https://raw.githubusercontent.com/OpenZeppelin/stellar-contracts/main/packages/finance/README.md):
+  Finance utilities (vesting)
+- [stellar-governance](https://raw.githubusercontent.com/OpenZeppelin/stellar-contracts/main/packages/governance/README.md):
+  Governance utilities (governor, votes, timelock)
+- [stellar-macros](https://raw.githubusercontent.com/OpenZeppelin/stellar-contracts/main/packages/macros/README.md):
+  Proc macros for some of the modules (`#[only_owner]`, `#[when_not_paused]`, etc.)
+- [stellar-tokens](https://raw.githubusercontent.com/OpenZeppelin/stellar-contracts/main/packages/tokens/README.md):
+  Various token types (fungible, non-fungible, real-world assets, vaults)
+- [stellar-zk-email](https://raw.githubusercontent.com/OpenZeppelin/stellar-contracts/main/packages/zk-email/README.md):
+  On-chain DKIM registry for zkEmail verification
+
+## Examples
+
+- [Example contracts](https://github.com/OpenZeppelin/stellar-contracts/tree/main/examples):
+  example contracts that demonstrate how to use the library
+
+## Audits
+
+- [audits/README.md](https://raw.githubusercontent.com/OpenZeppelin/stellar-contracts/main/audits/README.md):
+  audit reports with the code and scope each report covers

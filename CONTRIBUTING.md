@@ -23,6 +23,30 @@ PRs that arrive without prior discussion may be closed and redirected to an issu
 
 As a contributor, you are expected to fork this repository, work on your own fork and then submit pull requests. The pull requests will be reviewed and eventually merged into the main repo. See ["Fork-a-Repo"](https://help.github.com/articles/fork-a-repo/) for how this works.
 
+## Commit and PR conventions
+
+The single source of truth for how changes land — humans and agents follow the same rules:
+
+- **Sign every commit.** Configure commit signing before your first contribution; unsigned
+  commits will not be merged.
+- Use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) for commit
+  messages: `type(scope): summary`, e.g. `fix(vesting): reject zero-duration schedules`.
+- **Never add a `Co-Authored-By` trailer for an AI assistant.** Add one only for a human
+  co-author — you are accountable for everything you submit under your own name, whatever
+  tools helped produce it.
+- Keep the summary short and imperative, and explain the *why* in the body when it is not
+  obvious from the diff.
+- Link the issue in the PR description: `Fixes #123` / `Resolves #123` closes it on merge and
+  belongs only on a PR that resolves it completely; for partial work a plain `#123` reference is
+  enough. Closing keywords act only on PRs targeting the default branch.
+- When you make a user-facing change, record it in [`CHANGELOG.md`](CHANGELOG.md) under
+  `## Unreleased`, grouped by change type (`### Added` / `Changed` / `Fixed` / ...), following
+  [Keep a Changelog](https://keepachangelog.com/), and reference the PR number.
+- The PR body must follow the repo's `pull_request_template.md` shape:
+  `Fixes #???` line, a short description, and the `#### PR Checklist`
+  block. Do not invent a "Test plan" section — it is not part of the
+  template.
+
 ## A typical workflow
 
 1. Make sure your fork is up to date with the main repository:
@@ -44,11 +68,11 @@ As a contributor, you are expected to fork this repository, work on your own for
     git checkout -b fix/some-bug-short-description-#123
     ```
 
-3. Make your changes, add your files, update documentation ([see Documentation section](#documentation)), commit, and push to your fork.
+3. Make your changes, add your files, update documentation ([see Documentation section](GUIDELINES.md#documentation)), commit, and push to your fork.
 
     ```sh
     git add .
-    git commit "Fix some bug short description #123"
+    git commit -m "fix: some bug short description #123"
     git push origin fix/some-bug-short-description-#123
     ```
 
@@ -58,18 +82,30 @@ As a contributor, you are expected to fork this repository, work on your own for
     # run tests
     cargo test
 
-    # build (per package; needs stellar-cli >= 25.2.0)
+    # build (per package; plain `cargo build --target wasm32v1-none`
+    # fails since soroban-sdk 28 — spec shaking needs stellar-cli >= 25.2.0)
     stellar contract build --package <name>
 
     # run linter
     cargo clippy --all-targets --all-features -- -D warnings
 
-    # run formatter
+    # run formatter (NIGHTLY required — rustfmt.toml uses unstable_features)
     cargo +nightly fmt --all -- --check
 
     # run documentation checks
     cargo doc --all --no-deps
+
+    # Lint (warnings are errors in CI)
+    cargo clippy --release --locked --all-targets -- -D warnings
+
+    # Coverage (CI threshold: 90% line coverage)
+    cargo llvm-cov --workspace --fail-under-lines 90
+
+    # Error codes (CI fails on a code shared by two #[contracterror] enums)
+    python3 .github/scripts/check_error_codes.py
     ```
+
+    When iterating, prefer `--package <name>` to avoid rebuilding the whole workspace.
 
 5. Go to [OpenZeppelin/stellar-contracts](https://github.com/OpenZeppelin/stellar-contracts) in your web browser and issue a new pull request.
     Begin the body of the PR with "Fixes #123" or "Resolves #123" to link the PR to the issue that it is resolving.
@@ -96,7 +132,7 @@ Even capable AI models frequently produce subtle mistakes: incorrect assumptions
 
 - **You are responsible for the code you submit.** Treat AI output as a first draft, not a finished product. Review it thoroughly, understand every line, and verify that it follows the conventions of this library.
 - **Run the full CI pipeline locally before opening a PR.** At a minimum, ensure that `cargo test`, `cargo clippy`, and `cargo fmt` all pass. The [workflow section above](#a-typical-workflow) has the exact commands.
-- **Match the library's patterns and style.** All code submitted to this repository, whether written by hand or with the help of an AI assistant, is expected to follow the conventions documented in [`.claude/commands/code-quality.md`](.claude/commands/code-quality.md). The rules cover module and file layout, naming, storage TTL patterns, the `#[contracttrait]` / `ContractType` pattern, error / event / section ordering, the high-level vs `_no_auth` authorization split, macro selection (`only_*` vs `has_*`), testing, and more. PRs that violate these conventions may be rejected. This file is not only designed for AI, it is also human-readable, so we strongly advise you to read it if it is your first contribution to our repository.
+- **Match the library's patterns and style.** All code submitted to this repository, whether written by hand or with the help of an AI assistant, is expected to follow the conventions documented in [`GUIDELINES.md`](GUIDELINES.md). The rules cover module and file layout, naming, storage TTL patterns, the `#[contracttrait]` / `ContractType` pattern, error / event / section ordering, the high-level vs `_no_auth` authorization split, macro selection (`only_*` vs `has_*`), testing, and more. PRs that violate these conventions may be rejected. This file is not only designed for AI, it is also human-readable, so we strongly advise you to read it if it is your first contribution to our repository.
 
 **What happens with low-effort, unreviewed submissions:**
 
