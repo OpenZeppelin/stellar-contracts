@@ -116,8 +116,9 @@ stop.
 ## Publish stellar-confidential
 
 `stellar-confidential` depends on `ultrahonk_soroban_verifier`, whose releases trail soroban-sdk
-majors, so `publish-confidential.yml` publishes it on manual dispatch, with verification on. RCs
-skip this step, and so do older lines whose `publish-crates.yml` still publishes it.
+majors, so `publish-confidential.yml` publishes it on manual dispatch. The run fails if the
+verifier still comes from git, and verifies the package before uploading it. RCs skip this step,
+and so do older lines whose `publish-crates.yml` still publishes it.
 
 Check the verifier dependency in `packages/confidential/Cargo.toml` at `RELEASE_SHA`:
 
@@ -150,7 +151,7 @@ Dispatch on the tag or the branch and watch the run:
 gh workflow run publish-confidential.yml --ref <v<X.Y.Z> or release-confidential-v<X.Y.Z>>
 ```
 
-If verification fails, nothing was uploaded; report the error and stop.
+If the run fails before its publish step, nothing was uploaded; report the error and stop.
 
 ## After the release
 
