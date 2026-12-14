@@ -1,6 +1,7 @@
 name: Publish on crates.io
 
-# This workflow publishes all crates on crates.io.
+# This workflow publishes the crates on crates.io, except stellar-confidential,
+# which `publish-confidential.yml` publishes on manual dispatch.
 on:
   push:
     tags:
@@ -28,7 +29,7 @@ jobs:
           target: wasm32v1-none
 
       - name: Install Stellar CLI
-        run: curl -fsSL https://github.com/stellar/stellar-cli/raw/main/install.sh | sh
+        uses: stellar/stellar-cli@v30.0.1
 
       - name: Build with Stellar CLI
         run: stellar contract build
@@ -55,7 +56,7 @@ jobs:
 
       # Skipped: stellar-fee-abstraction (dev-deps on stellar-tokens, stellar-macros)
       # Skipped: stellar-tokens (depends on stellar-contract-utils, stellar-governance)
-      # Skipped: stellar-confidential (depends on stellar-contract-utils)
+      # Skipped: stellar-confidential (published by publish-confidential.yml)
       # Skipped: stellar-finance (depends on stellar-access, stellar-contract-utils)
       # Skipped: stellar-zk-email (not published to crates.io yet)
 
@@ -63,55 +64,57 @@ jobs:
     name: Publish
     needs: dry-run
     if: ${{ !contains(github.ref_name, '-rc.') }}
-    env:
-      CARGO_REGISTRY_TOKEN: ${{ secrets.CRATES_IO_TOKEN }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
 
       - name: Install rust
         uses: actions-rust-lang/setup-rust-toolchain@v1
-        with:
-          target: wasm32v1-none
-
-      - name: Install Stellar CLI
-        run: curl -fsSL https://github.com/stellar/stellar-cli/raw/main/install.sh | sh
-
-      - name: Build with Stellar CLI
-        run: stellar contract build
 
       # Publish order matters: leaf crates first, then dependents.
       # crates.io may have indexing latency, so dependents are published last.
 
       # Leaf crates (no workspace dependencies)
       - name: Publish stellar-access
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CRATES_IO_TOKEN }}
         run: cargo publish -p stellar-access --no-verify
 
       - name: Publish stellar-accounts
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CRATES_IO_TOKEN }}
         run: cargo publish -p stellar-accounts --no-verify
 
       - name: Publish stellar-contract-utils
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CRATES_IO_TOKEN }}
         run: cargo publish -p stellar-contract-utils --no-verify
 
       - name: Publish stellar-governance
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CRATES_IO_TOKEN }}
         run: cargo publish -p stellar-governance --no-verify
 
       - name: Publish stellar-macros
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CRATES_IO_TOKEN }}
         run: cargo publish -p stellar-macros --no-verify
 
       # Dependent crates (published after their dependencies are available)
       # stellar-tokens depends on stellar-contract-utils, stellar-governance
       - name: Publish stellar-tokens
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CRATES_IO_TOKEN }}
         run: cargo publish -p stellar-tokens --no-verify
 
       # stellar-fee-abstraction dev-depends on stellar-tokens, stellar-macros
       - name: Publish stellar-fee-abstraction
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CRATES_IO_TOKEN }}
         run: cargo publish -p stellar-fee-abstraction --no-verify
-
-      # stellar-confidential depends on stellar-contract-utils
-      - name: Publish stellar-confidential
-        run: cargo publish -p stellar-confidential --no-verify
 
       # stellar-finance depends on stellar-access, stellar-contract-utils
       - name: Publish stellar-finance
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CRATES_IO_TOKEN }}
         run: cargo publish -p stellar-finance --no-verify

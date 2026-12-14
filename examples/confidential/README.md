@@ -36,7 +36,7 @@ All commands run from the repository root.
 #### Prerequisites
 
 - Rust with the `wasm32v1-none` target: `rustup target add wasm32v1-none`.
-- [Stellar CLI](https://developers.stellar.org/docs/tools/cli) 28.1.0 or later.
+- [Stellar CLI](https://developers.stellar.org/docs/tools/cli) 30.0.0 or later.
 
 #### Clone and Build
 

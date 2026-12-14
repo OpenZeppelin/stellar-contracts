@@ -39,8 +39,9 @@ user. The release diff is reused as evidence by every gate.
 [ ] 5. Merge the release PR and record RELEASE_SHA
 [ ] 6. Draft the GitHub release
 [ ] 7. Publish the GitHub release (creates the tag, publishes to crates.io)
-[ ] 8. Merge the Wizard PR
-[ ] 9. Update the release skills
+[ ] 8. Publish stellar-confidential
+[ ] 9. Merge the Wizard PR
+[ ] 10. Update the release skills
 ```
 
 ### 1–3. Prepare the release PR
@@ -71,14 +72,22 @@ Then ask for "yes, publish v<X.Y.Z>".
 
 Publish as that section says.
 
-### 8. Merge the Wizard PR
+### 8. Publish stellar-confidential
+
+Before asking, show the verifier check in
+[Publish stellar-confidential](../../RELEASING.md#publish-stellar-confidential) and the ref to
+dispatch on. Then ask for "yes, publish stellar-confidential v<X.Y.Z>".
+
+Dispatch as that section says. If the publish waits for a verifier release, skip with that reason.
+
+### 9. Merge the Wizard PR
 
 Follow [Contracts Wizard](../../RELEASING.md#contracts-wizard).
 
-### 9. Update the release skills
+### 10. Update the release skills
 
 List what didn't match the skills during this run: moved files, changed conventions, obsolete or missing steps. Propose edits to the affected skill files only; skip this step if nothing came up. For Dev3, edit `languages/soroban/`, not `build/`.
 
 ## Wrap-up
 
-Print the final checklist, `RELEASE_SHA`, and links to every PR, the release, and the publish run. List what's left for the user.
+Print the final checklist, `RELEASE_SHA`, and links to every PR, the release, and the publish runs. List what's left for the user, including a skipped step 8 and the verifier release it waits on.
