@@ -28,6 +28,16 @@ This table assigns all seventeen values; no other document assigns them. Tag 1 i
 
 **Cross-protocol collision.** Future protocols that share Grumpkin / BN254 / Poseidon2 with this protocol -- e.g. an unrelated payments protocol that uses small-integer Poseidon2 domains -- could in principle pick the same numeric values for unrelated purposes. The protocol assumes that the surrounding inputs to Poseidon2 (key material, structural witnesses) sufficiently disambiguate even in such a case; no Poseidon2 invocation in this protocol is keyed solely on a $$\delta$$ value. If stronger isolation is desired, implementers may instead use the alternate scheme $$\delta\_X = \text{Poseidon2}(0, \text{ASCII}(\text{"openzeppelin/confidential-token/v1:X"}))$$, but this is a deployment-time choice that must be applied uniformly and disclosed in the deployment's circuit-binding documentation.
 
+## Byte-String Tags
+
+Inputs hashed with SHA-256 rather than Poseidon2 open with an ASCII tag instead of a $$\delta$$, following the naming of the alternate scheme above. They share no hash function with the $$\delta$$ values, so the two namespaces cannot collide.
+
+| Tag | Value | Absorbed by | Context |
+|:---|:---|:---|:---|
+| `KEY_POSSESSION_TAG` | `openzeppelin/confidential-token/v1:auditor-key-possession` | Contract | Challenge of the auditor key proof of possession ([Key proof of possession](auditing.md#key-proof-of-possession)) |
+
+The value is the exact byte string, with no length prefix or terminator. Every client that registers or rotates an auditor key MUST hardcode it ([Auditor Client](../sdk/auditor-client.md)); changing it changes the proofs the auditor contract accepts, so it takes a new auditor contract.
+
 ---
 
 Previous: [Interface](interface.md) · Up: [Index](../README.md#protocol)
