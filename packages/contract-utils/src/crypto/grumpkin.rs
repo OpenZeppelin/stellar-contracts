@@ -12,11 +12,16 @@
 //!   is validated at entry: the canonical identity encoding is accepted as `O`,
 //!   any other input must be a canonical on-curve point, and violations panic
 //!   with [`CryptoError::InvalidPoint`].
+//! * [`Grumpkin::double_scalar_mul`]: the joint `s1·P1 + s2·P2` for 256-bit
+//!   big-endian scalars, with the same identity handling and input validation.
 //! * [`Grumpkin::is_on_curve`], [`Grumpkin::is_not_identity`],
 //!   [`Grumpkin::is_canonical_point`], [`Grumpkin::is_canonical_field`] —
 //!   non-panicking validation helpers for trust boundaries that need to accept
 //!   or reject foreign bytes with a domain-specific error (e.g. user-supplied
 //!   public keys) before they reach this API.
+//! * [`Grumpkin::is_canonical_scalar`]: the non-panicking check that a 32-byte
+//!   big-endian scalar is below the group order `q`, for callers that need a
+//!   unique scalar encoding.
 //! * [`Grumpkin::identity`] — the encoded point at infinity, `(0, 0)` over 64
 //!   bytes.
 //! * [`Grumpkin::generator`] — the canonical Barretenberg generator `G` used by
@@ -58,6 +63,20 @@ const BN254_FR_MODULUS_BE: [u8; 32] = [
     0x28, 0x33, 0xe8, 0x48, 0x79, 0xb9, 0x70, 0x91, 0x43, 0xe1, 0xf5, 0x93, 0xf0, 0x00, 0x00, 0x01,
 ];
 
+/// Grumpkin group order `q` in big-endian bytes, the canonical upper bound on
+/// a scalar's 32-byte representative. It equals the BN254 base field modulus,
+/// and it is prime, so every point other than `O` generates the group and none
+/// has `y = 0`.
+const GRUMPKIN_ORDER_BE: [u8; 32] = [
+    0x30, 0x64, 0x4e, 0x72, 0xe1, 0x31, 0xa0, 0x29, 0xb8, 0x50, 0x45, 0xb6, 0x81, 0x81, 0x58, 0x5d,
+    0x97, 0x81, 0x6a, 0x91, 0x68, 0x71, 0xca, 0x8d, 0x3c, 0x20, 0x8c, 0x16, 0xd8, 0x7c, 0xfd, 0x47,
+];
+
+/// A point with its coordinates decoded, `None` standing for `O`. Chained
+/// arithmetic runs on this form, so intermediate results skip the byte
+/// encoding and the host deserialiser.
+type Affine = Option<(Bn254Fr, Bn254Fr)>;
+
 /// Canonical Barretenberg Grumpkin generator `G`. Encoded as `be(x) || be(y)`
 /// over 64 bytes.
 ///
@@ -75,17 +94,18 @@ const GENERATOR_BYTES: [u8; 64] = [
 /// Grumpkin point arithmetic over `Bn254Fr`.
 ///
 /// The arithmetic entry points ([`Self::add`], [`Self::sub`], [`Self::neg`],
-/// [`Self::mul`]) validate every point input once at entry: the canonical
-/// identity encoding is accepted as `O`, any other input must be a canonical
-/// on-curve point, and violations panic with [`CryptoError::InvalidPoint`].
-/// Intermediate results are on the curve by construction and are not
-/// re-validated.
+/// [`Self::mul`], [`Self::double_scalar_mul`]) validate every point input once
+/// at entry: the canonical identity encoding is accepted as `O`, any other
+/// input must be a canonical on-curve point, and violations panic with
+/// [`CryptoError::InvalidPoint`]. Intermediate results are on the curve by
+/// construction and are not re-validated.
 ///
 /// [`Self::is_on_curve`], [`Self::is_canonical_point`],
 /// [`Self::is_canonical_field`] and [`Self::is_not_identity`] remain available
 /// as non-panicking checks for trust boundaries that need to accept or reject
 /// foreign bytes with a domain-specific error (e.g. user-supplied public keys
 /// without an accompanying soundness proof) before they reach this API.
+/// [`Self::is_canonical_scalar`] is the matching check for 32-byte scalars.
 pub struct Grumpkin;
 
 impl Grumpkin {
@@ -176,6 +196,22 @@ impl Grumpkin {
         is_canonical_coord(&bytes[..32]) && is_canonical_coord(&bytes[32..])
     }
 
+    /// Returns `true` iff `s` is a canonical 32-byte big-endian Grumpkin
+    /// scalar, i.e. its value is strictly less than the group order `q`.
+    ///
+    /// [`Self::double_scalar_mul`] accepts any 256-bit scalar and acts on it
+    /// modulo `q`, so `s` and `s + q` produce the same point. Callers that
+    /// compare, persist or emit a scalar (e.g. the response of a Schnorr
+    /// proof, which would otherwise be malleable) must enforce canonicality
+    /// themselves.
+    ///
+    /// # Arguments
+    ///
+    /// * `s` - The 32-byte big-endian scalar.
+    pub fn is_canonical_scalar(s: &BytesN<32>) -> bool {
+        s.to_array() < GRUMPKIN_ORDER_BE
+    }
+
     /// Returns `true` iff `(x, y)` satisfies Grumpkin's curve equation
     /// `y² ≡ x³ - 17 (mod r)` **and** each coordinate is a canonical
     /// `Bn254Fr` representative (`< r` as a 32-byte big-endian integer).
@@ -229,8 +265,9 @@ impl Grumpkin {
     /// 2. `p2 = O` → `p1`.
     /// 3. `x1 = x2` and `y1 = -y2 (mod r)` → `O` (inverse case). This must be
     ///    detected before the generic case, otherwise `x1 - x2 = 0` forces a
-    ///    division by zero in the slope formula. It also subsumes the
-    ///    two-torsion edge case `y = 0`, since then `y = -y` and `p = -p`.
+    ///    division by zero in the slope formula. On the curve `x1 = x2` leaves
+    ///    only `y2 = ±y1`. The group order is prime, so no point has a zero `y`
+    ///    coordinate and `y1 ≠ y2` identifies this case.
     /// 4. `p1 = p2` → doubling with slope `λ_dbl = 3·x1² / (2·y1)`.
     /// 5. Otherwise (generic) → slope `λ_add = (y2 - y1) / (x2 - x1)`.
     ///
@@ -307,6 +344,60 @@ impl Grumpkin {
         result
     }
 
+    /// Returns `s1 · p1 + s2 · p2` on Grumpkin.
+    ///
+    /// Uses Shamir's trick: a single double-and-add pass over the bits of
+    /// both scalars, adding `p1`, `p2` or the precomputed `p1 + p2` wherever
+    /// either bit is set. A 256-bit pair costs at most 256 doublings and 256
+    /// additions, against twice that for two separate multiplications.
+    /// Coordinates stay decoded as `Bn254Fr` through the loop and the result
+    /// is encoded once.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `p1` - The first base point.
+    /// * `s1` - The multiplier of `p1`, a 256-bit big-endian integer.
+    /// * `p2` - The second base point.
+    /// * `s2` - The multiplier of `p2`, a 256-bit big-endian integer.
+    ///
+    /// # Errors
+    ///
+    /// * [`CryptoError::InvalidPoint`] - When `p1` or `p2` is neither the
+    ///   canonical identity encoding nor a canonical on-curve point.
+    ///
+    /// # Notes
+    ///
+    /// Every 256-bit scalar is accepted and acts modulo the group order `q`.
+    /// Callers that need a unique encoding of a scalar check
+    /// [`Self::is_canonical_scalar`] first.
+    pub fn double_scalar_mul(
+        e: &Env,
+        p1: &Point,
+        s1: &BytesN<32>,
+        p2: &Point,
+        s2: &BytesN<32>,
+    ) -> Point {
+        Self::require_valid_point(e, p1);
+        Self::require_valid_point(e, p2);
+        let p1 = Self::decode(e, p1);
+        let p2 = Self::decode(e, p2);
+        let p1_plus_p2 = add_affine(&p1, &p2);
+        let (s1, s2) = (s1.to_array(), s2.to_array());
+
+        let result = (0..256).fold(None, |acc, i| {
+            let acc = double_affine(&acc);
+            let bit = |s: &[u8; 32]| (s[i / 8] >> (7 - i % 8)) & 1 == 1;
+            match (bit(&s1), bit(&s2)) {
+                (true, true) => add_affine(&acc, &p1_plus_p2),
+                (true, false) => add_affine(&acc, &p1),
+                (false, true) => add_affine(&acc, &p2),
+                (false, false) => acc,
+            }
+        });
+        Self::encode(e, &result)
+    }
+
     /// Encodes `(x, y)` as a 64-byte [`Point`].
     ///
     /// # Arguments
@@ -366,41 +457,59 @@ impl Grumpkin {
     /// chained operations on intermediate results — which are on the curve by
     /// construction — free of redundant validation.
     fn add_unchecked(e: &Env, p1: &Point, p2: &Point) -> Point {
-        if Self::is_identity(p1) {
-            return p2.clone();
-        }
-        if Self::is_identity(p2) {
-            return p1.clone();
-        }
-
-        let (x1, y1) = Self::coordinates(e, p1);
-        let (x2, y2) = Self::coordinates(e, p2);
-
-        if x1 == x2 {
-            let neg_y2 = fr_zero(e) - y2.clone();
-            if y1 == neg_y2 {
-                return Self::identity(e);
-            }
-            // Doubling: y1 = y2 (and y1 ≠ 0, since y1 = -y1 ⇒ y1 = 0 is caught
-            // above as the inverse case).
-            let three = fr_from_u32(e, 3);
-            let two = fr_from_u32(e, 2);
-            let num = three * (x1.clone() * x1.clone());
-            let denom = two * y1.clone();
-            let lambda = num * denom.inv();
-            // x3 = λ² - 2·x1
-            let x3 = lambda.clone() * lambda.clone() - x1.clone() - x1.clone();
-            // y3 = λ·(x1 - x3) - y1
-            let y3 = lambda * (x1 - x3.clone()) - y1;
-            return Self::from_xy(e, &x3, &y3);
-        }
-
-        // Generic case: distinct x-coordinates.
-        let lambda = (y2 - y1.clone()) * (x2.clone() - x1.clone()).inv();
-        let x3 = lambda.clone() * lambda.clone() - x1.clone() - x2;
-        let y3 = lambda * (x1 - x3.clone()) - y1;
-        Self::from_xy(e, &x3, &y3)
+        Self::encode(e, &add_affine(&Self::decode(e, p1), &Self::decode(e, p2)))
     }
+
+    /// Decodes `p` into [`Affine`] form without validation. `p` must be the
+    /// canonical identity encoding or a canonical on-curve point.
+    fn decode(e: &Env, p: &Point) -> Affine {
+        (!Self::is_identity(p)).then(|| Self::coordinates(e, p))
+    }
+
+    /// Encodes an [`Affine`] point as a 64-byte [`Point`].
+    fn encode(e: &Env, p: &Affine) -> Point {
+        match p {
+            Some((x, y)) => Self::from_xy(e, x, y),
+            None => Self::identity(e),
+        }
+    }
+}
+
+/// Returns `p1 + p2` for points on the curve, covering the identity, inverse,
+/// doubling and generic cases of affine addition.
+///
+/// On the curve, `x1 = x2` leaves only `y2 = ±y1`, so equal `x` coordinates
+/// are either a doubling (`y1 = y2`) or the inverse case (`y1 = -y2`). The
+/// inverse case returns `O` before the generic slope would divide by zero.
+fn add_affine(p1: &Affine, p2: &Affine) -> Affine {
+    let (Some((x1, y1)), Some((x2, y2))) = (p1, p2) else {
+        return p1.clone().or_else(|| p2.clone());
+    };
+    if x1 == x2 {
+        return if y1 == y2 { double_affine(p1) } else { None };
+    }
+    // λ = (y2 - y1) / (x2 - x1)
+    let lambda = (y2.clone() - y1.clone()) * (x2.clone() - x1.clone()).inv();
+    // x3 = λ² - x1 - x2
+    let x3 = lambda.clone() * lambda.clone() - x1.clone() - x2.clone();
+    // y3 = λ·(x1 - x3) - y1
+    let y3 = lambda * (x1.clone() - x3.clone()) - y1.clone();
+    Some((x3, y3))
+}
+
+/// Returns `2·p` for a point on the curve. The slope never divides by zero:
+/// the group has prime order, so no point other than `O` has `y = 0`.
+fn double_affine(p: &Affine) -> Affine {
+    let (x, y) = p.as_ref()?;
+    // λ = 3·x² / (2·y), summed rather than multiplied by constants to save the
+    // host calls that would build them.
+    let xx = x.clone() * x.clone();
+    let lambda = (xx.clone() + xx.clone() + xx) * (y.clone() + y.clone()).inv();
+    // x3 = λ² - 2·x
+    let x3 = lambda.clone() * lambda.clone() - x.clone() - x.clone();
+    // y3 = λ·(x - x3) - y
+    let y3 = lambda * (x.clone() - x3.clone()) - y.clone();
+    Some((x3, y3))
 }
 
 fn fr_zero(e: &Env) -> Bn254Fr {

@@ -60,6 +60,10 @@ version = "0.8.0"
 soroban-sdk = "30.0.0"
 soroban-poseidon = "30.0.0"
 soroban-env-host = { version = "30.0.1", features = ["testutils"] }
+ark-ec = { version = "0.6", default-features = false }
+ark-ff = { version = "0.6", default-features = false }
+ark-grumpkin = { version = "0.6", default-features = false }
+ark-serialize = { version = "0.6", default-features = false }
 proc-macro2 = "1.0"
 proptest = "1"
 quote = "1.0"
