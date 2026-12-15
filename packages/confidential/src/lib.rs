@@ -57,16 +57,18 @@
 //! `multi_scalar_mul` derivation and pinned to `≠ O` by explicit
 //! nonzero-scalar constraints (R4/R5, W8, T13, S13, O13;
 //! `docs/protocol/proof-system.md#on-chain-point-arithmetic`).
-//! The only proof-less Grumpkin entry point is the auditor key, which the
-//! auditor contract validates canonical-encoding, on-curve, and non-identity
-//! at insertion via [`auditor::storage::validate_point`].
+//! The only Grumpkin entry point without a circuit proof is the auditor key,
+//! which the auditor contract validates canonical-encoding, on-curve, and
+//! non-identity at insertion via [`auditor::storage::validate_point`], and
+//! accepts only with a Schnorr proof that the registrant knows its secret
+//! ([`auditor::storage::verify_key_possession`]).
 //!
 //! Together these three boundaries discharge the trust-boundary rule of
 //! `docs/protocol/operations/README.md#public-input-sources`: the
 //! canonical-encoding guard at the verifier boundary keeps caller bytes
 //! byte-unique, the in-circuit constraints keep prover-supplied
 //! points on-curve, and the auditor registry's insertion-time validation
-//! covers the lone proof-less point input.
+//! covers the lone point input without a circuit proof.
 //!
 //! ## Contract Binding
 //!
@@ -652,6 +654,23 @@ pub const DELEGATION_TTL_THRESHOLD: u32 = DELEGATION_EXTEND_AMOUNT - DAY_IN_LEDG
 
 /// Domain-separation tag for `address_to_field`.
 pub const DELTA_ADDR: u32 = 1;
+
+/// Grumpkin generator `H`, encoded as `be(x) || be(y)`: Barretenberg's
+/// Pedersen generator at index 1, the blinding base of every commitment and
+/// the base of every key, as in `Y = sk·H`, `PVK = vk·H` and `K_aud = k·H`.
+/// Mirrors `H` in `circuits/lib/src/lib.nr`, which is authoritative
+/// (`docs/README.md#normativity-and-precedence`).
+///
+/// - `x = 0x054aa86a73cb8a34525e5bbed6e43ba1198e860f5f3950268f71df4591bde402`
+/// - `y = 0x209dcfbf2cfb57f9f6046f44d71ac6faf87254afc7407c04eb621a6287cac126`
+pub const GENERATOR_H: [u8; 64] = [
+    // x
+    0x05, 0x4a, 0xa8, 0x6a, 0x73, 0xcb, 0x8a, 0x34, 0x52, 0x5e, 0x5b, 0xbe, 0xd6, 0xe4, 0x3b, 0xa1,
+    0x19, 0x8e, 0x86, 0x0f, 0x5f, 0x39, 0x50, 0x26, 0x8f, 0x71, 0xdf, 0x45, 0x91, 0xbd, 0xe4, 0x02,
+    // y
+    0x20, 0x9d, 0xcf, 0xbf, 0x2c, 0xfb, 0x57, 0xf9, 0xf6, 0x04, 0x6f, 0x44, 0xd7, 0x1a, 0xc6, 0xfa,
+    0xf8, 0x72, 0x54, 0xaf, 0xc7, 0x40, 0x7c, 0x04, 0xeb, 0x62, 0x1a, 0x62, 0x87, 0xca, 0xc1, 0x26,
+];
 
 // ################## EVENTS ##################
 
