@@ -547,11 +547,14 @@ dependencies = [
 name = "confidential-auditor-example"
 version = "0.8.0"
 dependencies = [
+ "ark-ec 0.6.0",
+ "ark-ff 0.6.0",
+ "ark-grumpkin",
  "soroban-sdk 30.0.0",
  "stellar-access 0.8.0",
  "stellar-confidential",
- "stellar-contract-utils 0.8.0",
  "stellar-macros 0.8.0",
+ "stellar-test-utils",
 ]
 
 [[package]]
@@ -2884,6 +2887,9 @@ dependencies = [
 name = "stellar-confidential"
 version = "0.8.0"
 dependencies = [
+ "ark-ec 0.6.0",
+ "ark-ff 0.6.0",
+ "ark-grumpkin",
  "soroban-poseidon",
  "soroban-sdk 30.0.0",
  "stellar-contract-utils 0.8.0",

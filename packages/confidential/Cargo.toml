@@ -25,3 +25,6 @@ ultrahonk-soroban-verifier = { package = "ultrahonk_soroban_verifier", version =
 
 [dev-dependencies]
 soroban-sdk = { workspace = true, features = ["testutils"] }
+ark-ec = { workspace = true }
+ark-ff = { workspace = true }
+ark-grumpkin = { workspace = true }
