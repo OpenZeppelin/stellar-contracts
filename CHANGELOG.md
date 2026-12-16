@@ -16,18 +16,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
   `queue` schedules a callback to the governor's `execute` in the timelock, `execute` accepts
   only calls from the timelock, and `cancel` cancels the timelock operation of a queued
   proposal along with the proposal. New `GovernorError` variants: `TimelockNotSet` (4224),
-  `TimelockAlreadySet` (4225) and `UnauthorizedExecutor` (4226).
+  `TimelockAlreadySet` (4225) and `UnauthorizedExecutor` (4226)
+  ([#1026](https://github.com/OpenZeppelin/stellar-contracts/pull/1026)).
 - `GovernorError::UnauthorizedCanceller` (4227), for a caller that is not allowed to cancel a
-  proposal.
+  proposal
+  ([#1026](https://github.com/OpenZeppelin/stellar-contracts/pull/1026)).
 
 ### Changed
 
 - The `fungible-governor-timelock` example uses `governor::timelock_control`. Its `queue` is
   restricted to accounts with the `queuer` role, and its constructor takes two new arguments,
-  `admin` and `queuers`.
+  `admin` and `queuers`
+  ([#1026](https://github.com/OpenZeppelin/stellar-contracts/pull/1026)).
 - In the `fungible-governor` and `fungible-governor-timelock` examples, and in the
   `Governor::cancel` doc example, a `cancel` call from anyone other than the proposer now fails
-  with `GovernorError::UnauthorizedCanceller` instead of an untyped `assert!` panic.
+  with `GovernorError::UnauthorizedCanceller` instead of an untyped `assert!` panic
+  ([#1026](https://github.com/OpenZeppelin/stellar-contracts/pull/1026)).
 - Bump `soroban-sdk` to 30.0.0 and `soroban-poseidon` to 30.0.0. Building contracts requires
   stellar-cli 30.0.0 or later. `stellar-confidential` is published separately from the other
   crates, once an `ultrahonk_soroban_verifier` release on soroban-sdk 30 is on crates.io
@@ -38,4 +42,5 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 - Governor docs no longer refer to a `TimelockControl` extension and a `storage::get_timelock`
   function that did not exist. They also no longer suggest `timelock::cancel_operation` for
   cancelling a queued proposal's timelock operation: it acts on the storage of the contract
-  that calls it, so called from the governor it never reaches the timelock.
+  that calls it, so called from the governor it never reaches the timelock
+  ([#1026](https://github.com/OpenZeppelin/stellar-contracts/pull/1026)).
