@@ -172,7 +172,7 @@ stellar contract invoke --id $POLICY -- cancel --context_rule_id 1 --smart_accou
 
 ## 5. Complete the Recovery
 
-From `executable_after` until `expires_at`, anyone can submit the completion: a call to `add_context_rule(Default, "recovered", None, signers, {})` on the account, with the approved signers in any order. The smart account's authorization entry carries `AuthPayload { signers: {}, context_rule_ids: [1] }`, with no signatures. The relayer pays the fee and signs only as the transaction source.
+From `executable_after` until `expires_at`, anyone can submit the completion: a call to `add_context_rule(Default, "recovered", None, signers, {})` on the account, with the approved signers in any order. The smart account's authorization entry carries `AuthPayload { signers: {}, context_rule_ids: [1] }`, with no signatures. The relayer pays the fee and signs only as the transaction source. The completion must be the root of that entry: a direct call, or one made through contracts that do not require the account's authorization.
 
 The flow with `@stellar/stellar-sdk`: simulate to record the account's authorization entry, fill in the payload, simulate again so the footprint includes what `__check_auth` and the policy read, then submit.
 
@@ -328,6 +328,7 @@ The recovered rule has no policies, so every one of its signers must sign throug
 | Approving a signer without checking its verifier or delegate | A malicious verifier, or a delegate that authorizes back into the account, lets anyone use the recovered rule | Resolve each signer to a known verifier deployment or account build before approving |
 | Confirming only the new key with the person recovering | A verifier swapped on the way to the guardians passes the key check and lets anyone use the recovered rule | Compare at least 80 bits of `hash_signers`, computed by the guardian's own wallet, with that person |
 | Completing with a context type, name, `valid_until` or policies other than `Default`, `"recovered"`, `None` and `{}` | `NotAllowed` (3238) inside `__check_auth`, surfaced as `Error(Auth, InvalidAction)` | Submit `add_context_rule(Default, "recovered", None, signers, {})` |
+| Submitting the completion under a contract call that requires the account's authorization | The completion is no longer the first context, and the account rejects a later context with no signer (`UnvalidatedContext`, 3002) | Submit the completion as the root of its own authorization entry |
 | Adding signatures to the completion's `AuthPayload` | The account rejects signers that are not on the selected rule (`UnauthorizedSigner`, 3016) | Send an empty `signers` map and `context_rule_ids: [recovery rule]` |
 | Expecting the recovered rule to carry the old rule's policies | The recovered rule has none, so every signer of a multi-key set must sign through it | Add policies with `add_policy` through the recovered rule after the recovery |
 | Treating `recovery_authorized`, or any `context_rule_added` beside it, as a completed recovery | An indexer reports approved keys that do not control the account | Match a `context_rule_added` from the account for the `"recovered"` rule with the approved signers |

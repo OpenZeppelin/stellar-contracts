@@ -31,7 +31,10 @@
 //!
 //! `soroban_sdk::auth::Context` is a Soroban SDK type representing a single
 //! authorized operation within a transaction. `__check_auth` receives
-//! `auth_contexts: Vec<Context>` — one entry per `require_auth` call. Variants:
+//! `auth_contexts: Vec<Context>`, the invocation tree the smart account signed,
+//! flattened in order. The first entry is the call that required the smart
+//! account's authorization; the others are declared in the signed tree and may
+//! never run. Variants:
 //! - `Contract(ContractContext)` — a contract function call (`contract`,
 //!   `fn_name`, `args`)
 //! - `CreateContractHostFn(CreateContractHostFnContext)` — contract deployment
@@ -94,6 +97,7 @@
 //!          authenticated — otherwise reject.
 //!     4.b. If the rule has policies, defer full signer validation to each
 //!          policy's `enforce()` call.
+//!     5. Reject a context after the first if no rule signer is authenticated.
 //! III. Enforce all policies for every validated (rule, context) pair.
 //! IV. If any check fails, authorization fails.
 //!

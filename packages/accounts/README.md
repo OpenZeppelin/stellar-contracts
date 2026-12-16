@@ -74,7 +74,7 @@ A single smart account can hold any number of context rules. There is no upper l
 
 #### `soroban_sdk::auth::Context` and `ContextRule`
 
-`soroban_sdk::auth::Context` is a Soroban SDK type representing a single authorized operation within a transaction. When `__check_auth` is invoked, the runtime passes `auth_contexts: Vec<Context>` — one entry per `require_auth` call in the transaction. Each variant captures the operation details:
+`soroban_sdk::auth::Context` is a Soroban SDK type representing a single authorized operation within a transaction. When `__check_auth` is invoked, the runtime passes `auth_contexts: Vec<Context>`, the invocation tree the smart account signed, flattened in order. The first entry is the call that required the smart account's authorization; the others are declared in the signed tree and may never run. Each variant captures the operation details:
 
 - `Contract(ContractContext)` — a contract function call, carrying the `contract` address, `fn_name`, and `args`
 - `CreateContractHostFn(CreateContractHostFnContext)` — a contract deployment without constructor arguments, carrying `executable` (`ContractExecutable::Wasm(hash)` or `ContractExecutable::ExternalRef { owner, tag }`) and `salt`
@@ -189,7 +189,7 @@ Once no valid rule covers calls to the account, nothing can authorize a manageme
 
 **`enforce()` Responsibilities**
 
-The `enforce()` function receives the current authorization context, the context rule, the smart account address, and the subset of rule signers whose authorization was verified. When a rule has policies, those policies decide which signers are required. If all attached policies accept an empty signer set and their other conditions are met, the call can proceed without signatures. Reject invalid authorization by panicking before applying state changes such as decrementing a spending allowance.
+The `enforce()` function receives the current authorization context, the context rule, the smart account address, and the subset of rule signers whose authorization was verified. When a rule has policies, those policies decide which signers are required. If all attached policies accept an empty signer set and their other conditions are met, the call can proceed without signatures, but only as the first context of the authorization. Reject invalid authorization by panicking before applying state changes such as decrementing a spending allowance.
 
 The spending limit and recipient guard policies require at least one authenticated rule signer. If the rule lists multiple signers, pair the policy with `simple_threshold` to require the intended quorum.
 
@@ -239,6 +239,7 @@ For each (auth context, rule ID) pair:
 3. **Context Type Check**: Reject if the rule’s context type does not match the actual context (`Default` matches any context).
 4. **Signer Filtering**: Identify which rule signers are authenticated.
 5. **Signer Requirement**: Without policies, all rule signers must be authenticated. With policies, full signer validation is deferred to `enforce()`.
+6. **Sub-invocations**: Reject a context after the first if none of its rule signers is authenticated. A rule that relies on its policies alone authorizes only the first context.
 
 ### 3. Policy Enforcement
 
@@ -513,6 +514,10 @@ For external signers, there are two options:
 - Signers and policies are stored in a global registry and deduplicated across rules. The same signer object (identified by its XDR encoding) is stored once regardless of how many rules reference it. Each signer and policy is assigned a stable `u32` ID that is used when removing them from a rule (`remove_signer`, `remove_policy`).
 
 ## Migration Guide: from v0.8.x to 0.9.0
+
+### Signer-less sub-invocations (behavioral change)
+
+`do_check_auth` rejects a context after the first with `UnvalidatedContext` (`#3002`) when none of its selected rule's signers is in the `AuthPayload`. A rule with no signers, or one whose policies accept an empty signer set, now authorizes only the root of the smart account's authorization entry. Such a call still works when it is invoked directly or through contracts that do not require the smart account's authorization, but not under a contract call that does.
 
 ### Policy enforcement events (breaking change)
 

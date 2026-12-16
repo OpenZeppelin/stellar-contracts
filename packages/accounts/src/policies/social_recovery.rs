@@ -41,7 +41,9 @@
 //!    signers, {})` on the smart account with the approved signers, selecting
 //!    the recovery rule in the `AuthPayload` with no signatures. The smart
 //!    account defers to [`enforce`], which admits exactly that call, removes
-//!    the attempt and increments the epoch.
+//!    the attempt and increments the epoch. The completion must be the first
+//!    context of the smart account's authorization: a direct call, or one made
+//!    through contracts that do not require the smart account's authorization.
 //! 4. The new owner removes the old rule through the new one.
 //!
 //! The epoch of a recovery rule increases on [`install`], [`set_config`],
@@ -105,8 +107,17 @@
 //!   guardians, such as a swapped verifier with the original key. The
 //!   guardian's wallet computes the hash from the set it signs, and a shorter
 //!   prefix lets whoever altered the set grind a verifier address to match it.
+//! - **Smart account.** [`enforce`] retires the attempt on the strength of an
+//!   authorized context and does not check that the completion runs. It relies
+//!   on the smart account admitting a context with no authenticated signer only
+//!   as the first context of an authorization, as [`do_check_auth`] does. On a
+//!   smart account with its own `__check_auth` that does not, any rule that one
+//!   key alone satisfies can retire every executable attempt by declaring the
+//!   completion as a sub-invocation that never runs.
 //! - **Upgrades.** Whoever can upgrade a deployment of this policy controls
 //!   recovery for every smart account that uses it.
+//!
+//! [`do_check_auth`]: crate::smart_account::do_check_auth
 use soroban_sdk::{
     auth::{Context, ContractContext},
     contracterror, contractevent, contracttype, panic_with_error,

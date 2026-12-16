@@ -878,6 +878,69 @@ fn recovery_rule_cannot_authorize_cancel() {
 }
 
 #[test]
+fn spending_limit_session_key_cannot_retire_a_ready_attempt() {
+    let r = Recovery::new();
+    let token = r.e.register(MockTokenContract, ());
+    let spending_limit = r.e.register(SpendingLimitPolicyContract, ());
+    let session = Signer::External(r.verifier.clone(), Bytes::from_array(&r.e, &[5; 32]));
+    let limit = SpendingLimitAccountParams { spending_limit: 1_000, period_ledgers: DELAY };
+    let session_rule = r.client.add_context_rule(
+        &ContextRuleType::CallContract(token.clone()),
+        &String::from_str(&r.e, "session"),
+        &None,
+        &vec![&r.e, session.clone()],
+        &map![&r.e, (spending_limit, limit.into_val(&r.e))],
+    );
+    let signers = r.signers(&[2]);
+    r.reach_quorum(&signers);
+    r.at(EXECUTABLE_AFTER);
+
+    // The session key signs a transfer that declares the completion as a
+    // sub-invocation, which the token never makes.
+    let recipient = Address::generate(&r.e);
+    let mut transfer = contract_fn(
+        &token,
+        "transfer",
+        &[
+            to_scval(&r.e, r.account.clone()),
+            to_scval(&r.e, recipient.clone()),
+            to_scval(&r.e, 1i128),
+        ],
+    );
+    let completion = contract_fn(
+        &r.account,
+        "add_context_rule",
+        &[
+            to_scval(&r.e, ContextRuleType::Default),
+            to_scval(&r.e, r.recovered_name()),
+            to_scval(&r.e, None::<u32>),
+            to_scval(&r.e, signers.clone()),
+            to_scval(&r.e, Map::<Address, Val>::new(&r.e)),
+        ],
+    );
+    transfer.sub_invocations = std::vec![completion].try_into().unwrap();
+    let entry = r.account_entry(
+        &r.account,
+        map![&r.e, (session, Bytes::from_array(&r.e, &[9; 64]))],
+        vec![&r.e, session_rule.id, r.rule_id.get()],
+        transfer,
+    );
+    r.e.set_auths(&[entry]);
+    let result = MockTokenContractClient::new(&r.e, &token).try_transfer(
+        &r.account,
+        MuxedAddress::from(&recipient),
+        &1,
+    );
+    assert!(result.is_err());
+    assert_eq!(r.epoch(), 1);
+    assert!(r.attempt(1, &signers).is_some());
+
+    let rule = r.complete(&signers);
+    assert_eq!(rule.signers, signers);
+    assert_eq!(r.epoch(), 2);
+}
+
+#[test]
 fn policy_contract_rule_can_take_over() {
     let r = Recovery::new();
     let key = Signer::External(r.verifier.clone(), Bytes::from_array(&r.e, &[5; 32]));
