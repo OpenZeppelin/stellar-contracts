@@ -24,6 +24,13 @@
 //! );
 //! ```
 //!
+//! [`install`] rejects a rule with signers. The smart account does not tell
+//! the policy about a signer added to the rule later, which is a
+//! misconfiguration: [`enforce`] refuses a completion that authenticates it,
+//! so it cannot complete or retire an attempt, but removing the policy leaves
+//! it as the only requirement of a rule on the smart account, with full
+//! control. Remove the whole rule rather than its policy.
+//!
 //! A recovery adds a `Default` rule named [`RECOVERED_RULE_NAME`], with no
 //! `valid_until` and no policies, whose signers the guardians approve. With no
 //! policies, the smart account requires every signer of that rule to sign
@@ -777,13 +784,13 @@ pub fn enforce(
 /// * `e` - Access to the Soroban environment.
 /// * `params` - The recovery configuration.
 /// * `context_rule` - The recovery rule, which must be scoped to
-///   `CallContract(smart_account)`.
+///   `CallContract(smart_account)` and have no signers.
 /// * `smart_account` - The address of the smart account.
 ///
 /// # Errors
 ///
 /// * [`SocialRecoveryError::InvalidConfig`] - When the context rule is not
-///   scoped to `CallContract(smart_account)`.
+///   scoped to `CallContract(smart_account)` or has signers.
 /// * [`SocialRecoveryError::AlreadyInstalled`] - When the policy is already
 ///   installed for the smart account and context rule.
 /// * [`SocialRecoveryError::MathOverflow`] - When the epoch overflows.
@@ -798,9 +805,9 @@ pub fn enforce(
 /// # Notes
 ///
 /// * Authorization for `smart_account` is required.
-/// * The rule is expected to have no signers and this policy as its only
-///   policy, but only its scope is checked: later `add_signer` or `add_policy`
-///   calls on the rule are not observed.
+/// * The rule is expected to have this policy as its only policy, which is not
+///   checked. Later `add_signer` or `add_policy` calls on the rule are not
+///   observed.
 pub fn install(
     e: &Env,
     params: &SocialRecoveryAccountParams,
@@ -809,7 +816,9 @@ pub fn install(
 ) {
     smart_account.require_auth();
 
-    if context_rule.context_type != ContextRuleType::CallContract(smart_account.clone()) {
+    if context_rule.context_type != ContextRuleType::CallContract(smart_account.clone())
+        || !context_rule.signers.is_empty()
+    {
         panic_with_error!(e, SocialRecoveryError::InvalidConfig)
     }
 

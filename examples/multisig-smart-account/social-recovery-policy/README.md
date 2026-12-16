@@ -105,7 +105,7 @@ account_client.add_context_rule(
 
 | Parameter | Rule |
 |---|---|
-| The rule | Scoped to `CallContract(smart_account)`. The policy does not check its signers or other policies, so keep it at no signers and this policy alone. |
+| The rule | Scoped to `CallContract(smart_account)`, with no signers. The policy does not check other policies, so keep it to this policy alone. |
 | `guardians` | 1 to 32 distinct addresses, excluding the smart account and the policy contract |
 | `threshold` | From 1 to the number of guardians |
 | `delay_ledgers` | At least 1. This is the owner's veto window, and at ~5 seconds per ledger, 17,280 is about a day. |
@@ -323,7 +323,8 @@ The recovered rule has no policies, so every one of its signers must sign throug
 
 | Mistake | What happens | How to fix |
 |---|---|---|
-| Giving the recovery rule signers or other policies | `install` accepts it; extra policies add checks that can block completion | Keep the rule at no signers and this policy alone |
+| Adding a signer to the recovery rule after installing the policy | The policy is not told. The signer cannot complete or retire an attempt, but removing the policy leaves it as the only requirement of a rule on the account, with full control | Keep the rule without signers, and remove the whole rule rather than its policy |
+| Giving the recovery rule other policies | `install` accepts it; extra policies add checks that can block completion | Keep the rule to this policy alone |
 | Setting `valid_until` on the recovery rule | Recovery stops working after that ledger, with no event | Leave it `None` unless recovery should be time-boxed |
 | Approving a signer without checking its verifier or delegate | A malicious verifier, or a delegate that authorizes back into the account, lets anyone use the recovered rule | Resolve each signer to a known verifier deployment or account build before approving |
 | Confirming only the new key with the person recovering | A verifier swapped on the way to the guardians passes the key check and lets anyone use the recovered rule | Compare at least 80 bits of `hash_signers`, computed by the guardian's own wallet, with that person |

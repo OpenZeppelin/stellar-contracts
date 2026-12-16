@@ -517,6 +517,16 @@ fn install_on_default_rule_panics() {
 
 #[test]
 #[should_panic(expected = "Error(Contract, #3232)")] // SocialRecoveryError::InvalidConfig
+fn install_on_rule_with_signers_panics() {
+    let f = Fixture::new();
+    let mut rule = f.rule.clone();
+    rule.signers = f.signers(&[5]);
+    rule.signer_ids = vec![&f.e, 0];
+    f.install_on(&rule, &f.params());
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #3232)")] // SocialRecoveryError::InvalidConfig
 fn install_on_other_contract_rule_panics() {
     let f = Fixture::new();
     let mut rule = f.rule.clone();
