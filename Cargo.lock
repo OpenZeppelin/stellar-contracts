@@ -1256,7 +1256,9 @@ name = "governor-timelock-contract"
 version = "0.8.0"
 dependencies = [
  "soroban-sdk 30.0.0",
+ "stellar-access 0.8.0",
  "stellar-governance 0.8.0",
+ "stellar-macros 0.8.0",
 ]
 
 [[package]]

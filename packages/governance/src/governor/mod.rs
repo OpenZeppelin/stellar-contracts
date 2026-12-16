@@ -18,6 +18,9 @@
 //! - [`Governor`]: the proposal lifecycle (proposing, voting, queueing,
 //!   executing and cancelling).
 //!
+//! The optional [`GovernorTimelockControl`] extension delays the execution of
+//! passed proposals through a timelock contract (see [`timelock_control`]).
+//!
 //! A governor contract implements all three. Usually only
 //! [`Governor::execute`] and [`Governor::cancel`] need to be written, since
 //! every other method has a default implementation:
@@ -65,8 +68,9 @@
 //! 4. **Cancel**: Proposals can be canceled by the proposer unless they are
 //!    already Executed, Expired, or Cancelled.
 //!
-//! When using an extension for `Queue` mechanism, like `TimelockControl`, an
-//! additional `Queue` step is added between voting and execution:
+//! When using an extension for `Queue` mechanism, like
+//! [`GovernorTimelockControl`], an additional `Queue` step is added between
+//! voting and execution:
 //!
 //! 1. **Propose** → 2. **Vote** → 3. **Queue** → 4. **Execute**
 //!
@@ -178,6 +182,7 @@
 pub mod queries;
 pub mod settings;
 pub mod storage;
+pub mod timelock_control;
 
 #[cfg(test)]
 mod test;
@@ -209,6 +214,10 @@ pub use crate::governor::{
         QuorumChanged,
     },
     storage::{cancel, cast_vote, count_vote, execute, propose, queue, ProposalSettings},
+    timelock_control::{
+        get_timelock, set_timelock, GovernorTimelockControl, GovernorTimelockControlArgs,
+        GovernorTimelockControlClient, GovernorTimelockControlSpec, GovernorTimelockStorageKey,
+    },
 };
 
 /// The proposal lifecycle: creating proposals, voting, queueing, executing
@@ -370,8 +379,9 @@ pub trait Governor: GovernorSettings + GovernorQueries {
     /// ```ignore
     /// #[contractimpl(contracttrait)]
     /// impl Governor for MyGovernor {
-    ///     // Restricted — only a timelock contract can queue (queueing must also
-    ///     // be enabled in `GovernorSettings`, as shown above):
+    ///     // Restricted: only accounts with the "queuer" role can queue (queueing
+    ///     // must also be enabled in `GovernorSettings`, as shown above):
+    ///     #[only_role(operator, "queuer")]
     ///     fn queue(
     ///         e: &Env,
     ///         targets: Vec<Address>,
@@ -381,15 +391,16 @@ pub trait Governor: GovernorSettings + GovernorQueries {
     ///         eta: u32,
     ///         operator: Address,
     ///     ) -> BytesN<32> {
-    ///         let timelock = storage::get_timelock(e);
-    ///         assert!(operator == timelock);
-    ///         operator.require_auth();
     ///         let proposal_id = hash_proposal(e, &targets, &functions, &args, &description_hash);
     ///         let state = Self::proposal_state(e, proposal_id);
     ///         storage::queue(e, targets, functions, args, &description_hash, eta, state)
     ///     }
     /// }
     /// ```
+    ///
+    /// To delay execution through a timelock contract, call
+    /// [`timelock_control::queue`] instead of [`storage::queue`]. It also
+    /// schedules the proposal in the timelock (see [`timelock_control`]).
     ///
     /// # Arguments
     ///
@@ -488,14 +499,11 @@ pub trait Governor: GovernorSettings + GovernorQueries {
     ///     storage::execute(e, targets, functions, args, &description_hash, Self::proposals_need_queuing(e), state)
     /// }
     ///
-    /// // Restricted — only a timelock contract can execute:
+    /// // Restricted: only the timelock contract can execute (see `timelock_control`):
     /// fn execute(e: &Env, targets: Vec<Address>, /* ... */) -> BytesN<32> {
-    ///     let timelock = storage::get_timelock(e);
-    ///     assert!(executor == timelock);
-    ///     executor.require_auth();
     ///     let proposal_id = hash_proposal(e, &targets, &functions, &args, &description_hash);
     ///     let state = Self::proposal_state(e, proposal_id);
-    ///     storage::execute(e, targets, functions, args, &description_hash, Self::proposals_need_queuing(e), state)
+    ///     timelock_control::execute(e, targets, functions, args, &description_hash, &executor, state)
     /// }
     ///
     /// // Role-based — using the `stellar-macros` access control macro:
@@ -555,10 +563,16 @@ pub trait Governor: GovernorSettings + GovernorQueries {
     /// # Note
     ///
     /// [`storage::cancel`] only updates the governor-level proposal state. If
-    /// the proposal has already been queued in an external timelock, the
-    /// implementer must also cancel the corresponding timelock operation
-    /// (e.g. via [`crate::timelock::cancel_operation`])
-    /// to prevent it from remaining executable through the timelock directly.
+    /// the proposal has already been queued in a timelock contract, the
+    /// corresponding timelock operation must be cancelled in that contract as
+    /// well. [`timelock_control::cancel`] does both. Note that
+    /// [`crate::timelock::cancel_operation`] cannot be used for this: it acts
+    /// on the storage of the contract that calls it, which is the governor,
+    /// not the timelock.
+    ///
+    /// If the timelock allows any address other than the governor to call
+    /// `cancel`, the timelock and governor states can drift apart, and
+    /// they're no longer guaranteed to stay in sync.
     ///
     /// # Example
     ///
@@ -567,7 +581,9 @@ pub trait Governor: GovernorSettings + GovernorQueries {
     /// fn cancel(e: &Env, targets: Vec<Address>, /* ... */) -> BytesN<32> {
     ///     let proposal_id = hash_proposal(e, &targets, &functions, &args, &description_hash);
     ///     let proposer = get_proposal_proposer(e, &proposal_id);
-    ///     assert!(operator == proposer);
+    ///     if operator != proposer {
+    ///         panic_with_error!(e, GovernorError::UnauthorizedCanceller);
+    ///     }
     ///     operator.require_auth();
     ///     storage::cancel(e, targets, functions, args, &description_hash)
     /// }
@@ -627,8 +643,8 @@ pub trait Governor: GovernorSettings + GovernorQueries {
 /// - [`Canceled`](ProposalState::Canceled) — set by [`Governor::cancel`].
 /// - [`Queued`](ProposalState::Queued) — set by [`Governor::queue`].
 /// - [`Executed`](ProposalState::Executed) — set by [`Governor::execute`].
-/// - [`Expired`](ProposalState::Expired) — set by extensions like
-///   `TimelockControl`.
+/// - [`Expired`](ProposalState::Expired) — reserved for extensions that put an
+///   execution deadline on queued proposals.
 #[contracttype]
 #[derive(Clone, Copy, Debug, Eq, PartialEq, PartialOrd, Ord)]
 #[repr(u32)]
@@ -651,8 +667,8 @@ pub enum ProposalState {
     /// The proposal is queued for execution. Stored by the Governor when
     /// queuing is enabled.
     Queued = 5,
-    /// The proposal has expired and can no longer be executed. Stored by
-    /// extensions like `TimelockControl`.
+    /// The proposal has expired and can no longer be executed. Reserved for
+    /// extensions that put an execution deadline on queued proposals.
     Expired = 6,
     /// The proposal has been executed. Stored by the Governor.
     Executed = 7,
@@ -714,6 +730,14 @@ pub enum GovernorError {
     QueueNotEnabled = 4222,
     /// The voting period is zero, which would leave every proposal unvotable.
     InvalidVotingPeriod = 4223,
+    /// The timelock contract has not been set.
+    TimelockNotSet = 4224,
+    /// The timelock contract has already been set.
+    TimelockAlreadySet = 4225,
+    /// The executor is not the timelock contract.
+    UnauthorizedExecutor = 4226,
+    /// The caller is not allowed to cancel the proposal.
+    UnauthorizedCanceller = 4227,
 }
 
 // ################## CONSTANTS ##################
