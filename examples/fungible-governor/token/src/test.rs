@@ -270,6 +270,24 @@ fn cancel_proposal() {
 }
 
 #[test]
+#[should_panic(expected = "Error(Contract, #4227)")] // GovernorError::UnauthorizedCanceller
+fn cancel_fails_when_operator_is_not_proposer() {
+    let s = setup();
+    let proposer = Address::generate(&s.e);
+    let other = Address::generate(&s.e);
+
+    mint_and_delegate(&s, &proposer, 200);
+
+    s.e.ledger().set_sequence_number(200);
+
+    let (targets, functions, args, description) = build_proposal(&s.e, &s.target.address, 42);
+    let desc_hash = description_hash(&s.e, &description);
+    s.governor.propose(&targets, &functions, &args, &description, &proposer);
+
+    s.governor.cancel(&targets, &functions, &args, &desc_hash, &other);
+}
+
+#[test]
 #[should_panic(expected = "#4206")]
 fn execute_fails_when_defeated() {
     let s = setup();

@@ -452,13 +452,15 @@ pub fn execute(
 /// access controls to ensure that only authorized accounts can call this
 /// function.
 ///
-/// # Note
+/// # Notes
 ///
 /// This function only updates the governor-level proposal state. If the
-/// proposal has already been queued in an external timelock, the
-/// corresponding timelock operation must be cancelled separately (e.g. via
-/// [`crate::timelock::cancel_operation`])
-/// to prevent it from remaining executable through the timelock directly.
+/// proposal has already been queued in a timelock contract, the
+/// corresponding timelock operation must be cancelled in that contract as
+/// well. [`crate::governor::timelock_control::cancel`] does both. Note that
+/// [`crate::timelock::cancel_operation`] cannot be used for this: it acts on
+/// the storage of the contract that calls it, which is the governor, not the
+/// timelock.
 pub fn cancel(
     e: &Env,
     targets: Vec<Address>,
