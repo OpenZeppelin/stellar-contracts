@@ -877,29 +877,20 @@ fn recovery_rule_cannot_authorize_cancel() {
     r.policy_client.cancel(&r.rule_id.get(), &r.account);
 }
 
-#[test]
-fn spending_limit_session_key_cannot_retire_a_ready_attempt() {
-    let r = Recovery::new();
-    let token = r.e.register(MockTokenContract, ());
-    let spending_limit = r.e.register(SpendingLimitPolicyContract, ());
-    let session = Signer::External(r.verifier.clone(), Bytes::from_array(&r.e, &[5; 32]));
-    let limit = SpendingLimitAccountParams { spending_limit: 1_000, period_ledgers: DELAY };
-    let session_rule = r.client.add_context_rule(
-        &ContextRuleType::CallContract(token.clone()),
-        &String::from_str(&r.e, "session"),
-        &None,
-        &vec![&r.e, session.clone()],
-        &map![&r.e, (spending_limit, limit.into_val(&r.e))],
-    );
-    let signers = r.signers(&[2]);
-    r.reach_quorum(&signers);
-    r.at(EXECUTABLE_AFTER);
-
-    // The session key signs a transfer that declares the completion as a
-    // sub-invocation, which the token never makes.
+/// `key` signs a 1-unit `transfer` on `token` under `key_rule_id` that declares
+/// the completion for `signers` as a sub-invocation, which the token never
+/// makes, and selects the recovery rule for it. Returns whether the transfer
+/// went through.
+fn transfer_declaring_completion(
+    r: &Recovery,
+    token: &Address,
+    key: &Signer,
+    key_rule_id: u32,
+    signers: &Vec<Signer>,
+) -> bool {
     let recipient = Address::generate(&r.e);
     let mut transfer = contract_fn(
-        &token,
+        token,
         "transfer",
         &[
             to_scval(&r.e, r.account.clone()),
@@ -921,17 +912,61 @@ fn spending_limit_session_key_cannot_retire_a_ready_attempt() {
     transfer.sub_invocations = std::vec![completion].try_into().unwrap();
     let entry = r.account_entry(
         &r.account,
-        map![&r.e, (session, Bytes::from_array(&r.e, &[9; 64]))],
-        vec![&r.e, session_rule.id, r.rule_id.get()],
+        map![&r.e, (key.clone(), Bytes::from_array(&r.e, &[9; 64]))],
+        vec![&r.e, key_rule_id, r.rule_id.get()],
         transfer,
     );
     r.e.set_auths(&[entry]);
-    let result = MockTokenContractClient::new(&r.e, &token).try_transfer(
-        &r.account,
-        MuxedAddress::from(&recipient),
-        &1,
+    MockTokenContractClient::new(&r.e, token)
+        .try_transfer(&r.account, MuxedAddress::from(&recipient), &1)
+        .is_ok()
+}
+
+#[test]
+fn spending_limit_session_key_cannot_retire_a_ready_attempt() {
+    let r = Recovery::new();
+    let token = r.e.register(MockTokenContract, ());
+    let spending_limit = r.e.register(SpendingLimitPolicyContract, ());
+    let session = Signer::External(r.verifier.clone(), Bytes::from_array(&r.e, &[5; 32]));
+    let limit = SpendingLimitAccountParams { spending_limit: 1_000, period_ledgers: DELAY };
+    let session_rule = r.client.add_context_rule(
+        &ContextRuleType::CallContract(token.clone()),
+        &String::from_str(&r.e, "session"),
+        &None,
+        &vec![&r.e, session.clone()],
+        &map![&r.e, (spending_limit, limit.into_val(&r.e))],
     );
-    assert!(result.is_err());
+    let signers = r.signers(&[2]);
+    r.reach_quorum(&signers);
+    r.at(EXECUTABLE_AFTER);
+
+    assert!(!transfer_declaring_completion(&r, &token, &session, session_rule.id, &signers));
+    assert_eq!(r.epoch(), 1);
+    assert!(r.attempt(1, &signers).is_some());
+
+    let rule = r.complete(&signers);
+    assert_eq!(rule.signers, signers);
+    assert_eq!(r.epoch(), 2);
+}
+
+#[test]
+fn recovery_rule_signer_cannot_retire_a_ready_attempt() {
+    let r = Recovery::new();
+    let token = r.e.register(MockTokenContract, ());
+    let key = Signer::External(r.verifier.clone(), Bytes::from_array(&r.e, &[5; 32]));
+    let token_rule = r.client.add_context_rule(
+        &ContextRuleType::CallContract(token.clone()),
+        &String::from_str(&r.e, "token"),
+        &None,
+        &vec![&r.e, key.clone()],
+        &Map::new(&r.e),
+    );
+    r.client.add_signer(&r.rule_id.get(), &key);
+    let signers = r.signers(&[2]);
+    r.reach_quorum(&signers);
+    r.at(EXECUTABLE_AFTER);
+
+    assert!(!transfer_declaring_completion(&r, &token, &key, token_rule.id, &signers));
     assert_eq!(r.epoch(), 1);
     assert!(r.attempt(1, &signers).is_some());
 

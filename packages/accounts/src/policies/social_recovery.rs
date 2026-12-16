@@ -40,10 +40,11 @@
 //! 3. Anyone calls `add_context_rule(Default, RECOVERED_RULE_NAME, None,
 //!    signers, {})` on the smart account with the approved signers, selecting
 //!    the recovery rule in the `AuthPayload` with no signatures. The smart
-//!    account defers to [`enforce`], which admits exactly that call, removes
-//!    the attempt and increments the epoch. The completion must be the first
-//!    context of the smart account's authorization: a direct call, or one made
-//!    through contracts that do not require the smart account's authorization.
+//!    account defers to [`enforce`], which admits exactly that call with no
+//!    authenticated signer, removes the attempt and increments the epoch. The
+//!    completion must be the first context of the smart account's
+//!    authorization: a direct call, or one made through contracts that do not
+//!    require the smart account's authorization.
 //! 4. The new owner removes the old rule through the new one.
 //!
 //! The epoch of a recovery rule increases on [`install`], [`set_config`],
@@ -692,22 +693,25 @@ pub fn get_attempt(
 /// The context must be a call to `add_context_rule(Default,
 /// RECOVERED_RULE_NAME, None, signers, {})` on the smart account, where the
 /// hash of `signers` identifies an attempt at the current epoch that has
-/// reached the threshold, passed its delay and not expired.
+/// reached the threshold, passed its delay and not expired. No signer of the
+/// recovery rule may be authenticated for it, which together with
+/// [`do_check_auth`](crate::smart_account::do_check_auth) admits the completion
+/// only as the first context of the smart account's authorization.
 ///
 /// # Arguments
 ///
 /// * `e` - Access to the Soroban environment.
 /// * `context` - The authorization context.
-/// * `_authenticated_signers` - The list of authenticated signers. Ignored, as
-///   the recovery rule has no signers.
+/// * `authenticated_signers` - The list of authenticated signers. Must be
+///   empty.
 /// * `context_rule` - The recovery rule.
 /// * `smart_account` - The address of the smart account.
 ///
 /// # Errors
 ///
-/// * [`SocialRecoveryError::NotAllowed`] - When the context is not a completion
-///   of that shape, or no attempt for its signers is executable at the current
-///   epoch.
+/// * [`SocialRecoveryError::NotAllowed`] - When a signer is authenticated, the
+///   context is not a completion of that shape, or no attempt for its signers
+///   is executable at the current epoch.
 /// * [`SocialRecoveryError::MathOverflow`] - When the epoch or a deadline
 ///   overflows.
 /// * refer to [`get_config`] errors.
@@ -724,13 +728,17 @@ pub fn get_attempt(
 pub fn enforce(
     e: &Env,
     context: &Context,
-    _authenticated_signers: &Vec<Signer>,
+    authenticated_signers: &Vec<Signer>,
     context_rule: &ContextRule,
     smart_account: &Address,
 ) {
     smart_account.require_auth();
 
     let config = get_config(e, context_rule.id, smart_account);
+
+    if !authenticated_signers.is_empty() {
+        panic_with_error!(e, SocialRecoveryError::NotAllowed)
+    }
 
     let signers = completion_signers(e, context, smart_account)
         .unwrap_or_else(|| panic_with_error!(e, SocialRecoveryError::NotAllowed));

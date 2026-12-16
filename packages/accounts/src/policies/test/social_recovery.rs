@@ -1354,6 +1354,17 @@ fn enforce_create_contract_context_panics() {
 
 #[test]
 #[should_panic(expected = "Error(Contract, #3238)")] // SocialRecoveryError::NotAllowed
+fn enforce_with_authenticated_signer_panics() {
+    let f = Fixture::ready();
+    f.at(EXECUTABLE_AFTER);
+    let completion = f.completion(&f.signers(&[2]));
+    f.e.as_contract(&f.policy, || {
+        enforce(&f.e, &completion, &f.signers(&[5]), &f.rule, &f.account)
+    });
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #3238)")] // SocialRecoveryError::NotAllowed
 fn enforce_replay_panics() {
     let f = Fixture::ready();
     let signers = f.signers(&[2]);
