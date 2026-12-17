@@ -2,7 +2,7 @@
 //!
 //! This policy implements weighted multisig functionality where different
 //! signers have different voting weights, and a minimum total weight threshold
-//! must be reached for authorization.
+//! must be reached for authorization. `install()` rejects a signer weight of 0.
 //!
 //! # Security Warning: Signer Set Divergence
 //!
@@ -170,7 +170,7 @@ pub struct WeightedUninstalled {
 #[contracttype]
 #[derive(Clone, Debug, PartialEq)]
 pub struct WeightedThresholdAccountParams {
-    /// Mapping of signers to their respective weights.
+    /// Mapping of signers to their respective weights, each greater than 0.
     pub signer_weights: Map<Signer, u32>,
     /// The minimum total weight required for authorization.
     pub threshold: u32,
@@ -191,6 +191,8 @@ pub enum WeightedThresholdError {
     NotAllowed = 3213,
     /// The context rule for the smart account has been already installed.
     AlreadyInstalled = 3214,
+    /// A signer weight is 0.
+    InvalidWeight = 3215,
 }
 
 /// Storage keys for weighted threshold policy data.
@@ -535,6 +537,8 @@ pub fn set_signer_weight(
 ///
 /// * [`WeightedThresholdError::InvalidThreshold`] - When threshold is 0 or
 ///   exceeds the total weight of the context rule's signers.
+/// * [`WeightedThresholdError::InvalidWeight`] - When any weight in
+///   `params.signer_weights` is 0.
 /// * [`WeightedThresholdError::MathOverflow`] - When the total weight
 ///   calculation would overflow.
 /// * [`WeightedThresholdError::AlreadyInstalled`] - When policy was already
@@ -558,6 +562,10 @@ pub fn install(
 
     if e.storage().persistent().has(&key) {
         panic_with_error!(e, WeightedThresholdError::AlreadyInstalled)
+    }
+
+    if params.signer_weights.values().contains(0) {
+        panic_with_error!(e, WeightedThresholdError::InvalidWeight)
     }
 
     validate_total_weight(e, &params.signer_weights);

@@ -110,6 +110,28 @@ fn install_zero_threshold_fails() {
 }
 
 #[test]
+#[should_panic(expected = "Error(Contract, #3215)")]
+fn install_zero_weight_fails() {
+    let e = Env::default();
+    let address = e.register(MockContract, ());
+    let smart_account = Address::generate(&e);
+    let mut context_rule = create_test_context_rule(&e);
+    let zero_weight_signer = Signer::Delegated(Address::generate(&e));
+    context_rule.signers.push_back(zero_weight_signer.clone());
+    context_rule.signer_ids.push_back(3);
+    let mut weights = create_test_weights(&e, &context_rule);
+    weights.set(zero_weight_signer, 0);
+
+    e.mock_all_auths();
+
+    e.as_contract(&address, || {
+        let params = WeightedThresholdAccountParams { signer_weights: weights, threshold: 75 };
+
+        install(&e, &params, &context_rule, &smart_account);
+    });
+}
+
+#[test]
 #[should_panic(expected = "Error(Contract, #3211)")]
 fn install_threshold_exceeds_total_weight_fails() {
     let e = Env::default();
