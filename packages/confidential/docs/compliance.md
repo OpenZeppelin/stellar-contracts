@@ -329,7 +329,7 @@ struct PermissionedConfig {
 
 Neither setter leaves a permissioned deployment without an eligibility gate: `set_permissioned_config` reverts with `EligibilityRequired` when the `ComplianceConfig` has neither a policy nor SAC passthrough, and once a `PermissionedConfig` exists, `set_compliance_config` rejects such a configuration with the same error.
 
-SAC passthrough qualifies as the eligibility gate only over a credit asset whose issuer sets `AUTH_REQUIRED`, and never over native XLM: there the SAC's `authorized()` approves every address, as it does over a credit asset without the flag for every address the issuer has not deauthorized. Since an issuer without `AUTH_IMMUTABLE` can clear the flag at any time, the requirement rests with the deployer.
+SAC passthrough is an effective eligibility gate only over a credit asset whose issuer sets `AUTH_REQUIRED`, which neither setter nor `PermissionedHooks` checks. Over native XLM the SAC's `authorized()` approves every address. Over a credit asset without the flag it approves every contract address without a balance entry and every holder whose trustline or balance entry the issuer has not deauthorized; setting the flag later leaves the entries created before it authorized until the issuer deauthorizes them, which needs `AUTH_REVOCABLE`. Since an issuer without `AUTH_IMMUTABLE` can clear the flag at any time, the requirement rests with the deployer.
 
 ### Designated Auditor
 

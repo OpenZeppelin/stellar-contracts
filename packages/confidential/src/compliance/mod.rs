@@ -594,9 +594,10 @@ impl Hooks for ComplianceHooks {
 ///
 /// 1. **Fails closed.** Every callback reverts unless both the
 ///    [`ComplianceConfig`] and the [`PermissionedConfig`] are set and the
-///    former keeps an eligibility gate (a policy or SAC passthrough, the latter
-///    only over a credit asset whose issuer sets `AUTH_REQUIRED`; see
-///    `docs/compliance.md#permissioned-profile`).
+///    former keeps an eligibility gate (a policy or SAC passthrough).
+///    Passthrough is an effective gate only over a credit asset whose issuer
+///    sets `AUTH_REQUIRED`, which the hooks do not check
+///    (`docs/compliance.md#permissioned-profile`).
 /// 2. **Designated auditor.** `on_register` accepts only the designated auditor
 ///    id. Because the hooks fail closed and the id is fixed, every account
 ///    registered under them is bound to it; the other callbacks do not check

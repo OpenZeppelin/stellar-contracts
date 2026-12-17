@@ -65,8 +65,9 @@ impl PermissionedTokenContract {
     /// * `verifier` - The confidential verifier registry.
     /// * `auditor` - The confidential auditor registry.
     /// * `compliance` - The initial compliance configuration. It must keep an
-    ///   eligibility gate: a policy, SAC passthrough over a credit asset whose
-    ///   issuer sets `AUTH_REQUIRED`, or both.
+    ///   eligibility gate: a policy, SAC passthrough, or both. Passthrough is
+    ///   an effective gate only over a credit asset whose issuer sets
+    ///   `AUTH_REQUIRED`, which the constructor does not check.
     /// * `auditor_id` - The designated auditor every account binds to. It
     ///   cannot be changed afterwards.
     /// * `approver` - The address whose authorization deposits, transfers and
