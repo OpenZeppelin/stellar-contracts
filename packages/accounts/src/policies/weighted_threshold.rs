@@ -42,7 +42,8 @@
 //!    using `get_threshold()`
 //! 2. **Before removing signers or reducing weight**: Lower the threshold using
 //!    `set_threshold()` first, then reduce weights using `set_signer_weight()`,
-//!    so the threshold remains achievable
+//!    so the threshold remains achievable. A weight of 0 removes the signer
+//!    from the policy
 //! 3. **After adding signers**: Set weights for new signers using
 //!    `set_signer_weight()` and adjust the threshold if needed to maintain the
 //!    security level
@@ -428,7 +429,8 @@ pub fn set_threshold(e: &Env, threshold: u32, context_rule: &ContextRule, smart_
     .publish(e);
 }
 
-/// Sets the weight for a specific signer in the weighted threshold policy.
+/// Sets the weight for a specific signer in the weighted threshold policy, or
+/// removes the signer from the policy's signer weights when the weight is 0.
 /// Requires authorization from the smart account.
 ///
 /// # Security Warning
@@ -448,7 +450,7 @@ pub fn set_threshold(e: &Env, threshold: u32, context_rule: &ContextRule, smart_
 ///
 /// * `e` - Access to the Soroban environment.
 /// * `signer` - The signer to set the weight for.
-/// * `weight` - The weight value to assign to the signer.
+/// * `weight` - The weight value to assign to the signer, or 0 to remove it.
 /// * `context_rule` - The context rule for this policy. The threshold is
 ///   checked against its signers, so it must match the context rule stored on
 ///   the smart account.
@@ -466,7 +468,8 @@ pub fn set_threshold(e: &Env, threshold: u32, context_rule: &ContextRule, smart_
 /// # Events
 ///
 /// * topics - `["weighted_signer_weight_changed", smart_account: Address]`
-/// * data - `[context_rule_id: u32, signer: Signer, weight: u32]`
+/// * data - `[context_rule_id: u32, signer: Signer, weight: u32]`, where a
+///   removed signer carries the weight 0.
 pub fn set_signer_weight(
     e: &Env,
     signer: &Signer,
@@ -483,7 +486,11 @@ pub fn set_signer_weight(
             panic_with_error!(e, WeightedThresholdError::SmartAccountNotInstalled)
         });
 
-    params.signer_weights.set(signer.clone(), weight);
+    if weight == 0 {
+        params.signer_weights.remove(signer.clone());
+    } else {
+        params.signer_weights.set(signer.clone(), weight);
+    }
 
     validate_total_weight(e, &params.signer_weights);
 
