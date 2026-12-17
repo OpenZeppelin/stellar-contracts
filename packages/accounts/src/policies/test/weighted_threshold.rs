@@ -526,7 +526,7 @@ fn set_signer_weight_zero_for_unweighted_signer_success() {
         let updated_weights = get_signer_weights(&e, &context_rule, &smart_account);
         assert_eq!(updated_weights.len(), 2);
         assert!(!updated_weights.contains_key(unweighted_signer));
-        assert_eq!(e.events().all().events().len(), 1);
+        assert_eq!(e.events().all().events().len(), 0);
     });
 }
 

@@ -521,7 +521,7 @@ For external signers, there are two options:
 
 ### Weighted threshold weights of 0 (behavioral change)
 
-`set_signer_weight` with a weight of 0 removes the signer from the policy's signer weights, so `get_signer_weights` no longer lists it. Threshold checks and `enforce` are unchanged, since a signer without an entry already counts as weight 0. `install` rejects a weight of 0 with `InvalidWeight` (`#3215`), so the installation parameters list only signers with a positive weight.
+`set_signer_weight` with a weight of 0 removes the signer from the policy's signer weights, so `get_signer_weights` no longer lists it, and emits no event when the signer has no entry. Threshold checks and `enforce` are unchanged, since a signer without an entry already counts as weight 0. `install` rejects a weight of 0 with `InvalidWeight` (`#3215`), so the installation parameters list only signers with a positive weight.
 
 ### Policy enforcement events (breaking change)
 

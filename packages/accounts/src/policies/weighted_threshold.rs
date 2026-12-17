@@ -471,7 +471,8 @@ pub fn set_threshold(e: &Env, threshold: u32, context_rule: &ContextRule, smart_
 ///
 /// * topics - `["weighted_signer_weight_changed", smart_account: Address]`
 /// * data - `[context_rule_id: u32, signer: Signer, weight: u32]`, where a
-///   removed signer carries the weight 0.
+///   removed signer carries the weight 0. A weight of 0 for a signer without an
+///   entry changes nothing and emits no event.
 pub fn set_signer_weight(
     e: &Env,
     signer: &Signer,
@@ -489,7 +490,9 @@ pub fn set_signer_weight(
         });
 
     if weight == 0 {
-        params.signer_weights.remove(signer.clone());
+        if params.signer_weights.remove(signer.clone()).is_none() {
+            return;
+        }
     } else {
         params.signer_weights.set(signer.clone(), weight);
     }
