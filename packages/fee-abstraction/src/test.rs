@@ -847,6 +847,40 @@ fn validate_target_args_nested_muxed_current_contract_panics() {
     e.as_contract(&contract_address, || validate_target_args(&e, &target_args));
 }
 
+#[test]
+#[should_panic(expected = "Error(Contract, #5007)")]
+fn validate_target_args_muxed_current_contract_as_map_key_panics() {
+    let e = Env::default();
+    let contract_address = e.register(MockContract, ());
+    let muxed = MuxedAddress::new(contract_address.clone(), 7);
+    let debits = map![&e, (muxed, 1i128)];
+    let target_args: Vec<Val> = vec![&e, debits.into_val(&e)];
+
+    e.as_contract(&contract_address, || validate_target_args(&e, &target_args));
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #5007)")]
+fn validate_target_args_current_contract_in_tuple_panics() {
+    let e = Env::default();
+    let contract_address = e.register(MockContract, ());
+    let debit = (contract_address.clone(), 1i128);
+    let target_args: Vec<Val> = vec![&e, debit.into_val(&e)];
+
+    e.as_contract(&contract_address, || validate_target_args(&e, &target_args));
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #5007)")]
+fn validate_target_args_current_contract_in_option_panics() {
+    let e = Env::default();
+    let contract_address = e.register(MockContract, ());
+    let spenders: Vec<Option<Address>> = vec![&e, None, Some(contract_address.clone())];
+    let target_args: Vec<Val> = vec![&e, spenders.into_val(&e)];
+
+    e.as_contract(&contract_address, || validate_target_args(&e, &target_args));
+}
+
 // ################## TOKEN SWEEPING TESTS ##################
 
 #[test]
