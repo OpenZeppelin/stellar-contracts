@@ -95,6 +95,13 @@ pub enum FeeAbstractionApproval {
 /// is out of its reach. The current contract therefore **MUST NOT** hold a
 /// stored privileged role in another contract, such as an `Ownable` owner or a
 /// Stellar Asset Contract admin.
+///
+/// For the same reason, a smart account **MUST NOT** be a fee forwarder: a
+/// target passes `require_auth()` on the account's address without the
+/// account's `__check_auth` running, so a forwarded call acts with the
+/// account's authority wherever the account is a stored owner or admin. The two
+/// modules also share storage, as [`FeeAbstractionStorageKey::Count`] and
+/// `SmartAccountStorageKey::Count` address the same instance entry.
 #[allow(clippy::too_many_arguments)]
 pub fn collect_fee_and_invoke(
     e: &Env,
