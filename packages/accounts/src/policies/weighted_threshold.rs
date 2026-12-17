@@ -387,6 +387,11 @@ pub fn enforce(
 /// `context_rule` is not checked against the rule stored on the smart account.
 /// See the module-level "Unverified ContextRule Argument" section for details.
 ///
+/// A `Default` rule, or a `CallContract` rule for this policy contract, can set
+/// the threshold of every rule of the smart account that uses this policy. See
+/// the module-level "Security Warning: Rules on This Policy Contract" section
+/// for details.
+///
 /// # Arguments
 ///
 /// * `e` - Access to the Soroban environment.
@@ -458,6 +463,11 @@ pub fn set_threshold(e: &Env, threshold: u32, context_rule: &ContextRule, smart_
 ///
 /// `context_rule` is not checked against the rule stored on the smart account.
 /// See the module-level "Unverified ContextRule Argument" section for details.
+///
+/// A `Default` rule, or a `CallContract` rule for this policy contract, can set
+/// the signer weights of every rule of the smart account that uses this policy.
+/// See the module-level "Security Warning: Rules on This Policy Contract"
+/// section for details.
 ///
 /// # Arguments
 ///

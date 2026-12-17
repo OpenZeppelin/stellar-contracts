@@ -378,6 +378,12 @@ pub fn enforce(
 /// Sets the spending limit for a smart account's spending limit policy.
 /// Requires authorization from the smart account.
 ///
+/// # Security Warning
+///
+/// A `Default` rule, or a `CallContract` rule for this policy contract, can set
+/// the spending limit of every rule of the smart account that uses this policy.
+/// See the module-level "Rules on this policy contract" section for details.
+///
 /// # Arguments
 ///
 /// * `e` - Access to the Soroban environment.
