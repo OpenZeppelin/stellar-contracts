@@ -142,7 +142,8 @@ pub fn is_frozen(e: &Env, account: &Address) -> bool {
 
 /// Returns the number of seizures and recoveries executed against `account`,
 /// or `0` when there has been none. The value is a public input of the next
-/// clawback proof (`docs/compliance.md#circuit`).
+/// clawback proof (`docs/compliance.md#circuit`), and the approval of the next
+/// recovery from `account` carries it (`docs/compliance.md#approval-gate`).
 ///
 /// # Arguments
 ///

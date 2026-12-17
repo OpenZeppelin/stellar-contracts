@@ -309,7 +309,8 @@ pub trait ConfidentialClawback: ConfidentialCompliance {
     fn force_revoke_spender(e: &Env, account: Address, spender: Address, operator: Address);
 
     /// Returns the number of seizures and recoveries executed against
-    /// `account`, which the auditor binds into the next clawback proof.
+    /// `account`, which the auditor binds into the next clawback proof and
+    /// which the approval of the next recovery from it carries.
     ///
     /// # Arguments
     ///
