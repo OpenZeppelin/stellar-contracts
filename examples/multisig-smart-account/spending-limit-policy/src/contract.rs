@@ -85,9 +85,9 @@ impl SpendingLimitPolicyContract {
     pub fn set_spending_limit(
         e: Env,
         spending_limit: i128,
-        context_rule: ContextRule,
+        context_rule_id: u32,
         smart_account: Address,
     ) {
-        spending_limit::set_spending_limit(&e, spending_limit, &context_rule, &smart_account)
+        spending_limit::set_spending_limit(&e, spending_limit, context_rule_id, &smart_account)
     }
 }

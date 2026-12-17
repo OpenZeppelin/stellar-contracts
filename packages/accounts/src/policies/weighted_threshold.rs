@@ -7,9 +7,9 @@
 //! # Security Warning: Signer Set Divergence
 //!
 //! This policy stores signer weights and a threshold value that are validated
-//! at installation time. However, the policy is **NOT automatically notified**
-//! when signers are added or removed from the parent ContextRule. This creates
-//! a state divergence that can lead to:
+//! against the rule's signers at installation and update. Signer changes leave
+//! the stored configuration unchanged. This creates a state divergence that
+//! can lead to:
 //!
 //! ## Denial of Service
 //!
@@ -34,68 +34,27 @@
 //! is added, it becomes 150-of-350, reducing the required approval from 60% to
 //! 43% of total weight.
 //!
-//! ## Required Administrator Actions
+//! ## Updating the Configuration
 //!
-//! When modifying signers in a ContextRule with this policy:
+//! Call `SmartAccount::update_policy` with the rule and policy IDs and the
+//! complete new configuration. The smart account passes the current rule,
+//! so the threshold is checked against the weights of its current signers.
+//! Weights may be assigned in advance, but count only for signers on the rule.
 //!
-//! 1. **Review current weights** using `get_signer_weights()` and threshold
-//!    using `get_threshold()`
-//! 2. **Before removing signers or reducing weight**: Lower the threshold using
-//!    `set_threshold()` first, then reduce weights using `set_signer_weight()`,
-//!    so the threshold remains achievable
-//! 3. **After adding signers**: Set weights for new signers using
-//!    `set_signer_weight()` and adjust the threshold if needed to maintain the
-//!    security level
+//! Read [`get_epoch`] when building a proposal and include that value as
+//! `expected_epoch`. Each successful update advances the epoch.
 //!
-//! ## Required Operation Ordering
-//!
-//! Both `set_threshold()` and `set_signer_weight()` enforce the invariant
-//! `threshold <= total signer weight` on **every individual call**, where the
-//! total signer weight sums only the weights of the signers in the
-//! `context_rule` passed to the call. Weights assigned to other signers are
-//! stored but do not count until those signers join the ContextRule. The sum
-//! of all stored weights, including those of other signers, must fit in a
-//! `u32`. Because each call is validated in isolation, reconfiguration is
-//! order-sensitive:
-//!
-//! - **When adding weight and raising the threshold**: call
-//!   `set_signer_weight()` **first** to increase the total weight, then
-//!   `set_threshold()`. Raising the threshold first reverts if the new
-//!   threshold exceeds the current total weight.
-//! - **When removing a signer or reducing weight**: call `set_threshold()`
-//!   **first** to lower the threshold, then `set_signer_weight()`. Reducing the
-//!   weight first reverts if it drops the total weight below the current
-//!   threshold.
-//!
-//! A call reverts with [`WeightedThresholdError::InvalidThreshold`] (error
-//! 3211) whenever it would leave `threshold > total signer weight`. A
-//! wrong-order sequence therefore fails at the first step whose intermediate
-//! state violates that invariant.
-//!
-//! **Failure to keep weights and threshold in sync with the ContextRule's
-//! signer set may result in permanent DoS or silent security degradation.
-//! Performing the updates in the wrong order additionally risks an
-//! `InvalidThreshold` revert mid-sequence.**
-//!
-//! ## Unverified ContextRule Argument
-//!
-//! `set_threshold()` and `set_signer_weight()` take the ContextRule as an
-//! argument and do not check it against the rule stored on the smart account.
-//! Reading it from the smart account would re-enter the account whenever the
-//! call comes through its execution entry point. A `context_rule` that still
-//! lists a signer already removed from the smart account counts that signer's
-//! weight, so a threshold the remaining signers cannot reach passes validation.
-//! The `context_rule` must be read from the smart account when the call is
-//! built, and a call prepared earlier must be discarded once the signer set
-//! changes.
+//! Lower the threshold before removing signers if their removal would make
+//! it unreachable. Add signers before relying on their weights in a higher
+//! threshold. Signer changes alone do not advance the epoch.
 //!
 //! ## Example Usage
 //!
 //! ```rust,ignore
 //! // CEO: weight 100, CTO: weight 75, CFO: weight 75, Manager: weight 25
 //! // Threshold: 150 (requires CEO + one other, or CTO + CFO)
-//! WeightedThresholdInstallParams {
-//!     signer_weights: [(ceo_addr, 100), (cto_addr, 75), (cfo_addr, 75), (manager_addr, 25)],
+//! WeightedThresholdAccountParams {
+//!     signer_weights: soroban_sdk::map![&env, (ceo, 100), (cto, 75), (cfo, 75), (manager, 25)],
 //!     threshold: 150,
 //! }
 //! ```
@@ -134,26 +93,47 @@ pub struct WeightedInstalled {
     pub signer_weights: Map<Signer, u32>,
 }
 
-/// Event emitted when the threshold of a weighted threshold policy is changed.
+/// Event emitted when a weighted threshold policy's configuration is replaced.
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct WeightedThresholdChanged {
+pub struct WeightedConfigUpdated {
     #[topic]
     pub smart_account: Address,
+    #[topic]
     pub context_rule_id: u32,
-    pub threshold: u32,
+    pub config: WeightedThresholdAccountParams,
+    pub epoch: u32,
 }
 
-/// Event emitted when a signer weight is changed in a weighted threshold
-/// policy.
-#[contractevent]
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct WeightedSignerWeightChanged {
-    #[topic]
-    pub smart_account: Address,
-    pub context_rule_id: u32,
-    pub signer: Signer,
-    pub weight: u32,
+/// Emits the new configuration and epoch for a weighted threshold policy.
+///
+/// # Arguments
+///
+/// * `e` - Access to the Soroban environment.
+/// * `smart_account` - The address of the smart account.
+/// * `context_rule_id` - The ID of the context rule.
+/// * `config` - The new configuration.
+/// * `epoch` - The epoch after the update.
+///
+/// # Events
+///
+/// * topics - `["weighted_config_updated", smart_account: Address,
+///   context_rule_id: u32]`
+/// * data - `[config: WeightedThresholdAccountParams, epoch: u32]`
+pub fn emit_weighted_config_updated(
+    e: &Env,
+    smart_account: &Address,
+    context_rule_id: u32,
+    config: &WeightedThresholdAccountParams,
+    epoch: u32,
+) {
+    WeightedConfigUpdated {
+        smart_account: smart_account.clone(),
+        context_rule_id,
+        config: config.clone(),
+        epoch,
+    }
+    .publish(e);
 }
 
 /// Event emitted when a weighted threshold policy is uninstalled.
@@ -167,12 +147,23 @@ pub struct WeightedUninstalled {
 
 /// Installation parameters for the weighted threshold policy.
 #[contracttype]
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct WeightedThresholdAccountParams {
     /// Mapping of signers to their respective weights.
     pub signer_weights: Map<Signer, u32>,
     /// The minimum total weight required for authorization.
     pub threshold: u32,
+}
+
+/// Replacement configuration and expected epoch for the weighted threshold
+/// policy.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct WeightedThresholdUpdateParams {
+    /// The configuration that will replace the current one.
+    pub config: WeightedThresholdAccountParams,
+    /// The epoch read when the update was prepared.
+    pub expected_epoch: u32,
 }
 
 /// Error codes for weighted threshold policy operations.
@@ -190,6 +181,8 @@ pub enum WeightedThresholdError {
     NotAllowed = 3213,
     /// The context rule for the smart account has been already installed.
     AlreadyInstalled = 3214,
+    /// The expected epoch does not match the stored epoch.
+    StaleEpoch = 3215,
 }
 
 /// Storage keys for weighted threshold policy data.
@@ -199,6 +192,8 @@ pub enum WeightedThresholdStorageKey {
     /// account context rule. Maps to a `WeightedThresholdAccountParams`
     /// containing threshold and signer weights.
     AccountContext(Address, u32),
+    /// Configuration epoch retained across uninstall and reinstall.
+    Epoch(Address, u32),
 }
 
 // ################## CONSTANTS ##################
@@ -298,6 +293,29 @@ pub fn calculate_weight(
     sum_signer_weights(e, signers, &signer_weights)
 }
 
+/// Returns the configuration epoch for a smart account and context rule.
+/// Returns zero when no epoch has been recorded, including legacy installs.
+///
+/// # Arguments
+///
+/// * `e` - Access to the Soroban environment.
+/// * `context_rule_id` - The ID of the context rule.
+/// * `smart_account` - The address of the smart account.
+pub fn get_epoch(e: &Env, context_rule_id: u32, smart_account: &Address) -> u32 {
+    let key = WeightedThresholdStorageKey::Epoch(smart_account.clone(), context_rule_id);
+    e.storage()
+        .persistent()
+        .get(&key)
+        .inspect(|_| {
+            e.storage().persistent().extend_ttl(
+                &key,
+                WEIGHTED_THRESHOLD_TTL_THRESHOLD,
+                WEIGHTED_THRESHOLD_EXTEND_AMOUNT,
+            );
+        })
+        .unwrap_or(0)
+}
+
 // ################## CHANGE STATE ##################
 
 /// Enforces the weighted threshold policy if the weight requirements are met.
@@ -356,165 +374,69 @@ pub fn enforce(
     }
 }
 
-/// Sets the threshold value for a smart account's weighted threshold policy.
+/// Replaces the weighted threshold configuration at the expected epoch.
 /// Requires authorization from the smart account.
-///
-/// # Security Warning
-///
-/// **Call this function when modifying the signer set** to maintain the desired
-/// security level and avoid DoS or security degradation. Update BEFORE removing
-/// signers to ensure the threshold remains achievable, or AFTER adding signers
-/// to maintain the intended approval percentage.
-///
-/// The new threshold must not exceed the current total signer weight, so when
-/// raising the threshold and adding weight, call `set_signer_weight()` first.
-/// See the module-level "Required Operation Ordering" section for details.
-///
-/// `context_rule` is not checked against the rule stored on the smart account.
-/// See the module-level "Unverified ContextRule Argument" section for details.
 ///
 /// # Arguments
 ///
 /// * `e` - Access to the Soroban environment.
-/// * `threshold` - The minimum total weight required for authorization.
-/// * `context_rule` - The context rule for this policy. The threshold is
-///   checked against its signers, so it must match the context rule stored on
-///   the smart account.
+/// * `params` - The replacement configuration and the expected epoch.
+/// * `context_rule` - The current context rule for this policy.
 /// * `smart_account` - The address of the smart account.
 ///
 /// # Errors
 ///
-/// * [`WeightedThresholdError::InvalidThreshold`] - When threshold is 0, or
-///   when it exceeds the total weight of the context rule's signers.
-/// * [`WeightedThresholdError::MathOverflow`] - When the total weight
-///   calculation would overflow.
 /// * [`WeightedThresholdError::SmartAccountNotInstalled`] - When the policy is
-///   not installed.
+///   not installed on this rule.
+/// * [`WeightedThresholdError::StaleEpoch`] - When the expected epoch differs
+///   from the stored epoch.
+/// * [`WeightedThresholdError::InvalidThreshold`] - When the threshold is zero
+///   or exceeds the combined weight of the rule's signers.
+/// * [`WeightedThresholdError::MathOverflow`] - When the epoch or the sum of
+///   signer weights overflows.
 ///
 /// # Events
 ///
-/// * topics - `["weighted_threshold_changed", smart_account: Address]`
-/// * data - `[context_rule_id: u32, threshold: u32]`
-pub fn set_threshold(e: &Env, threshold: u32, context_rule: &ContextRule, smart_account: &Address) {
-    // Require authorization from the smart_account
-    smart_account.require_auth();
-
-    if threshold == 0 {
-        panic_with_error!(e, WeightedThresholdError::InvalidThreshold)
-    }
-
-    let key = WeightedThresholdStorageKey::AccountContext(smart_account.clone(), context_rule.id);
-    let mut params: WeightedThresholdAccountParams =
-        e.storage().persistent().get(&key).unwrap_or_else(|| {
-            panic_with_error!(e, WeightedThresholdError::SmartAccountNotInstalled)
-        });
-
-    params.threshold = threshold;
-
-    // Check if threshold is reachable with current signer weights
-    let total_weight = sum_signer_weights(e, &context_rule.signers, &params.signer_weights);
-
-    if threshold > total_weight {
-        panic_with_error!(e, WeightedThresholdError::InvalidThreshold);
-    }
-
-    e.storage().persistent().set(&key, &params);
-
-    WeightedThresholdChanged {
-        smart_account: smart_account.clone(),
-        context_rule_id: context_rule.id,
-        threshold,
-    }
-    .publish(e);
-}
-
-/// Sets the weight for a specific signer in the weighted threshold policy.
-/// Requires authorization from the smart account.
+/// * topics - `["weighted_config_updated", smart_account: Address,
+///   context_rule_id: u32]`
+/// * data - `[config: WeightedThresholdAccountParams, epoch: u32]`
 ///
 /// # Security Warning
 ///
-/// **Call this function AFTER adding new signers** to the ContextRule to assign
-/// them appropriate weights. Signers without configured weights contribute 0
-/// weight, which may create confusion about the actual security level.
-///
-/// The updated total weight must not drop below the current threshold, so when
-/// removing a signer or reducing weight, call `set_threshold()` first. See the
-/// module-level "Required Operation Ordering" section for details.
-///
-/// `context_rule` is not checked against the rule stored on the smart account.
-/// See the module-level "Unverified ContextRule Argument" section for details.
-///
-/// # Arguments
-///
-/// * `e` - Access to the Soroban environment.
-/// * `signer` - The signer to set the weight for.
-/// * `weight` - The weight value to assign to the signer.
-/// * `context_rule` - The context rule for this policy. The threshold is
-///   checked against its signers, so it must match the context rule stored on
-///   the smart account.
-/// * `smart_account` - The address of the smart account.
-///
-/// # Errors
-///
-/// * [`WeightedThresholdError::SmartAccountNotInstalled`] - When the smart
-///   account does not have a weighted threshold policy installed.
-/// * [`WeightedThresholdError::InvalidThreshold`] - When the threshold would
-///   exceed the new total weight of the context rule's signers.
-/// * [`WeightedThresholdError::MathOverflow`] - When the total weight
-///   calculation would overflow.
-///
-/// # Events
-///
-/// * topics - `["weighted_signer_weight_changed", smart_account: Address]`
-/// * data - `[context_rule_id: u32, signer: Signer, weight: u32]`
-pub fn set_signer_weight(
+/// Route the update through
+/// [`crate::smart_account::SmartAccount::update_policy`] to validate it against
+/// the stored rule. A direct call uses the supplied rule.
+pub fn update(
     e: &Env,
-    signer: &Signer,
-    weight: u32,
+    params: &WeightedThresholdUpdateParams,
     context_rule: &ContextRule,
     smart_account: &Address,
 ) {
-    // Require authorization from the smart_account
     smart_account.require_auth();
 
     let key = WeightedThresholdStorageKey::AccountContext(smart_account.clone(), context_rule.id);
-    let mut params: WeightedThresholdAccountParams =
-        e.storage().persistent().get(&key).unwrap_or_else(|| {
-            panic_with_error!(e, WeightedThresholdError::SmartAccountNotInstalled)
-        });
+    if !e.storage().persistent().has(&key) {
+        panic_with_error!(e, WeightedThresholdError::SmartAccountNotInstalled)
+    }
+    e.storage().persistent().extend_ttl(
+        &key,
+        WEIGHTED_THRESHOLD_TTL_THRESHOLD,
+        WEIGHTED_THRESHOLD_EXTEND_AMOUNT,
+    );
 
-    params.signer_weights.set(signer.clone(), weight);
-
-    validate_total_weight(e, &params.signer_weights);
-
-    // Check if threshold is still reachable with updated signer weights
-    let total_weight = sum_signer_weights(e, &context_rule.signers, &params.signer_weights);
-
-    if params.threshold > total_weight {
-        panic_with_error!(e, WeightedThresholdError::InvalidThreshold);
+    let current_epoch = get_epoch(e, context_rule.id, smart_account);
+    if params.expected_epoch != current_epoch {
+        panic_with_error!(e, WeightedThresholdError::StaleEpoch)
     }
 
-    e.storage().persistent().set(&key, &params);
-
-    WeightedSignerWeightChanged {
-        smart_account: smart_account.clone(),
-        context_rule_id: context_rule.id,
-        signer: signer.clone(),
-        weight,
-    }
-    .publish(e);
+    validate_config(e, &params.config, context_rule);
+    let epoch = advance_epoch(e, context_rule.id, smart_account, current_epoch);
+    e.storage().persistent().set(&key, &params.config);
+    emit_weighted_config_updated(e, smart_account, context_rule.id, &params.config, epoch);
 }
 
 /// Installs the weighted threshold policy on a smart account.
 /// Requires authorization from the smart account.
-///
-/// # Security Warning
-///
-/// After installation, signer weights and threshold are **NOT automatically
-/// updated** when signers are added or removed from the ContextRule.
-/// Administrators must manually call `set_signer_weight()` and
-/// `set_threshold()` when modifying the signer set to avoid DoS or security
-/// degradation. See module-level documentation for details.
 ///
 /// # Arguments
 ///
@@ -529,7 +451,7 @@ pub fn set_signer_weight(
 /// * [`WeightedThresholdError::InvalidThreshold`] - When threshold is 0 or
 ///   exceeds the total weight of the context rule's signers.
 /// * [`WeightedThresholdError::MathOverflow`] - When the total weight
-///   calculation would overflow.
+///   calculation or epoch would overflow.
 /// * [`WeightedThresholdError::AlreadyInstalled`] - When policy was already
 ///   installed for a given smart account and context rule.
 ///
@@ -538,6 +460,14 @@ pub fn set_signer_weight(
 /// * topics - `["weighted_installed", smart_account: Address]`
 /// * data - `[context_rule_id: u32, threshold: u32, signer_weights: Map<Signer,
 ///   u32>]`
+///
+/// # Security Warning
+///
+/// After installation, signer weights and threshold are **NOT automatically
+/// updated** when signers are added or removed from the ContextRule.
+/// Administrators must use `SmartAccount::update_policy` when modifying the
+/// signer set to avoid DoS or security degradation. See module-level
+/// documentation for details.
 pub fn install(
     e: &Env,
     params: &WeightedThresholdAccountParams,
@@ -553,14 +483,8 @@ pub fn install(
         panic_with_error!(e, WeightedThresholdError::AlreadyInstalled)
     }
 
-    validate_total_weight(e, &params.signer_weights);
-
-    let total_weight = sum_signer_weights(e, &context_rule.signers, &params.signer_weights);
-
-    if params.threshold == 0 || params.threshold > total_weight {
-        panic_with_error!(e, WeightedThresholdError::InvalidThreshold);
-    }
-
+    validate_config(e, params, context_rule);
+    advance_epoch(e, context_rule.id, smart_account, get_epoch(e, context_rule.id, smart_account));
     e.storage().persistent().set(&key, params);
 
     WeightedInstalled {
@@ -573,6 +497,7 @@ pub fn install(
 }
 
 /// Uninstalls the weighted threshold policy from a smart account.
+/// Removes the configuration and retains the epoch for future installations.
 /// Requires authorization from the smart account.
 ///
 /// # Arguments
@@ -604,6 +529,17 @@ pub fn uninstall(e: &Env, context_rule: &ContextRule, smart_account: &Address) {
 
     WeightedUninstalled { smart_account: smart_account.clone(), context_rule_id: context_rule.id }
         .publish(e);
+}
+
+/// Validates weight bounds and threshold reachability for the current rule.
+fn validate_config(e: &Env, params: &WeightedThresholdAccountParams, context_rule: &ContextRule) {
+    validate_total_weight(e, &params.signer_weights);
+
+    let total_weight = sum_signer_weights(e, &context_rule.signers, &params.signer_weights);
+
+    if params.threshold == 0 || params.threshold > total_weight {
+        panic_with_error!(e, WeightedThresholdError::InvalidThreshold);
+    }
 }
 
 /// Helper to sum the weights of the given signers. Signers without a weight in
@@ -650,4 +586,14 @@ fn validate_total_weight(e: &Env, signer_weights: &Map<Signer, u32>) {
     if total_weight.is_none() {
         panic_with_error!(e, WeightedThresholdError::MathOverflow)
     }
+}
+
+/// Stores and returns the next epoch, preserving monotonicity on overflow.
+fn advance_epoch(e: &Env, context_rule_id: u32, smart_account: &Address, epoch: u32) -> u32 {
+    let next_epoch = epoch
+        .checked_add(1)
+        .unwrap_or_else(|| panic_with_error!(e, WeightedThresholdError::MathOverflow));
+    let key = WeightedThresholdStorageKey::Epoch(smart_account.clone(), context_rule_id);
+    e.storage().persistent().set(&key, &next_epoch);
+    next_epoch
 }

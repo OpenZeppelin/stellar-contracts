@@ -1,4 +1,4 @@
-use soroban_sdk::{auth::Context, contract, contractimpl, Address, Env, Map, Vec};
+use soroban_sdk::{auth::Context, contract, contractimpl, Address, Env, FromVal, Map, Val, Vec};
 use stellar_accounts::{
     policies::{weighted_threshold, Policy},
     smart_account::{ContextRule, Signer},
@@ -36,6 +36,12 @@ impl Policy for WeightedThresholdPolicyContract {
         weighted_threshold::install(e, &install_params, &context_rule, &smart_account)
     }
 
+    /// Replace the configuration at the requested epoch.
+    fn update(e: &Env, update_params: Val, context_rule: ContextRule, smart_account: Address) {
+        let params = weighted_threshold::WeightedThresholdUpdateParams::from_val(e, &update_params);
+        weighted_threshold::update(e, &params, &context_rule, &smart_account);
+    }
+
     fn uninstall(e: &Env, context_rule: ContextRule, smart_account: Address) {
         weighted_threshold::uninstall(e, &context_rule, &smart_account)
     }
@@ -55,22 +61,8 @@ impl WeightedThresholdPolicyContract {
         weighted_threshold::get_signer_weights(e, &context_rule, &smart_account)
     }
 
-    pub fn set_threshold(
-        e: Env,
-        threshold: u32,
-        context_rule: ContextRule,
-        smart_account: Address,
-    ) {
-        weighted_threshold::set_threshold(&e, threshold, &context_rule, &smart_account)
-    }
-
-    pub fn set_signer_weight(
-        e: Env,
-        signer: Signer,
-        weight: u32,
-        context_rule: ContextRule,
-        smart_account: Address,
-    ) {
-        weighted_threshold::set_signer_weight(&e, &signer, weight, &context_rule, &smart_account)
+    /// Get the current configuration epoch for a smart account and rule.
+    pub fn get_epoch(e: &Env, context_rule_id: u32, smart_account: Address) -> u32 {
+        weighted_threshold::get_epoch(e, context_rule_id, &smart_account)
     }
 }

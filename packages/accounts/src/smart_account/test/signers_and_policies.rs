@@ -24,7 +24,7 @@ use crate::{
 struct MockContract;
 
 #[contract]
-struct MockPolicyContract;
+pub(super) struct MockPolicyContract;
 
 #[contractimpl]
 impl Policy for MockPolicyContract {

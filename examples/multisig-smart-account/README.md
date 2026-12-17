@@ -218,6 +218,32 @@ For off-chain clients (e.g., JS SDK):
 3. External signers sign the resulting 32-byte digest
 4. Delegated signers authorize `__check_auth` on the smart account with the same `ScVal::Map` as the only argument. Simulation does not return this entry, so the client adds it as a second root-level authorization entry for the delegated address
 
+## Updating the Multisig Threshold
+
+Look up the context rule ID and the threshold policy's registry ID on the
+account. Read the policy's current epoch for that account and rule before
+collecting signatures. Encode the desired threshold and epoch as the policy's
+update parameters and call `update_policy` on the account.
+
+```rust,ignore
+use soroban_sdk::IntoVal;
+use stellar_accounts::policies::simple_threshold::{
+    SimpleThresholdAccountParams, SimpleThresholdUpdateParams,
+};
+
+let policy_id = account_client.get_policy_id(&policy_address);
+let expected_epoch = policy_client.get_epoch(&rule_id, &account_address);
+let update = SimpleThresholdUpdateParams {
+    config: SimpleThresholdAccountParams { threshold: 3 },
+    expected_epoch,
+};
+account_client.update_policy(&rule_id, &policy_id, &update.into_val(&env));
+```
+
+For a weighted policy, use `WeightedThresholdUpdateParams` with the full map of
+signer weights and the new threshold. If another update advances the epoch,
+read it again and collect signatures for a new proposal.
+
 ## Deploying Accounts Through a Factory
 
 If you want to deploy accounts to deterministic addresses bound to their

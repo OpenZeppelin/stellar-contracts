@@ -371,13 +371,15 @@ pub fn enforce(
 ///
 /// * `e` - Access to the Soroban environment.
 /// * `spending_limit` - The new spending limit.
-/// * `context_rule` - The context rule for this policy.
+/// * `context_rule_id` - The ID of the context rule for this policy.
 /// * `smart_account` - The address of the smart account.
 ///
 /// # Errors
 ///
 /// * [`SpendingLimitError::InvalidLimitOrPeriod`] - When spending_limit is not
 ///   positive.
+/// * [`SpendingLimitError::SmartAccountNotInstalled`] - When the policy is not
+///   installed on this rule.
 ///
 /// # Events
 ///
@@ -386,7 +388,7 @@ pub fn enforce(
 pub fn set_spending_limit(
     e: &Env,
     spending_limit: i128,
-    context_rule: &ContextRule,
+    context_rule_id: u32,
     smart_account: &Address,
 ) {
     // Require authorization from the smart_account
@@ -396,18 +398,14 @@ pub fn set_spending_limit(
         panic_with_error!(e, SpendingLimitError::InvalidLimitOrPeriod)
     }
 
-    let key = SpendingLimitStorageKey::AccountContext(smart_account.clone(), context_rule.id);
-    let mut data = get_spending_limit_data(e, context_rule.id, smart_account);
+    let key = SpendingLimitStorageKey::AccountContext(smart_account.clone(), context_rule_id);
+    let mut data = get_spending_limit_data(e, context_rule_id, smart_account);
     data.spending_limit = spending_limit;
 
     e.storage().persistent().set(&key, &data);
 
-    SpendingLimitChanged {
-        smart_account: smart_account.clone(),
-        context_rule_id: context_rule.id,
-        spending_limit,
-    }
-    .publish(e);
+    SpendingLimitChanged { smart_account: smart_account.clone(), context_rule_id, spending_limit }
+        .publish(e);
 }
 
 /// Installs the spending limit policy on a smart account. Only `CallContract`

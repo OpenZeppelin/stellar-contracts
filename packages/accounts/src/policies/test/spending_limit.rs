@@ -608,7 +608,7 @@ fn set_spending_limit_success() {
 
     e.as_contract(&address, || {
         // Update the spending limit
-        set_spending_limit(&e, 2_000_000, &context_rule, &smart_account);
+        set_spending_limit(&e, 2_000_000, context_rule.id, &smart_account);
 
         let data = get_spending_limit_data(&e, context_rule.id, &smart_account);
         assert_eq!(data.spending_limit, 2_000_000);
@@ -640,7 +640,7 @@ fn enforce_zero_amount_allowed_after_limit_reduction() {
 
     // Lower the limit below the amount already spent in the window.
     e.as_contract(&address, || {
-        set_spending_limit(&e, 500_000, &context_rule, &smart_account);
+        set_spending_limit(&e, 500_000, context_rule.id, &smart_account);
         let data = get_spending_limit_data(&e, context_rule.id, &smart_account);
         assert!(get_spent_in_period(&e, context_rule.id, &smart_account) > data.spending_limit);
     });
@@ -677,7 +677,7 @@ fn set_invalid_spending_limit() {
 
     e.as_contract(&address, || {
         // Try to set invalid spending limit
-        set_spending_limit(&e, 0, &context_rule, &smart_account);
+        set_spending_limit(&e, 0, context_rule.id, &smart_account);
     });
 }
 

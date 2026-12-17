@@ -215,49 +215,111 @@ fn enforce_with_missing_aligned_signer_id_does_not_panic() {
 }
 
 #[test]
-fn set_threshold_success() {
+fn update_uses_epoch_zero_for_legacy_config() {
     let e = Env::default();
     let address = e.register(MockContract, ());
     let smart_account = Address::generate(&e);
-
+    let context_rule = create_test_context_rule(&e);
     e.mock_all_auths();
 
     e.as_contract(&address, || {
-        let (_, _, _) = create_test_signers(&e);
-        let params = SimpleThresholdAccountParams { threshold: 2 };
-        let context_rule = create_test_context_rule(&e);
+        let key = SimpleThresholdStorageKey::AccountContext(smart_account.clone(), context_rule.id);
+        e.storage().persistent().set(&key, &2u32);
+        assert_eq!(get_threshold(&e, context_rule.id, &smart_account), 2);
+        assert_eq!(get_epoch(&e, context_rule.id, &smart_account), 0);
 
-        install(&e, &params, &context_rule, &smart_account);
-    });
+        let config = SimpleThresholdAccountParams { threshold: 3 };
+        let params = SimpleThresholdUpdateParams { config: config.clone(), expected_epoch: 0 };
+        update(&e, &params, &context_rule, &smart_account);
 
-    e.as_contract(&address, || {
-        let context_rule = create_test_context_rule(&e);
-        set_threshold(&e, 3, &context_rule, &smart_account);
         assert_eq!(get_threshold(&e, context_rule.id, &smart_account), 3);
-        assert_eq!(e.events().all().events().len(), 1);
+        assert_eq!(get_epoch(&e, context_rule.id, &smart_account), 1);
+        let events = e.events().all();
+        assert_eq!(events.events().len(), 1);
+        assert_eq!(
+            events.events().first().unwrap(),
+            &SimpleConfigUpdated {
+                smart_account: smart_account.clone(),
+                context_rule_id: context_rule.id,
+                config,
+                epoch: 1,
+            }
+            .to_xdr(&e, &address),
+        );
     });
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #3201)")]
-fn set_threshold_zero_fails() {
+#[should_panic(expected = "Error(Contract, #3200)")]
+fn update_requires_installation() {
     let e = Env::default();
     let address = e.register(MockContract, ());
     let smart_account = Address::generate(&e);
-
+    let context_rule = create_test_context_rule(&e);
     e.mock_all_auths();
 
     e.as_contract(&address, || {
-        let (_, _, _) = create_test_signers(&e);
-        let params = SimpleThresholdAccountParams { threshold: 2 };
-        let context_rule = create_test_context_rule(&e);
+        let params = SimpleThresholdUpdateParams {
+            config: SimpleThresholdAccountParams { threshold: 2 },
+            expected_epoch: 0,
+        };
+        update(&e, &params, &context_rule, &smart_account);
+    });
+}
 
-        install(&e, &params, &context_rule, &smart_account);
+#[test]
+#[should_panic(expected = "Error(Contract, #3204)")]
+fn update_rejects_epoch_from_previous_installation() {
+    let e = Env::default();
+    let address = e.register(MockContract, ());
+    let smart_account = Address::generate(&e);
+    let context_rule = create_test_context_rule(&e);
+    e.mock_all_auths();
+
+    let config = SimpleThresholdAccountParams { threshold: 2 };
+    let expected_epoch = e.as_contract(&address, || {
+        install(&e, &config, &context_rule, &smart_account);
+        get_epoch(&e, context_rule.id, &smart_account)
+    });
+    assert_eq!(expected_epoch, 1);
+
+    e.as_contract(&address, || {
+        uninstall(&e, &context_rule, &smart_account);
+        assert_eq!(get_epoch(&e, context_rule.id, &smart_account), 1);
+    });
+    e.as_contract(&address, || {
+        install(&e, &config, &context_rule, &smart_account);
+        assert_eq!(get_epoch(&e, context_rule.id, &smart_account), 2);
+    });
+    e.as_contract(&address, || {
+        update(
+            &e,
+            &SimpleThresholdUpdateParams { config, expected_epoch },
+            &context_rule,
+            &smart_account,
+        );
+    });
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #3205)")]
+fn update_rejects_epoch_overflow() {
+    let e = Env::default();
+    let address = e.register(MockContract, ());
+    let smart_account = Address::generate(&e);
+    let context_rule = create_test_context_rule(&e);
+    let config = SimpleThresholdAccountParams { threshold: 2 };
+    e.mock_all_auths();
+
+    e.as_contract(&address, || {
+        install(&e, &config, &context_rule, &smart_account);
+        let key = SimpleThresholdStorageKey::Epoch(smart_account.clone(), context_rule.id);
+        e.storage().persistent().set(&key, &u32::MAX);
     });
 
     e.as_contract(&address, || {
-        let context_rule = create_test_context_rule(&e);
-        set_threshold(&e, 0, &context_rule, &smart_account); // Invalid threshold
+        let params = SimpleThresholdUpdateParams { config, expected_epoch: u32::MAX };
+        update(&e, &params, &context_rule, &smart_account);
     });
 }
 

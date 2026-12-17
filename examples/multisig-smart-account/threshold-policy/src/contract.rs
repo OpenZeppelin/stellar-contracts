@@ -5,7 +5,7 @@
 //! accounts, with each account defining its own threshold value for different
 //! context rules. Enables M-of-N multisig functionality where M signers out of
 //! N total signers must authorize a transaction.
-use soroban_sdk::{auth::Context, contract, contractimpl, Address, Env, Vec};
+use soroban_sdk::{auth::Context, contract, contractimpl, Address, Env, FromVal, Val, Vec};
 use stellar_accounts::{
     policies::{simple_threshold, Policy},
     smart_account::{ContextRule, Signer},
@@ -51,6 +51,12 @@ impl Policy for ThresholdPolicyContract {
         simple_threshold::install(e, &install_params, &context_rule, &smart_account)
     }
 
+    /// Replace the configuration at the requested epoch.
+    fn update(e: &Env, update_params: Val, context_rule: ContextRule, smart_account: Address) {
+        let params = simple_threshold::SimpleThresholdUpdateParams::from_val(e, &update_params);
+        simple_threshold::update(e, &params, &context_rule, &smart_account);
+    }
+
     /// Uninstall the threshold policy for a smart account.
     ///
     /// Removes the threshold configuration for the given context rule.
@@ -66,13 +72,8 @@ impl ThresholdPolicyContract {
         simple_threshold::get_threshold(e, context_rule_id, &smart_account)
     }
 
-    /// Set a new threshold for a smart account
-    pub fn set_threshold(
-        e: Env,
-        threshold: u32,
-        context_rule: ContextRule,
-        smart_account: Address,
-    ) {
-        simple_threshold::set_threshold(&e, threshold, &context_rule, &smart_account)
+    /// Get the current configuration epoch for a smart account and rule.
+    pub fn get_epoch(e: &Env, context_rule_id: u32, smart_account: Address) -> u32 {
+        simple_threshold::get_epoch(e, context_rule_id, &smart_account)
     }
 }
