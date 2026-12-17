@@ -116,7 +116,6 @@
 //!     signers: [admin1, admin2, admin3],
 //!     policies: [],
 //! }
-
 //!
 //! // Rule 2: User group - 3 of 5 signers, with spending limit policy
 //! ContextRule {
@@ -125,6 +124,17 @@
 //!     policies: [threshold_policy, spending_limit_policy],
 //! }
 //! ```
+//!
+//! ## Fee Forwarders
+//!
+//! A smart account must not also be a fee forwarder built with the
+//! `stellar-fee-abstraction` crate. [`SmartAccountStorageKey::Count`] and
+//! `FeeAbstractionStorageKey::Count` address the same instance entry, so
+//! context rules and allowlisted fee tokens share one counter. The forwarder
+//! also invokes the target contract itself, so a target passes any
+//! `require_auth()` on the forwarder's address without the smart account's
+//! `__check_auth` running, which lets a forwarded call act as the smart account
+//! in every contract that stores it as an owner or admin.
 
 mod storage;
 #[cfg(test)]

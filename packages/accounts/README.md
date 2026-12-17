@@ -512,6 +512,7 @@ For external signers, there are two options:
   - Maximum signers per context rule: 15
   - Maximum policies per context rule: 5
 - Signers and policies are stored in a global registry and deduplicated across rules. The same signer object (identified by its XDR encoding) is stored once regardless of how many rules reference it. Each signer and policy is assigned a stable `u32` ID that is used when removing them from a rule (`remove_signer`, `remove_policy`).
+- A smart account must not also be a fee forwarder built with `stellar-fee-abstraction`. `SmartAccountStorageKey::Count` and `FeeAbstractionStorageKey::Count` address the same instance entry, and the forwarder invokes the target contract itself, so a target passes any `require_auth()` on the forwarder's address without the smart account's `__check_auth` running, which lets a forwarded call act as the smart account in every contract that stores it as an owner or admin.
 
 ## Migration Guide: from v0.8.x to 0.9.0
 
