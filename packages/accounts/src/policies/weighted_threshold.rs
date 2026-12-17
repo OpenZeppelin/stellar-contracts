@@ -42,8 +42,8 @@
 //!    using `get_threshold()`
 //! 2. **Before removing signers or reducing weight**: Lower the threshold using
 //!    `set_threshold()` first, then reduce weights using `set_signer_weight()`,
-//!    so the threshold remains achievable. A weight of 0 removes the signer
-//!    from the policy
+//!    so the threshold remains achievable; a weight of 0 removes the signer
+//!    from the policy's signer weights
 //! 3. **After adding signers**: Set weights for new signers using
 //!    `set_signer_weight()` and adjust the threshold if needed to maintain the
 //!    security level
