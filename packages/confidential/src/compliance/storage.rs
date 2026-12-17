@@ -796,8 +796,9 @@ pub fn spender_transfer_approval_args(
     (spender.clone(), from.clone(), to.clone(), payload.clone(), credit_sequence(e, to)).into_val(e)
 }
 
-/// Approval arguments of a `recover`: `(from, to, payload, sequence)`. See
-/// [`deposit_approval_args`].
+/// Approval arguments of a `recover`: `(from, to, payload, nonce, sequence)`,
+/// where `nonce` is `from`'s [`clawback_nonce`], so a seizure or recovery of
+/// `from` voids an unspent approval. See [`deposit_approval_args`].
 ///
 /// # Arguments
 ///
@@ -811,7 +812,8 @@ pub fn recover_approval_args(
     to: &Address,
     payload: &RecoverPayload,
 ) -> Vec<Val> {
-    (from.clone(), to.clone(), payload.clone(), credit_sequence(e, to)).into_val(e)
+    (from.clone(), to.clone(), payload.clone(), clawback_nonce(e, from), credit_sequence(e, to))
+        .into_val(e)
 }
 
 /// Returns whether `config` keeps an eligibility gate: an external policy or

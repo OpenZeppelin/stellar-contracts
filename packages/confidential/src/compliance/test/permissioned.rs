@@ -2388,10 +2388,14 @@ fn recover_with_exact_approval_succeeds() {
 // pinned independently of `recover_approval_args`.
 
 #[test]
-fn recover_approval_tuple_is_from_to_payload_sequence() {
+fn recover_approval_tuple_is_from_to_payload_nonce_sequence() {
     let r = recovery();
     let e = &r.h.e;
-    let args: Vec<Val> = (r.lost.clone(), r.fresh.clone(), recover_payload(e), 0u32).into_val(e);
+    e.as_contract(&r.h.host, || {
+        e.storage().persistent().set(&ComplianceStorageKey::ClawbackNonce(r.lost.clone()), &1u32);
+    });
+    let args: Vec<Val> =
+        (r.lost.clone(), r.fresh.clone(), recover_payload(e), 1u32, 0u32).into_val(e);
     recover_with(&r, Some(args));
 }
 
@@ -2402,7 +2406,7 @@ fn recover_approval_for_other_payload_fails() {
     let e = &r.h.e;
     let mut other = recover_payload(e);
     other.v_tilde = field(e, 9);
-    let args: Vec<Val> = (r.lost.clone(), r.fresh.clone(), other, 0u32).into_val(e);
+    let args: Vec<Val> = (r.lost.clone(), r.fresh.clone(), other, 0u32, 0u32).into_val(e);
     recover_with(&r, Some(args));
 }
 
@@ -2421,5 +2425,18 @@ fn recover_approval_for_another_recipient_fails() {
     let other = account(&r.h, AUDITOR);
     let args =
         e.as_contract(&r.h.host, || recover_approval_args(e, &r.lost, &other, &recover_payload(e)));
+    recover_with(&r, Some(args));
+}
+
+#[test]
+#[should_panic(expected = "Error(Auth, InvalidAction)")]
+fn recover_approval_from_before_a_clawback_fails() {
+    let r = recovery();
+    let e = &r.h.e;
+    let args = e.as_contract(&r.h.host, || {
+        recover_approval_args(e, &r.lost, &r.fresh, &recover_payload(e))
+    });
+    e.as_contract(&r.h.host, || storage::clawback(e, &r.lost, 500, &None, &Bytes::new(e)));
+    store_account(&r.h, &r.lost, AUDITOR, 300, 200);
     recover_with(&r, Some(args));
 }
