@@ -1,5 +1,5 @@
 use soroban_sdk::{contracttype, panic_with_error, Bytes, Env};
-use ultrahonk_soroban_verifier::UltraHonkVerifier;
+use ultrahonk_soroban_verifier::{Flavour, UltraHonkVerifier};
 
 use crate::verifier::{
     emit_verification_key_registered, emit_verification_key_updated, CircuitType, VerifierError,
@@ -32,15 +32,17 @@ pub fn get_verification_key(e: &Env, circuit_type: CircuitType) -> Bytes {
         .unwrap_or_else(|| panic_with_error!(e, VerifierError::VerificationKeyNotRegistered))
 }
 
-/// Verifies an UltraHonk `proof` for `public_inputs` against the verification
-/// key registered under `circuit_type`, returning `true` iff the proof is
-/// valid.
+/// Verifies a zero-knowledge UltraHonk `proof` for `public_inputs` against the
+/// verification key registered under `circuit_type`, returning `true` iff the
+/// proof is valid.
 ///
 /// The UltraHonk backend lives in the external
 /// [`ultrahonk_soroban_verifier`](https://github.com/NethermindEth/rs-soroban-ultrahonk)
-/// crate. A malformed proof or mismatched public inputs is not an error here:
-/// the function simply returns `false` and lets the caller decide how to react
-/// (the confidential token reverts with its own `InvalidProof` error).
+/// crate. Only the zk flavour is accepted: a non-zk proof of the same circuit
+/// has a different length and is rejected. A malformed proof or mismatched
+/// public inputs is not an error here: the function simply returns `false` and
+/// lets the caller decide how to react (the confidential token reverts with its
+/// own `InvalidProof` error).
 ///
 /// # Arguments
 ///
@@ -62,7 +64,7 @@ pub fn verify_proof(
     proof: &Bytes,
 ) -> bool {
     let vk = get_verification_key(e, circuit_type);
-    let verifier = UltraHonkVerifier::new(e, &vk)
+    let verifier = UltraHonkVerifier::new(e, Flavour::Zk, &vk)
         .unwrap_or_else(|_| panic_with_error!(e, VerifierError::InvalidVerificationKey));
 
     verifier.verify(proof, public_inputs).is_ok()

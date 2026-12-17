@@ -19,9 +19,11 @@ soroban-sdk = { workspace = true }
 soroban-poseidon = { workspace = true }
 stellar-contract-utils = { workspace = true }
 # UltraHonk proof-verification backend. 0.1.0 carries the remediation of the
-# OpenZeppelin audit performed at 661db07. `rev` is 0.1.1 on soroban-sdk 30, not
-# yet on crates.io; the published manifest keeps only `version`.
-ultrahonk-soroban-verifier = { package = "ultrahonk_soroban_verifier", version = "0.1.1", git = "https://github.com/NethermindEth/rs-soroban-ultrahonk", rev = "84a8ced89bb9019a768166ad9d1e5fa4722bef5e" }
+# OpenZeppelin audit performed at 661db07. `rev` is the `develop` branch's
+# verifier for bb 6.1.0 proofs of both flavours, unreleased and still versioned
+# 0.1.1 (crates.io 0.1.1 verifies bb 0.87.0 proofs); the published manifest
+# keeps only `version`.
+ultrahonk-soroban-verifier = { package = "ultrahonk_soroban_verifier", version = "0.1.1", git = "https://github.com/NethermindEth/rs-soroban-ultrahonk", rev = "1b40928cf90a696bfe7b7f6883690c4e3cac3b98" }
 
 [dev-dependencies]
 soroban-sdk = { workspace = true, features = ["testutils"] }

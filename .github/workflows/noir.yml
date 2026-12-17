@@ -22,8 +22,8 @@ concurrency:
 env:
   # Keep CI pinned to the same nargo + bb versions contributors run locally.
   # Bump together; the VK extraction pipeline (vks/) is byte-sensitive to bb.
-  NARGO_VERSION: 1.0.0-beta.11
-  BB_VERSION: 0.87.0
+  NARGO_VERSION: 1.0.0
+  BB_VERSION: 6.1.0
 
 jobs:
   check-test-info:

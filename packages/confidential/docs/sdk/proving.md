@@ -20,10 +20,10 @@ Builders SHOULD return, alongside the witness and payload, the projected post-op
 
 ### Toolchain pinning
 
-Proofs the deployed verifier accepts MUST be generated with the toolchain and non-default flags pinned in `circuits/vks/README.md`. Two flags govern acceptance:
+Proofs the deployed verifier accepts MUST be generated with the toolchain and non-default flags pinned in `circuits/vks/README.md`. Two settings govern acceptance:
 
 - **A Keccak Fiat-Shamir transcript is mandatory.** The on-chain verifier reconstructs the transcript with Keccak, while proving backends commonly default to Poseidon2, and a default-transcript proof verifies locally then fails on-chain. Implementations MUST set the Keccak transcript for proof generation, local verification, and verification-key derivation alike.
-- **Zero-knowledge mode MUST NOT be enabled** while the verifier implements only the non-zk flavour.
+- **Zero-knowledge mode is mandatory.** The on-chain verifier accepts only zk-flavour proofs and rejects a non-zk proof on its length. Both flavours share one verification key, so a non-zk proof verifies locally against the deployed key and then fails on-chain. Implementations MUST generate every proof in the zk flavour.
 
 Circuit artifacts and verification keys MUST record the toolchain version that produced them. Version drift between a client's vendored artifacts and the deployment's pinned toolchain produces verification keys that differ from the deployed ones while every local test passes.
 

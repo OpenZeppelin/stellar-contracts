@@ -6,11 +6,10 @@
 # means the circuit changed (regenerate) or the toolchain drifted (don't
 # regenerate -- track down the source).
 #
-# Output format is `fields` (JSON array of hex-encoded Fr elements) -- bb's
-# `bytes` format includes platform-dependent header bytes, so committing
-# them and diffing across macOS/Linux would spuriously fail. `fields` is
-# byte-identical across platforms, parseable by the verifier, and
-# human-readable in code review.
+# Output format is bb's `json`: the key's field elements as hex strings, its
+# hash, and the bb version and scheme that wrote it. The elements are those of
+# the binary `vks/<circuit>.vk.bin` that `build_vk_bins.sh` writes, in the same
+# order; the JSON form is the one to read in code review.
 #
 # Requires the pinned `nargo` and `bb` versions declared in
 # `.github/workflows/noir.yml`. Run from anywhere; the script anchors to the
@@ -45,13 +44,13 @@ for name in "${CIRCUITS[@]}"; do
     nargo compile --package "$pkg"
 
     echo "==> Extracting VK for ${pkg}"
-    # `bb write_vk --output_format fields` writes `vk_fields.json` into the
-    # directory passed via `-o`. Stage in a per-circuit temp subdir, then
-    # move to the canonical `vks/<name>.vk.json` path.
+    # `bb write_vk --output_format json` writes `vk.json` into the directory
+    # passed via `-o`. Stage in a per-circuit temp subdir, then move to the
+    # canonical `vks/<name>.vk.json` path.
     stage="${TMP_DIR}/${name}"
     mkdir -p "$stage"
-    bb write_vk -s ultra_honk -b "$bytecode" -o "$stage" --output_format fields
-    mv "${stage}/vk_fields.json" "${OUT_DIR}/${name}.vk.json"
+    bb write_vk -t evm -b "$bytecode" -o "$stage" --output_format json
+    mv "${stage}/vk.json" "${OUT_DIR}/${name}.vk.json"
     echo "    wrote ${OUT_DIR}/${name}.vk.json ($(wc -c < "${OUT_DIR}/${name}.vk.json") bytes)"
 done
 

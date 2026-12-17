@@ -15,13 +15,13 @@ macro_rules! vk_bin {
     };
 }
 
-const REGISTER_VK: &[u8; 1760] = vk_bin!("register");
-const WITHDRAW_VK: &[u8; 1760] = vk_bin!("withdraw");
-const TRANSFER_VK: &[u8; 1760] = vk_bin!("transfer");
-const SET_SPENDER_VK: &[u8; 1760] = vk_bin!("set_spender");
-const SPENDER_TRANSFER_VK: &[u8; 1760] = vk_bin!("spender_transfer");
-const CLAWBACK_VK: &[u8; 1760] = vk_bin!("clawback");
-const RECOVER_VK: &[u8; 1760] = vk_bin!("recover");
+const REGISTER_VK: &[u8; 1888] = vk_bin!("register");
+const WITHDRAW_VK: &[u8; 1888] = vk_bin!("withdraw");
+const TRANSFER_VK: &[u8; 1888] = vk_bin!("transfer");
+const SET_SPENDER_VK: &[u8; 1888] = vk_bin!("set_spender");
+const SPENDER_TRANSFER_VK: &[u8; 1888] = vk_bin!("spender_transfer");
+const CLAWBACK_VK: &[u8; 1888] = vk_bin!("clawback");
+const RECOVER_VK: &[u8; 1888] = vk_bin!("recover");
 
 fn create_client<'a>(
     e: &Env,
