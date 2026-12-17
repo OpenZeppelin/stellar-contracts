@@ -896,14 +896,12 @@ fn sweep_token_full_balance() {
 
     let balance = token_client.balance(&contract_address);
 
-    let swept =
-        e.as_contract(&contract_address, || sweep_token(&e, &token_address, &recipient, balance));
+    e.as_contract(&contract_address, || sweep_token(&e, &token_address, &recipient, balance));
 
     // transfer + token swept
     let events = e.events().all();
     assert_eq!(events.events().len(), 2);
 
-    assert_eq!(swept, balance);
     assert_eq!(token_client.balance(&recipient), balance);
     assert_eq!(token_client.balance(&contract_address), 0i128);
 }
@@ -922,10 +920,8 @@ fn sweep_token_partial_amount() {
     let balance = token_client.balance(&contract_address);
     let amount = 300;
 
-    let swept =
-        e.as_contract(&contract_address, || sweep_token(&e, &token_address, &recipient, amount));
+    e.as_contract(&contract_address, || sweep_token(&e, &token_address, &recipient, amount));
 
-    assert_eq!(swept, amount);
     assert_eq!(token_client.balance(&recipient), amount);
     assert_eq!(token_client.balance(&contract_address), balance - amount);
 }

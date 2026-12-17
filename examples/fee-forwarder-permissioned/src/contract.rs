@@ -121,8 +121,8 @@ impl FeeForwarder {
         recipient: Address,
         amount: i128,
         operator: Address,
-    ) -> i128 {
-        sweep_token(e, &token, &recipient, amount)
+    ) {
+        sweep_token(e, &token, &recipient, amount);
     }
 }
 

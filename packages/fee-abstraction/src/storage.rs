@@ -395,8 +395,7 @@ pub fn is_allowed_fee_token(e: &Env, token: &Address) -> bool {
 
 // ################## TOKEN SWEEPING ##################
 
-/// Sweep `amount` of accumulated tokens from the contract to a recipient and
-/// return the amount swept.
+/// Sweep `amount` of accumulated tokens from the contract to a recipient.
 ///
 /// This is useful when fees are accumulated in this contract with the intention
 /// to be transferred occasionally to the intended recipient. A full sweep
@@ -425,15 +424,13 @@ pub fn is_allowed_fee_token(e: &Env, token: &Address) -> bool {
 ///
 /// **IMPORTANT**: This function does not perform authorization checks.
 /// The caller must ensure proper authorization before calling this function.
-pub fn sweep_token(e: &Env, token: &Address, recipient: &Address, amount: i128) -> i128 {
+pub fn sweep_token(e: &Env, token: &Address, recipient: &Address, amount: i128) {
     if amount <= 0 {
         panic_with_error!(e, FeeAbstractionError::InvalidSweepAmount);
     }
 
     TokenClient::new(e, token).transfer(&e.current_contract_address(), recipient, &amount);
     emit_tokens_swept(e, token, recipient, amount);
-
-    amount
 }
 
 // ################## VALIDATION HELPERS ##################
