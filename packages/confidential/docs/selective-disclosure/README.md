@@ -29,7 +29,7 @@ The layer supports a small family of these statements, each a different shape of
 
 - *"This on-chain payment paid me this amount."* — the recipient of a transfer proves what they received ([D-recipient](circuits/d-recipient.md)).
 - *"This on-chain payment was sent by me for this amount."* — the sender of a transfer proves what they sent ([D-sender](circuits/d-sender.md)).
-- *"My current balance is this — or is at most this."* — the holder proves a fact about the balance they hold right now ([D-balance](circuits/d-balance.md)).
+- *"My spendable balance is this — or is at most this."* — the holder proves a fact about the part of their balance they can spend right now ([D-balance](circuits/d-balance.md)).
 - *"The total across this set of payments is this."* — the holder proves an aggregate over several transfers at once ([Aggregate Disclosures](circuits/aggregate.md)).
 - The same proofs produced by the *auditor* instead of the holder, for cases where the disclosure must come from the regulator-facing side rather than the account owner ([D-auditor](circuits/d-auditor.md)).
 
