@@ -1021,7 +1021,7 @@ fn deposit_approval_for_other_recipient_fails() {
 
 #[test]
 #[should_panic(expected = "Error(Auth, InvalidAction)")]
-fn approval_does_not_survive_approver_replacement() {
+fn approval_is_suspended_while_the_approver_is_replaced() {
     let f = approval_flow();
     let stale = current_deposit_args(&f, 100);
     let replacement = Some(Address::generate(&f.h.e));
