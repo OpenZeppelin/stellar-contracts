@@ -517,6 +517,16 @@ fn install_on_default_rule_panics() {
 
 #[test]
 #[should_panic(expected = "Error(Contract, #3232)")] // SocialRecoveryError::InvalidConfig
+fn install_on_rule_with_signers_panics() {
+    let f = Fixture::new();
+    let mut rule = f.rule.clone();
+    rule.signers = f.signers(&[5]);
+    rule.signer_ids = vec![&f.e, 0];
+    f.install_on(&rule, &f.params());
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #3232)")] // SocialRecoveryError::InvalidConfig
 fn install_on_other_contract_rule_panics() {
     let f = Fixture::new();
     let mut rule = f.rule.clone();
@@ -1350,6 +1360,17 @@ fn enforce_create_contract_context_panics() {
         executable: ContractExecutable::Wasm(BytesN::from_array(&f.e, &[1; 32])),
         salt: BytesN::from_array(&f.e, &[2; 32]),
     }));
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #3238)")] // SocialRecoveryError::NotAllowed
+fn enforce_with_authenticated_signer_panics() {
+    let f = Fixture::ready();
+    f.at(EXECUTABLE_AFTER);
+    let completion = f.completion(&f.signers(&[2]));
+    f.e.as_contract(&f.policy, || {
+        enforce(&f.e, &completion, &f.signers(&[5]), &f.rule, &f.account)
+    });
 }
 
 #[test]

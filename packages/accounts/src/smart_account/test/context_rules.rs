@@ -20,7 +20,7 @@ use crate::{
             validate_no_canonical_duplicates, AuthDigestPreimage, AuthPayload, ContextRule,
             ContextRuleType, Signer, SmartAccountStorageKey,
         },
-        MAX_EXTERNAL_KEY_SIZE,
+        SmartAccountError, MAX_EXTERNAL_KEY_SIZE,
     },
 };
 
@@ -1514,6 +1514,147 @@ fn do_check_auth_digest_bound_to_other_account_fails() {
     // Account B must reject it.
     e.as_contract(&account_b, || {
         let _ = do_check_auth(&e, &signature_payload, &signatures, &auth_contexts);
+    });
+}
+
+/// Authorizes a call on `root_contract` under `root_rule` with a declared
+/// sub-invocation on `sub_contract` under `sub_rule`, signed by `signers`.
+fn check_root_and_sub_context(
+    e: &Env,
+    root_contract: &Address,
+    root_rule: &ContextRule,
+    sub_contract: &Address,
+    sub_rule: &ContextRule,
+    signers: &Vec<Signer>,
+) -> Result<(), SmartAccountError> {
+    let auth_contexts = Vec::from_array(
+        e,
+        [
+            get_context(root_contract.clone(), symbol_short!("root"), vec![e]),
+            get_context(sub_contract.clone(), symbol_short!("sub"), vec![e]),
+        ],
+    );
+    let signatures = create_signatures(e, signers, vec![e, root_rule.id, sub_rule.id]);
+    let payload = e.crypto().sha256(&Bytes::from_array(e, &[1u8; 32]));
+    do_check_auth(e, &payload, &signatures, &auth_contexts)
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #3002)")]
+fn do_check_auth_sub_context_without_signers_fails() {
+    let e = Env::default();
+    let address = e.register(MockContract, ());
+    e.mock_all_auths();
+
+    e.as_contract(&address, || {
+        let root_contract = Address::generate(&e);
+        let sub_contract = Address::generate(&e);
+        let signers = create_test_signers(&e);
+        let root_rule = add_context_rule(
+            &e,
+            &ContextRuleType::CallContract(root_contract.clone()),
+            &String::from_str(&e, "signed"),
+            None,
+            &signers,
+            &Map::new(&e),
+        );
+        let sub_rule = add_context_rule(
+            &e,
+            &ContextRuleType::CallContract(sub_contract.clone()),
+            &String::from_str(&e, "open"),
+            None,
+            &Vec::new(&e),
+            &create_test_policies_map(&e),
+        );
+
+        let _ = check_root_and_sub_context(
+            &e,
+            &root_contract,
+            &root_rule,
+            &sub_contract,
+            &sub_rule,
+            &signers,
+        );
+    });
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #3002)")]
+fn do_check_auth_sub_context_without_matched_signer_fails() {
+    let e = Env::default();
+    let address = e.register(MockContract, ());
+    e.mock_all_auths();
+
+    e.as_contract(&address, || {
+        let root_contract = Address::generate(&e);
+        let sub_contract = Address::generate(&e);
+        let signers = create_test_signers(&e);
+        let root_rule = add_context_rule(
+            &e,
+            &ContextRuleType::CallContract(root_contract.clone()),
+            &String::from_str(&e, "signed"),
+            None,
+            &signers,
+            &Map::new(&e),
+        );
+        // The policies accept any signer set, but none of the rule's signers
+        // is in the payload.
+        let sub_rule = add_context_rule(
+            &e,
+            &ContextRuleType::CallContract(sub_contract.clone()),
+            &String::from_str(&e, "session"),
+            None,
+            &create_test_signers(&e),
+            &create_test_policies_map(&e),
+        );
+
+        let _ = check_root_and_sub_context(
+            &e,
+            &root_contract,
+            &root_rule,
+            &sub_contract,
+            &sub_rule,
+            &signers,
+        );
+    });
+}
+
+#[test]
+fn do_check_auth_root_context_without_signers_succeeds() {
+    let e = Env::default();
+    let address = e.register(MockContract, ());
+    e.mock_all_auths();
+
+    e.as_contract(&address, || {
+        let root_contract = Address::generate(&e);
+        let sub_contract = Address::generate(&e);
+        let signers = create_test_signers(&e);
+        let root_rule = add_context_rule(
+            &e,
+            &ContextRuleType::CallContract(root_contract.clone()),
+            &String::from_str(&e, "open"),
+            None,
+            &Vec::new(&e),
+            &create_test_policies_map(&e),
+        );
+        let sub_rule = add_context_rule(
+            &e,
+            &ContextRuleType::CallContract(sub_contract.clone()),
+            &String::from_str(&e, "signed"),
+            None,
+            &signers,
+            &Map::new(&e),
+        );
+
+        let result = check_root_and_sub_context(
+            &e,
+            &root_contract,
+            &root_rule,
+            &sub_contract,
+            &sub_rule,
+            &signers,
+        );
+        assert!(result.is_ok());
     });
 }
 
