@@ -11,8 +11,8 @@
 //! configured — requires its authorization for deposits and transfers. The
 //! contract implements [`ConfidentialCompliance`], [`ConfidentialClawback`] and
 //! [`ConfidentialPermissioned`] on top. `recover`, which moves a frozen
-//! account's whole balance into a new account without revealing it, requires
-//! an approver.
+//! account's whole balance into a new account with the amount kept out of the
+//! public inputs, requires an approver.
 //!
 //! Wiring [`PermissionedHooks`] is what satisfies the deployment obligation of
 //! [`ConfidentialClawback`]: a frozen account cannot move its balance between

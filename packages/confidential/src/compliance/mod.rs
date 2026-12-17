@@ -413,7 +413,8 @@ pub trait ConfidentialPermissioned:
     }
 
     /// Moves the whole committed balance of the frozen `from` to `to`, whose
-    /// owner opens it as an incoming transfer. The amount is not revealed.
+    /// owner opens it as an incoming transfer. The amount is not among the
+    /// public inputs.
     ///
     /// Recovers a holder that lost its spending key into an account
     /// registered under a new one. The approver must authorize the arguments

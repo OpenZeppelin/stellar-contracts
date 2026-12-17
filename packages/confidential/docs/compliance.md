@@ -366,7 +366,7 @@ The approver signing key, the designated auditor's decryption key and the admin 
 
 ### Recovery
 
-A holder that has lost its spending key holds a balance no owner proof can move. `recover(from, to, data, operator)` moves the whole committed balance of a frozen `from` into `to`, an account the holder registered under a new key, without revealing it: `to` is credited with a commitment to the same value under a blinding it derives as for an incoming transfer. No underlying moves, and the sum of claims is unchanged.
+A holder that has lost its spending key holds a balance no owner proof can move. `recover(from, to, data, operator)` moves the whole committed balance of a frozen `from` into `to`, an account the holder registered under a new key, keeping the amount out of the public inputs: `to` is credited with a commitment to the same value under a blinding it derives as for an incoming transfer. No underlying moves, and the sum of claims is unchanged.
 
 The operator first freezes `from` and runs `force_revoke_spender` for each of its delegations, including expired ones, which the contract cannot enumerate and the operator takes from the event archive ([Forced Revocation](#forced-revocation)); an allowance left in escrow stays with `from` for a later `recover`. The designated auditor builds the proof from the openings it holds by the standing capability of [Per-Transfer Auditor Ciphertexts](protocol/auditing.md#per-transfer-auditor-ciphertexts).
 
