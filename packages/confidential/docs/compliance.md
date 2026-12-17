@@ -237,7 +237,7 @@ Neither party can act alone: the admin cannot produce the proof, and the auditor
 
 ### Circuit
 
-The clawback circuit proves that a public seize amount is bounded by the target's committed total without revealing either balance, and that the prover is the target's auditor. It is the only circuit with no ephemeral scalar, and the only one whose key-ownership constraint is over an auditor key rather than an owner's: both openings are pinned by Pedersen binding, and the witness is pinned to the account's `auditor_id`.
+The clawback circuit proves that a public seize amount is bounded by the target's committed total, with neither balance among its public inputs, and that the prover is the target's auditor. It is the only circuit with no ephemeral scalar, and the only one whose key-ownership constraint is over an auditor key rather than an owner's: both openings are pinned by Pedersen binding, and the witness is pinned to the account's `auditor_id`.
 
 **Circuit constraints:**
 
@@ -264,7 +264,7 @@ CB1 is what makes the witness an approval rather than a computation: without it,
 
 No public input is prover-supplied ([Public Input Sources](protocol/operations/README.md#public-input-sources)). `addr_f`, `acct_f`, `dest_f`, and `nonce` are referenced by no gate; their membership in the public-input set is the binding, on the `register` / `acct_f` precedent ([Registration](protocol/operations/register.md)). For `dest_f` that binding is what stops a compromised clawback signer from settling a witness built for one destination to an address of its own choosing; its zero sentinel for `None` is unambiguous because `address_to_field` is a Poseidon2 output. For `nonce` it is what makes a proof single-use ([Anti-Replay and the Freeze](#anti-replay-and-the-freeze)).
 
-**Private witnesses:** `k_aud`, `v_s`, `r_s`, `v_r`, `r_r` — the auditor secret and the openings of the two commitments, with `r_s` and `r_r` each witnessed as two limbs ([Folded openings](protocol/proof-system.md#folded-openings)).
+**Private witnesses:** `k_aud`, `v_s`, `r_s`, `v_r`, `r_r` — the auditor's long-term decryption key ([Zero-knowledge setting](../README.md#zero-knowledge-setting)) and the openings of the two commitments, with `r_s` and `r_r` each witnessed as two limbs ([Folded openings](protocol/proof-system.md#folded-openings)).
 
 ### Contract Flow
 
