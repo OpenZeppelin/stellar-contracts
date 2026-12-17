@@ -59,7 +59,8 @@
 //! `set_threshold()`, `install()` and `uninstall()` change the entry of the
 //! rule that the `context_rule` argument names, and require only the smart
 //! account's authorization, which any rule admitting calls on this policy
-//! contract can give. Such a rule controls the threshold of every rule of the
+//! contract (a `Default` rule, or a `CallContract` rule for this policy
+//! contract) can give. Such a rule controls the threshold of every rule of the
 //! smart account that uses this policy, including an admin rule that does: it
 //! can lower the threshold so that one signer acts alone, raise it above the
 //! rule's signer count, or remove the entry so that every authorization through
@@ -244,9 +245,10 @@ pub fn enforce(
 /// `context_rule` is not checked against the rule stored on the smart account.
 /// See the module-level "Unverified ContextRule Argument" section for details.
 ///
-/// Any rule admitting calls on this policy contract can set the threshold of
-/// every rule of the smart account that uses this policy. See the module-level
-/// "Security Warning: Rules on This Policy Contract" section for details.
+/// A `Default` rule, or a `CallContract` rule for this policy contract, can set
+/// the threshold of every rule of the smart account that uses this policy. See
+/// the module-level "Security Warning: Rules on This Policy Contract" section
+/// for details.
 ///
 /// # Arguments
 ///
