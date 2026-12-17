@@ -90,6 +90,18 @@
 //! built, and a call prepared earlier must be discarded once the signer set
 //! changes.
 //!
+//! ## Rules on This Policy Contract
+//!
+//! `set_threshold()`, `set_signer_weight()`, `install()` and `uninstall()`
+//! change the entry of the rule that the `context_rule` argument names, and
+//! require only the smart account's authorization, which any rule admitting
+//! calls on this policy contract can give. Such a rule controls the weights and
+//! threshold of every rule that uses this policy, including the admin rule: it
+//! can give one signer enough weight to meet the threshold alone, raise the
+//! threshold above the rule's total weight, or remove the entry so that every
+//! authorization through that rule fails. It must be as strict as the admin
+//! rule.
+//!
 //! ## Example Usage
 //!
 //! ```rust,ignore

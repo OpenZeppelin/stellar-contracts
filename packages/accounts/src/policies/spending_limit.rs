@@ -66,6 +66,16 @@
 //! signers and the policy, then remove the old rule. Removing the policy and
 //! adding it back would leave the rule's signers without a limit in between.
 //!
+//! ## Rules on this policy contract
+//!
+//! [`set_spending_limit`], [`install`] and [`uninstall`] change the entry of
+//! the rule that the `context_rule` argument names, and require only the smart
+//! account's authorization, which any rule admitting calls on this policy
+//! contract can give. Such a rule controls the limit of every rule that uses
+//! this policy: it can raise a rule's cap, reinstall the policy on it with an
+//! empty window, or remove the entry so that every transfer through that rule
+//! fails. It must be as strict as the admin rule.
+//!
 //! ## Example Usage
 //!
 //! ```rust,ignore
