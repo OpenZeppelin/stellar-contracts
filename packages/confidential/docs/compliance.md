@@ -425,7 +425,7 @@ The profile shares no code with the library's RWA token (`stellar_tokens::rwa`):
 
 | | RWA token | Permissioned profile |
 |:---|:---|:---|
-| Freeze on recovery | The old account need not be frozen; its freeze, a partially frozen amount included, carries over to the new account | `from` must be frozen; `to` must be unfrozen and stays unfrozen |
+| Freeze on recovery | The old account need not be frozen; its freeze, a partially frozen amount included, carries over to the new account | `from` must be frozen and stays frozen for good; `to` must be unfrozen and stays unfrozen |
 | Identity on recovery | The new account must be the recovery target the identity verifier holds for the old one | Not checked; the operator and the approver decide |
 | Authorization of recovery | The operator | The operator and the approver; a deployment without an approver cannot recover |
 | Frozen spender | Spends within its allowance | Rejected with `AccountFrozen` |
