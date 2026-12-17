@@ -66,8 +66,8 @@ pub enum FeeAbstractionError {
     TokenCountOverflow = 5002,
     /// The fee amount exceeds the maximum allowed
     InvalidFeeBounds = 5003,
-    /// No tokens available to sweep
-    NoTokensToSweep = 5004,
+    /// The sweep amount is not positive
+    InvalidSweepAmount = 5004,
     /// User address is current contract
     InvalidUser = 5005,
     /// Expiration ledger is passed

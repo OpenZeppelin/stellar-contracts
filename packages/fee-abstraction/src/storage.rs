@@ -391,25 +391,25 @@ pub fn is_allowed_fee_token(e: &Env, token: &Address) -> bool {
 
 // ################## TOKEN SWEEPING ##################
 
-/// Sweep accumulated tokens from the contract to a recipient.
+/// Sweep `amount` of accumulated tokens from the contract to a recipient and
+/// return the amount swept.
 ///
 /// This is useful when fees are accumulated in this contract with the intention
-/// to be transferred occasionally to the intended recipient.
+/// to be transferred occasionally to the intended recipient. A full sweep
+/// passes the contract's current balance as `amount`, and a partial sweep moves
+/// the part of the balance that a fee token restricting transfers lets through.
 ///
 /// # Arguments
 ///
 /// * `e` - Access to Soroban environment.
 /// * `token` - The token contract address to sweep.
 /// * `recipient` - The address to receive the swept tokens.
-///
-/// # Returns
-///
-/// The amount of tokens swept.
+/// * `amount` - The amount of tokens to sweep. The token rejects an amount
+///   above the contract's balance.
 ///
 /// # Errors
 ///
-/// * [`FeeAbstractionError::NoTokensToSweep`] - If the contract has no balance
-///   of the token.
+/// * [`FeeAbstractionError::InvalidSweepAmount`] - If `amount` is not positive.
 ///
 /// # Events
 ///
@@ -420,19 +420,15 @@ pub fn is_allowed_fee_token(e: &Env, token: &Address) -> bool {
 ///
 /// **IMPORTANT**: This function does not perform authorization checks.
 /// The caller must ensure proper authorization before calling this function.
-pub fn sweep_token(e: &Env, token: &Address, recipient: &Address) -> i128 {
-    let token_client = TokenClient::new(e, token);
-    let contract_address = e.current_contract_address();
-    let balance = token_client.balance(&contract_address);
-
-    if balance == 0 {
-        panic_with_error!(e, FeeAbstractionError::NoTokensToSweep);
+pub fn sweep_token(e: &Env, token: &Address, recipient: &Address, amount: i128) -> i128 {
+    if amount <= 0 {
+        panic_with_error!(e, FeeAbstractionError::InvalidSweepAmount);
     }
 
-    token_client.transfer(&contract_address, recipient, &balance);
-    emit_tokens_swept(e, token, recipient, balance);
+    TokenClient::new(e, token).transfer(&e.current_contract_address(), recipient, &amount);
+    emit_tokens_swept(e, token, recipient, amount);
 
-    balance
+    amount
 }
 
 // ################## VALIDATION HELPERS ##################

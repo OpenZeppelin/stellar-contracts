@@ -741,7 +741,7 @@ fn validate_target_args_current_contract_panics() {
 // ################## TOKEN SWEEPING TESTS ##################
 
 #[test]
-fn sweep_token_success() {
+fn sweep_token_full_balance() {
     let e = Env::default();
     e.mock_all_auths_allowing_non_root_auth();
 
@@ -753,27 +753,62 @@ fn sweep_token_success() {
 
     let balance = token_client.balance(&contract_address);
 
-    e.as_contract(&contract_address, || {
-        sweep_token(&e, &token_address, &recipient);
-    });
+    let swept =
+        e.as_contract(&contract_address, || sweep_token(&e, &token_address, &recipient, balance));
 
     // transfer + token swept
     let events = e.events().all();
     assert_eq!(events.events().len(), 2);
 
+    assert_eq!(swept, balance);
     assert_eq!(token_client.balance(&recipient), balance);
     assert_eq!(token_client.balance(&contract_address), 0i128);
 }
 
 #[test]
+fn sweep_token_partial_amount() {
+    let e = Env::default();
+    e.mock_all_auths_allowing_non_root_auth();
+
+    let contract_address = e.register(MockContract, ());
+    let recipient = Address::generate(&e);
+
+    let token_address = e.register(MockToken, (contract_address.clone(),));
+    let token_client = TokenClient::new(&e, &token_address);
+
+    let balance = token_client.balance(&contract_address);
+    let amount = 300;
+
+    let swept =
+        e.as_contract(&contract_address, || sweep_token(&e, &token_address, &recipient, amount));
+
+    assert_eq!(swept, amount);
+    assert_eq!(token_client.balance(&recipient), amount);
+    assert_eq!(token_client.balance(&contract_address), balance - amount);
+}
+
+#[test]
 #[should_panic(expected = "Error(Contract, #5004)")]
-fn sweep_token_no_balance() {
+fn sweep_token_zero_amount_panics() {
     let e = Env::default();
     let contract_address = e.register(MockContract, ());
-    let token_address = e.register(MockToken, (Address::generate(&e),));
+    let token_address = e.register(MockToken, (contract_address.clone(),));
     let recipient = Address::generate(&e);
 
     e.as_contract(&contract_address, || {
-        sweep_token(&e, &token_address, &recipient);
+        sweep_token(&e, &token_address, &recipient, 0);
+    });
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #5004)")]
+fn sweep_token_negative_amount_panics() {
+    let e = Env::default();
+    let contract_address = e.register(MockContract, ());
+    let token_address = e.register(MockToken, (contract_address.clone(),));
+    let recipient = Address::generate(&e);
+
+    e.as_contract(&contract_address, || {
+        sweep_token(&e, &token_address, &recipient, -1);
     });
 }
