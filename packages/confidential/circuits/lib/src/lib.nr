@@ -163,9 +163,8 @@ unconstrained fn point_hint(p: EmbeddedCurvePoint, anchor: Field) -> EmbeddedCur
 
 /// Returns `p` as a witness. Barretenberg routes a multi_scalar_mul through its
 /// fixed-base lookup tables when a base point is an ACIR constant equal to one of
-/// its precomputed generators (G and H are) and the scalar is a witness; the
-/// non-ZK proof's read-count and read-tag commitments then depend on which table
-/// rows the scalars' 9-bit windows hit, and how often. The compiler folds a hint
+/// its precomputed generators (G and H are), which takes every operation circuit
+/// to 2^15 rows against 2^13 and 2^14 with witness bases. The compiler folds a hint
 /// whose result does not depend on a witness back to a constant, so the hint
 /// branches on `anchor` with a condition no field element meets (5 is a quadratic
 /// non-residue mod r), and `assert_is` must run after the multiplication: an
@@ -201,10 +200,9 @@ pub fn commit(value: Field, randomness: Field) -> EmbeddedCurvePoint {
 /// encodes it. Barretenberg range-checks `r_lo` to 128 bits and `r_hi` to 126
 /// bits and checks `r_hi*2^128 + r_lo <= q` on every MSM scalar, so each
 /// nonzero blinding has exactly one accepted encoding. The limbs of `q` are
-/// accepted and open as blinding 0, since `q*H` is the identity. The ACVM
-/// solver fails on a limb of 128 bits or more but accepts any pair of 128-bit
-/// limbs, including one above `q`, unless run with `--pedantic-solving`,
-/// which also rejects `q`. docs/protocol/proof-system.md#folded-openings.
+/// accepted by Barretenberg and open as blinding 0, since `q*H` is the
+/// identity. The ACVM solver rejects a scalar at or above `q`, the limbs of `q`
+/// included. docs/protocol/proof-system.md#folded-openings.
 pub fn commit_folded(value: Field, r_lo: Field, r_hi: Field) -> EmbeddedCurvePoint {
     let g = as_witness(G, value);
     let h = as_witness(H, r_lo);
