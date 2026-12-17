@@ -23,6 +23,12 @@ const SPENDER_TRANSFER_VK: &[u8; 1888] = vk_bin!("spender_transfer");
 const CLAWBACK_VK: &[u8; 1888] = vk_bin!("clawback");
 const RECOVER_VK: &[u8; 1888] = vk_bin!("recover");
 
+// A zk proof of the `register` circuit for the `matches_fixture` inputs in
+// `circuits/register/src/tests.nr`, made with the recipe of
+// `circuits/vks/README.md`, and its public inputs as bb writes them.
+const REGISTER_PROOF: &[u8; 7616] = include_bytes!("../testdata/register.proof");
+const REGISTER_PUBLIC_INPUTS: &[u8; 192] = include_bytes!("../testdata/register.public_inputs");
+
 fn create_client<'a>(
     e: &Env,
     admin: &Address,
@@ -61,10 +67,50 @@ fn verify_proof_runs_backend_on_real_vk() {
     );
 
     // The key parses (no `#3403`), so the UltraHonk backend actually runs and
-    // rejects a junk proof rather than panicking. A real positive case needs a
-    // matching proof + public inputs produced by the prover toolchain.
+    // rejects a junk proof rather than panicking.
     let junk = Bytes::from_array(&e, &[0u8; 32]);
     assert!(!client.verify_proof(&CircuitType::Register, &junk, &junk));
+}
+
+#[test]
+fn verify_proof_accepts_real_proof() {
+    let e = Env::default();
+    e.mock_all_auths();
+    let admin = Address::generate(&e);
+    let manager = Address::generate(&e);
+    let client = create_client(&e, &admin, &manager);
+
+    client.register_verification_key(
+        &CircuitType::Register,
+        &Bytes::from_array(&e, REGISTER_VK),
+        &manager,
+    );
+
+    let public_inputs = Bytes::from_array(&e, REGISTER_PUBLIC_INPUTS);
+    let proof = Bytes::from_array(&e, REGISTER_PROOF);
+    assert!(client.verify_proof(&CircuitType::Register, &public_inputs, &proof));
+}
+
+#[test]
+fn verify_proof_rejects_real_proof_for_other_public_inputs() {
+    let e = Env::default();
+    e.mock_all_auths();
+    let admin = Address::generate(&e);
+    let manager = Address::generate(&e);
+    let client = create_client(&e, &admin, &manager);
+
+    client.register_verification_key(
+        &CircuitType::Register,
+        &Bytes::from_array(&e, REGISTER_VK),
+        &manager,
+    );
+
+    // The last public input is `acct_f`, which no gate references.
+    let mut other = *REGISTER_PUBLIC_INPUTS;
+    other[191] ^= 1;
+    let public_inputs = Bytes::from_array(&e, &other);
+    let proof = Bytes::from_array(&e, REGISTER_PROOF);
+    assert!(!client.verify_proof(&CircuitType::Register, &public_inputs, &proof));
 }
 
 #[test]
