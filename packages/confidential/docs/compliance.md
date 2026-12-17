@@ -217,7 +217,7 @@ Hooks run before the state change, so logic that must run after it requires over
 
 This section specifies seizing value from a single frozen confidential account: reducing its committed claim by a public amount, bounded by what the account holds, and settling the corresponding underlying over a transparent path. The flow is coordinated rather than unilateral, and it presupposes a freeze ([Contract-Level Freeze](#contract-level-freeze)), which keeps the target's commitments from changing between proof construction and submission ([Anti-Replay and the Freeze](#anti-replay-and-the-freeze)).
 
-**Terminology.** This flow is called *clawback* because it mirrors the clawback semantics of Stellar Classic / SAC assets, but it is a distinct mechanism. It is delivered by the opt-in `ConfidentialClawback` trait, whose two entry points are `clawback` and `force_revoke_spender` ([Interface Summary](#interface-summary); implemented in the [compliant-token example](../../../examples/confidential/compliant-token/src/contract.rs)); a deployment that omits that impl block ships freeze and policy gating with no seizure capability.
+**Terminology.** This flow is called *clawback* because it mirrors the clawback semantics of Stellar Classic / SAC assets, but it is a distinct mechanism. It is delivered by the opt-in `ConfidentialClawback` trait, whose two entry points are `clawback` and `force_revoke_spender` ([Interface Summary](#interface-summary); implemented in the [compliant-token example](../../../examples/confidential/compliant-token/src/contract.rs)); a deployment that omits that impl block ships freeze and policy gating with no seizure capability. The [Permissioned Profile](#permissioned-profile) requires the trait.
 
 ### The Pooled-Custody Problem
 
@@ -311,7 +311,7 @@ A recovery resets the source to `(O, O)` ([Recovery Flow](#recovery-flow)), from
 
 ## Permissioned Profile
 
-The permissioned profile is the configuration for regulated assets whose issuer must see every balance and may have to enforce rules on them. It is delivered as `PermissionedHooks`, a `Hooks` implementation a deployment wires instead of `ComplianceHooks`, plus the `ConfidentialPermissioned` trait, which accepts only a `Hooks` type that implements the `PermissionedHooksType` marker. It adds one circuit, for [Recovery](#recovery), and changes no core entry point.
+The permissioned profile is the configuration for regulated assets whose issuer must see every balance and may have to enforce rules on them. It is delivered as `PermissionedHooks`, a `Hooks` implementation a deployment wires instead of `ComplianceHooks`, plus the `ConfidentialPermissioned` trait, which requires `ConfidentialClawback` and accepts only a `Hooks` type that implements the `PermissionedHooksType` marker. It adds one circuit, for [Recovery](#recovery), and changes no core entry point.
 
 The profile splits compliance by what the chain can see. Rules over public addresses (eligibility, freeze) run on-chain. Rules over hidden balances and amounts are evaluated off-chain by the issuer's compliance service, which holds the designated auditor key and therefore decrypts every operation; it either monitors and remediates, or, when configured as the approver, authorizes each deposit and transfer before it settles.
 
@@ -346,7 +346,7 @@ When `PermissionedConfig.approver` is set, `deposit`, `confidential_transfer` an
 | `confidential_transfer_from` | `(spender, from, to, payload, sequence)` |
 | `recover` | `(from, to, payload, nonce, sequence)` |
 
-`payload` is the operation's decoded payload ([Interface](protocol/interface.md)), so an authorization covers one statement: any valid proof of it is acceptable, and no other payload is. The approver obtains the amount of a transfer from the recipient-auditor ciphertexts in that payload ([Per-Transfer Auditor Ciphertexts](protocol/auditing.md#per-transfer-auditor-ciphertexts)). `sequence` is `credit_sequence(to)`, the number of credits settled into `to` while an approver was set; every operation that carries it advances it. `nonce` is `clawback_nonce(from)`, which every seizure and recovery of `from` advances ([Anti-Replay and the Freeze](#anti-replay-and-the-freeze)), so a seizure voids an outstanding recovery authorization. A deployment that does not implement `ConfidentialClawback`, which carries the `clawback_nonce` view, has no getter for it; its approver reads the persistent `ClawbackNonce(from)` entry ([Contract Flow](#contract-flow)) or takes the arguments from a simulation of the `recover`.
+`payload` is the operation's decoded payload ([Interface](protocol/interface.md)), so an authorization covers one statement: any valid proof of it is acceptable, and no other payload is. The approver obtains the amount of a transfer from the recipient-auditor ciphertexts in that payload ([Per-Transfer Auditor Ciphertexts](protocol/auditing.md#per-transfer-auditor-ciphertexts)). `sequence` is `credit_sequence(to)`, the number of credits settled into `to` while an approver was set; every operation that carries it advances it. `nonce` is `clawback_nonce(from)`, which every seizure and recovery of `from` advances ([Anti-Replay and the Freeze](#anti-replay-and-the-freeze)), so a seizure voids an outstanding recovery authorization.
 
 The approval is additional. The operation's own authorizer, its proof and every other gate are still required, and an approver cannot move, create or destroy value. `set_spender`, `merge` and `revoke_spender` change no ownership and require no approval. `withdraw` credits no confidential account and requires none either, so holders can exit while the approver is unavailable; a rule over outgoing value, such as a lockup or a limit on outgoing volume, therefore binds transfers but not withdrawals. A deployment that needs it on withdrawals calls `require_approval` from its own `on_withdraw` ([Customizing the Hooks Trait](#customizing-the-hooks-trait)); such a `Hooks` type keeps every check of `PermissionedHooks` and may implement `PermissionedHooksType`. `clawback` is an administrative override and requires no approval. `recover` requires it unconditionally ([Recovery](#recovery)).
 
@@ -450,7 +450,7 @@ impl Token {
     // Reads
     fn compliance_config(e: Env) -> Option<ComplianceConfig>;
 
-    // Clawback, opt-in via ConfidentialClawback
+    // Clawback, opt-in via ConfidentialClawback (required by the permissioned profile)
     fn clawback(e: Env, account: Address, amount: i128, destination: Option<Address>,
                 data: Bytes /* XDR ClawbackData { proof } */, operator: Address);
     fn force_revoke_spender(e: Env, account: Address, spender: Address, operator: Address);

@@ -16,10 +16,11 @@ use crate::{
             recover_approval_args, set_compliance_config, set_permissioned_config,
             spender_transfer_approval_args, transfer_approval_args, unfreeze,
         },
-        ComplianceConfig, ComplianceError, ComplianceStorageKey, ConfidentialCompliance,
-        ConfidentialComplianceClient, ConfidentialPermissioned, ConfidentialPermissionedClient,
-        PermissionedConfig, PermissionedConfigChanged, PermissionedHooks, Policy, RecoverData,
-        RecoverPayload, Recovered,
+        ClawbackData, ComplianceConfig, ComplianceError, ComplianceStorageKey,
+        ConfidentialClawback, ConfidentialCompliance, ConfidentialComplianceClient,
+        ConfidentialPermissioned, ConfidentialPermissionedClient, PermissionedConfig,
+        PermissionedConfigChanged, PermissionedHooks, Policy, RecoverData, RecoverPayload,
+        Recovered,
     },
     storage::{
         address_to_field, append_amount, append_field, append_point, decode_data, get_account,
@@ -68,6 +69,27 @@ impl ConfidentialCompliance for PermissionedHost {
     fn set_compliance_config(e: &Env, config: ComplianceConfig, admin: Address) {
         admin.require_auth();
         set_compliance_config(e, &config);
+    }
+}
+
+#[contractimpl(contracttrait)]
+impl ConfidentialClawback for PermissionedHost {
+    fn clawback(
+        e: &Env,
+        account: Address,
+        amount: i128,
+        destination: Option<Address>,
+        data: Bytes,
+        admin: Address,
+    ) {
+        admin.require_auth();
+        let d: ClawbackData = decode_data(e, &data);
+        storage::clawback(e, &account, amount, &destination, &d.proof);
+    }
+
+    fn force_revoke_spender(e: &Env, account: Address, spender: Address, admin: Address) {
+        admin.require_auth();
+        storage::force_revoke_spender(e, &account, &spender);
     }
 }
 
