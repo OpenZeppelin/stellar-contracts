@@ -72,7 +72,7 @@ pub enum FeeAbstractionError {
     InvalidUser = 5005,
     /// Expiration ledger is passed
     InvalidExpirationLedger = 5006,
-    /// A target argument is the current contract
+    /// A target argument contains the current contract's address
     InvalidTargetArgs = 5007,
 }
 
