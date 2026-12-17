@@ -906,7 +906,9 @@ pub fn check_policy(e: &Env, account: &Address, config: &ComplianceConfig) {
 /// (`docs/protocol/system-model.md#underlying-token-assumptions`). Enabling
 /// `sac_passthrough` over a non-SAC underlying (e.g. a plain SEP-41 token)
 /// makes this call — and with it every gated operation — trap on the
-/// missing function.
+/// missing function. For a classic account without a trustline, the view
+/// traps with `TrustlineMissingError` instead of returning `false`, so classic
+/// accounts need a trustline under passthrough.
 ///
 /// # Arguments
 ///
