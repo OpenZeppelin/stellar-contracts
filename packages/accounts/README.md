@@ -519,6 +519,10 @@ For external signers, there are two options:
 
 `do_check_auth` rejects a context after the first with `UnvalidatedContext` (`#3002`) when none of its selected rule's signers is in the `AuthPayload`. A rule with no signers, or one whose policies accept an empty signer set, now authorizes only the root of the smart account's authorization entry. Such a call still works when it is invoked directly or through contracts that do not require the smart account's authorization, but not under a contract call that does.
 
+### Weighted threshold weights of 0 (behavioral change)
+
+`set_signer_weight` with a weight of 0 removes the signer from the policy's signer weights, so `get_signer_weights` no longer lists it. Threshold checks and `enforce` are unchanged, since a signer without an entry already counts as weight 0. `install` rejects a weight of 0 with `InvalidWeight` (`#3215`), so the installation parameters list only signers with a positive weight.
+
 ### Policy enforcement events (breaking change)
 
 The `simple_enforced`, `weighted_enforced`, and `spending_limit_enforced` events no longer carry the full authorization `Context`, whose call and constructor arguments could push an event past the transaction's event-size limit. Event decoders must be updated:
