@@ -44,6 +44,17 @@
 //!
 //! **Failure to follow this process may result in permanent DoS or silent
 //! security degradation.**
+//!
+//! ## Unverified ContextRule Argument
+//!
+//! `set_threshold()` takes the ContextRule as an argument and does not check it
+//! against the rule stored on the smart account. Reading it from the smart
+//! account would re-enter the account whenever the call comes through its
+//! execution entry point. A `context_rule` that still lists a signer already
+//! removed from the smart account counts that signer, so a threshold the
+//! remaining signers cannot reach passes validation. The `context_rule` must be
+//! read from the smart account when the call is built, and a call prepared
+//! earlier must be discarded once the signer set changes.
 
 use soroban_sdk::{
     auth::Context, contracterror, contractevent, contracttype, panic_with_error, Address, Env, Vec,
@@ -221,11 +232,16 @@ pub fn enforce(
 /// the ContextRule to maintain the desired security level and avoid DoS or
 /// security degradation.
 ///
+/// `context_rule` is not checked against the rule stored on the smart account.
+/// See the module-level "Unverified ContextRule Argument" section for details.
+///
 /// # Arguments
 ///
 /// * `e` - Access to the Soroban environment.
 /// * `threshold` - The minimum number of signers required for authorization.
-/// * `context_rule` - The context rule for this policy.
+/// * `context_rule` - The context rule for this policy. The threshold is
+///   checked against its signers, so it must match the context rule stored on
+///   the smart account.
 /// * `smart_account` - The address of the smart account.
 ///
 /// # Errors
