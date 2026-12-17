@@ -32,7 +32,9 @@ pub enum FeeAbstractionApproval {
     /// consume the whole approval within the same collection so that no
     /// allowance remains afterwards. Requires a fee token whose transfers
     /// credit the receiver exactly the amount debited from the sender; use
-    /// `Lazy` for fee-on-transfer and other non-conserving tokens.
+    /// `Lazy` for fee-on-transfer and other non-conserving tokens. Fee tokens
+    /// that enforce per-sender compliance need `Lazy` too, as the [crate
+    /// docs](crate#compliance-restricted-fee-tokens) explain.
     Eager,
 }
 
@@ -399,7 +401,8 @@ pub fn is_allowed_fee_token(e: &Env, token: &Address) -> bool {
 /// This is useful when fees are accumulated in this contract with the intention
 /// to be transferred occasionally to the intended recipient. A full sweep
 /// passes the contract's current balance as `amount`, and a partial sweep moves
-/// the part of the balance that a fee token restricting transfers lets through.
+/// the part of the balance that a fee token restricting transfers lets through,
+/// as the [crate docs](crate#compliance-restricted-fee-tokens) explain.
 ///
 /// # Arguments
 ///
