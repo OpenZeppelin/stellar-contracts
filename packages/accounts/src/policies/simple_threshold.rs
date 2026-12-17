@@ -48,13 +48,11 @@
 //! ## Unverified ContextRule Argument
 //!
 //! `set_threshold()` takes the ContextRule as an argument and does not check it
-//! against the rule stored on the smart account. Reading it from the smart
-//! account would re-enter the account whenever the call comes through its
-//! execution entry point. A `context_rule` that still lists a signer already
-//! removed from the smart account counts that signer, so a threshold the
-//! remaining signers cannot reach passes validation. The `context_rule` must be
-//! read from the smart account when the call is built, and a call prepared
-//! earlier must be discarded once the signer set changes.
+//! against the rule stored on the smart account. A `context_rule` that still
+//! lists a signer already removed from the smart account counts that signer, so
+//! a threshold the remaining signers cannot reach passes validation. The
+//! `context_rule` must be read from the smart account when the call is built,
+//! and a call prepared earlier must be discarded once the signer set changes.
 //!
 //! # Security Warning: Rules on This Policy Contract
 //!

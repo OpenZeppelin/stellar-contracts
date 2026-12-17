@@ -82,13 +82,11 @@
 //!
 //! `set_threshold()` and `set_signer_weight()` take the ContextRule as an
 //! argument and do not check it against the rule stored on the smart account.
-//! Reading it from the smart account would re-enter the account whenever the
-//! call comes through its execution entry point. A `context_rule` that still
-//! lists a signer already removed from the smart account counts that signer's
-//! weight, so a threshold the remaining signers cannot reach passes validation.
-//! The `context_rule` must be read from the smart account when the call is
-//! built, and a call prepared earlier must be discarded once the signer set
-//! changes.
+//! A `context_rule` that still lists a signer already removed from the smart
+//! account counts that signer's weight, so a threshold the remaining signers
+//! cannot reach passes validation. The `context_rule` must be read from the
+//! smart account when the call is built, and a call prepared earlier must be
+//! discarded once the signer set changes.
 //!
 //! ## Example Usage
 //!
