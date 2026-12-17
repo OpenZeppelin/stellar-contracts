@@ -931,6 +931,23 @@ fn sweep_token_partial_amount() {
 }
 
 #[test]
+#[should_panic(expected = "Error(Contract, #100)")]
+fn sweep_token_amount_above_balance_panics() {
+    let e = Env::default();
+    e.mock_all_auths_allowing_non_root_auth();
+
+    let contract_address = e.register(MockContract, ());
+    let token_address = e.register(MockToken, (contract_address.clone(),));
+    let recipient = Address::generate(&e);
+
+    let balance = TokenClient::new(&e, &token_address).balance(&contract_address);
+
+    e.as_contract(&contract_address, || {
+        sweep_token(&e, &token_address, &recipient, balance + 1);
+    });
+}
+
+#[test]
 #[should_panic(expected = "Error(Contract, #5004)")]
 fn sweep_token_zero_amount_panics() {
     let e = Env::default();
