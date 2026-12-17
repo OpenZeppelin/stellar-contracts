@@ -13,7 +13,9 @@ use crate::{
 #[derive(Clone)]
 #[contracttype]
 pub enum FeeAbstractionStorageKey {
-    /// Number of allowed fee tokens
+    /// Number of allowed fee tokens. Shares its instance entry with
+    /// `SmartAccountStorageKey::Count`, see the Security Warning on
+    /// [`collect_fee_and_invoke`].
     Count,
     /// Index of allowed fee token mapping to the token address
     Token(u32),
