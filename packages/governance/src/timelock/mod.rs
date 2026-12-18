@@ -37,13 +37,16 @@
 //! [`set_execute_operation`] and `examples/timelock-controller`).
 //!
 //! This does not work when the timelock is used with a governor through
-//! [`crate::governor::timelock_control`]. There the governor should be the
-//! only proposer, so that the governor's and the timelock's states stay in
-//! sync. Every change to the timelock then has to go through a governance
-//! proposal, and the governor executes proposals from inside the timelock's
-//! own `execute`, so the call back into the timelock is rejected as
-//! re-entry. In that setup, keeping an external admin (e.g. a multisig) is
-//! recommended if the timelock's configuration may need to change later.
+//! [`crate::governor::timelock_control`]. There the governor must be the only
+//! proposer: it keeps the governor's and the timelock's states in sync, and
+//! any other proposer (e.g. one added to make self-administration work) can
+//! run a queued proposal without waiting for the delay (see the "Timelock
+//! Roles" section of [`crate::governor::timelock_control`]). Every change to
+//! the timelock then has to go through a governance proposal, and the governor
+//! executes proposals from inside the timelock's own `execute`, so the call
+//! back into the timelock is rejected as re-entry. In that setup, keeping an
+//! external admin (e.g. a multisig) is recommended if the timelock's
+//! configuration may need to change later.
 //!
 //! # Examples
 //!
