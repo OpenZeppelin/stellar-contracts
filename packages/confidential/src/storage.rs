@@ -73,7 +73,8 @@ pub struct SpenderDelegation {
     pub a_tilde: BytesN<32>,
     /// ECDH escrow of `dvk_i` under the spender's spending key.
     pub escrowed_dvk: BytesN<64>,
-    /// Per-delegation salt `σ_a`.
+    /// Allowance salt `σ_a`: the `set_spender` operation salt `σ`, replaced
+    /// by each spender transfer's `σ_a'`.
     pub allowance_salt: BytesN<32>,
     /// The ledger number at which the delegation expires. Spending is
     /// authorized while `ledger.sequence() <= live_until_ledger`.
@@ -193,7 +194,6 @@ pub struct SetSpenderPayload {
     pub a_tilde: BytesN<32>,
     pub r_e_point: BytesN<64>,
     pub sigma: BytesN<32>,
-    pub sigma_a: BytesN<32>,
     pub v_tilde_aud_s: BytesN<32>,
     pub b_tilde_aud_s: BytesN<32>,
     pub r_tilde_aud_s: BytesN<32>,
@@ -896,7 +896,7 @@ pub fn set_spender(
     // PI order (docs/protocol/operations/set-spender.md):
     //   C_spend, Y, Y_op, spender_id (op_i), addr_f, K_aud_s,
     //   C_spend', C_a, escrowed_dvk, b_tilde, a_tilde,
-    //   sigma, sigma_a, R_e, v_tilde_aud_s, b_tilde_aud_s,
+    //   sigma, R_e, v_tilde_aud_s, b_tilde_aud_s,
     //   r_tilde_aud_s, r_a_tilde_aud_s
     let mut pi = Bytes::new(e);
     append_point(&mut pi, &owner.spendable_commitment);
@@ -911,7 +911,6 @@ pub fn set_spender(
     append_field(&mut pi, &payload.b_tilde);
     append_field(&mut pi, &payload.a_tilde);
     append_field(&mut pi, &payload.sigma);
-    append_field(&mut pi, &payload.sigma_a);
     append_point(&mut pi, &payload.r_e_point);
     append_field(&mut pi, &payload.v_tilde_aud_s);
     append_field(&mut pi, &payload.b_tilde_aud_s);
@@ -929,7 +928,7 @@ pub fn set_spender(
             allowance_commitment: payload.c_a.clone(),
             a_tilde: payload.a_tilde.clone(),
             escrowed_dvk: payload.escrowed_dvk.clone(),
-            allowance_salt: payload.sigma_a.clone(),
+            allowance_salt: payload.sigma.clone(),
             live_until_ledger,
         },
     );

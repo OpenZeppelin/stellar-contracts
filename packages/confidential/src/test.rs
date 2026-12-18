@@ -189,6 +189,22 @@ impl ConfidentialVerifier for KeyRecordingVerifier {
     }
 }
 
+/// Records the last public-input blob it was asked to verify.
+#[contract]
+struct BlobRecordingVerifier;
+
+#[contractimpl(contracttrait)]
+impl ConfidentialVerifier for BlobRecordingVerifier {
+    fn register_verification_key(_e: &Env, _ct: CircuitType, _vk: Bytes, _op: Address) {}
+
+    fn update_verification_key(_e: &Env, _ct: CircuitType, _vk: Bytes, _op: Address) {}
+
+    fn verify_proof(e: &Env, _ct: CircuitType, pi: Bytes, _proof: Bytes) -> bool {
+        e.storage().instance().set(&symbol_short!("last"), &pi);
+        true
+    }
+}
+
 #[contract]
 struct MockAuditor;
 
@@ -302,11 +318,10 @@ fn set_spender_data(e: &Env) -> Bytes {
             a_tilde: fixture_field(e, 0x22),
             r_e_point: fixture_point(e),
             sigma: fixture_field(e, 0x23),
-            sigma_a: fixture_field(e, 0x24),
-            v_tilde_aud_s: fixture_field(e, 0x25),
-            b_tilde_aud_s: fixture_field(e, 0x26),
-            r_tilde_aud_s: fixture_field(e, 0x27),
-            r_a_tilde_aud_s: fixture_field(e, 0x28),
+            v_tilde_aud_s: fixture_field(e, 0x24),
+            b_tilde_aud_s: fixture_field(e, 0x25),
+            r_tilde_aud_s: fixture_field(e, 0x26),
+            r_a_tilde_aud_s: fixture_field(e, 0x27),
         },
         proof: Bytes::new(e),
     }
@@ -687,17 +702,40 @@ fn set_spender_stores_delegation() {
             r_e_point: fixture_point(&h.e),
             sigma: fixture_field(&h.e, 0x23),
             b_tilde: fixture_field(&h.e, 0x21),
-            v_tilde_aud_s: fixture_field(&h.e, 0x25),
-            b_tilde_aud_s: fixture_field(&h.e, 0x26),
-            r_tilde_aud_s: fixture_field(&h.e, 0x27),
-            r_a_tilde_aud_s: fixture_field(&h.e, 0x28),
+            v_tilde_aud_s: fixture_field(&h.e, 0x24),
+            b_tilde_aud_s: fixture_field(&h.e, 0x25),
+            r_tilde_aud_s: fixture_field(&h.e, 0x26),
+            r_a_tilde_aud_s: fixture_field(&h.e, 0x27),
         }
         .to_xdr(&h.e, &h.token_addr)
     );
 
     let delegation = h.token.get_spender_delegation(&alice, &spender);
     assert_eq!(delegation.live_until_ledger, 1_000);
+    assert_eq!(delegation.allowance_salt, fixture_field(&h.e, 0x23));
     assert!(h.token.is_spender(&alice, &spender));
+}
+
+/// The operation salt `sigma` also keys the allowance (S6, S8), so it enters
+/// the 25-field statement once, at limb 18
+/// (`docs/protocol/operations/set-spender.md`).
+#[test]
+fn set_spender_binds_one_salt() {
+    let e = Env::default();
+    let verifier_addr = e.register(BlobRecordingVerifier, ());
+    let h = setup_with_verifier_addr(e, verifier_addr.clone());
+    let alice = Address::generate(&h.e);
+    let spender = Address::generate(&h.e);
+
+    h.token.register(&alice, &1u32, &register_data(&h.e));
+    h.token.register(&spender, &1u32, &register_data(&h.e));
+    h.token.set_spender(&alice, &spender, &1_000u32, &set_spender_data(&h.e));
+
+    let pi: Bytes = h.e.as_contract(&verifier_addr, || {
+        h.e.storage().instance().get(&symbol_short!("last")).unwrap()
+    });
+    assert_eq!(pi.len(), 25 * 32);
+    assert_eq!(pi.slice(18 * 32..19 * 32), Bytes::from(fixture_field(&h.e, 0x23)));
 }
 
 #[test]
@@ -901,10 +939,10 @@ fn auditor_key_rotation_rescopes_the_escrowed_allowance_opening() {
             r_e_point: fixture_point(&h.e),
             sigma: fixture_field(&h.e, 0x23),
             b_tilde: fixture_field(&h.e, 0x21),
-            v_tilde_aud_s: fixture_field(&h.e, 0x25),
-            b_tilde_aud_s: fixture_field(&h.e, 0x26),
-            r_tilde_aud_s: fixture_field(&h.e, 0x27),
-            r_a_tilde_aud_s: fixture_field(&h.e, 0x28),
+            v_tilde_aud_s: fixture_field(&h.e, 0x24),
+            b_tilde_aud_s: fixture_field(&h.e, 0x25),
+            r_tilde_aud_s: fixture_field(&h.e, 0x26),
+            r_a_tilde_aud_s: fixture_field(&h.e, 0x27),
         }
         .to_xdr(&h.e, &h.token_addr)
     );
@@ -993,7 +1031,7 @@ fn confidential_transfer_from_updates_delegation_and_recipient() {
             to: bob.clone(),
             r_e_point: fixture_point(&h.e),
             v_tilde: fixture_field(&h.e, 0x31),
-            // The payload's sigma_a', not the stored allowance_salt (0x24) it
+            // The payload's sigma_a', not the stored allowance_salt (0x23) it
             // replaces: every pad and the ephemeral scalar are keyed to it.
             sigma_a_new: fixture_field(&h.e, 0x33),
             v_tilde_aud_r: fixture_field(&h.e, 0x34),
@@ -1031,7 +1069,7 @@ fn confidential_transfer_from_emits_new_salt_as_channel_nonce() {
     h.token.register(&bob, &1u32, &register_data(&h.e));
     h.token.set_spender(&alice, &spender, &1_000u32, &set_spender_data(&h.e));
     let stored_salt = h.token.get_spender_delegation(&alice, &spender).allowance_salt;
-    assert_eq!(stored_salt, fixture_field(&h.e, 0x24));
+    assert_eq!(stored_salt, fixture_field(&h.e, 0x23));
 
     h.token.confidential_transfer_from(&spender, &alice, &bob, &spender_transfer_data(&h.e));
 

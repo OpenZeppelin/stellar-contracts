@@ -379,11 +379,10 @@ fn set_spender_payload(e: &Env) -> SetSpenderPayload {
         a_tilde: field(e, 2),
         r_e_point: point(e),
         sigma: field(e, 3),
-        sigma_a: field(e, 4),
-        v_tilde_aud_s: field(e, 5),
-        b_tilde_aud_s: field(e, 6),
-        r_tilde_aud_s: field(e, 7),
-        r_a_tilde_aud_s: field(e, 8),
+        v_tilde_aud_s: field(e, 4),
+        b_tilde_aud_s: field(e, 5),
+        r_tilde_aud_s: field(e, 6),
+        r_a_tilde_aud_s: field(e, 7),
     }
 }
 

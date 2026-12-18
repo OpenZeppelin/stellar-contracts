@@ -1,7 +1,7 @@
 use crate::main;
 use stellar_confidential_lib::{
     commit, derive_allow_r, derive_spend_r, domain, dvk_from_vk_op, ecdh, encrypt_allowance,
-    encrypt_balance, encrypt_esc_allow_r_auditor, encrypt_esc_dvk, H, scalar_mul,
+    encrypt_balance, encrypt_esc_allow_r_auditor, encrypt_esc_dvk, G, H, scalar_mul,
     sponge_squeeze_3, vk_from_sk,
 };
 use std::embedded_curve_ops::{EmbeddedCurvePoint, embedded_curve_add};
@@ -13,8 +13,8 @@ use std::embedded_curve_ops::{EmbeddedCurvePoint, embedded_curve_add};
 // are all derivable from -- and pinned by -- the lib's `fixtures_match_testdata`
 // test. V_A = 300 keeps the happy path on a non-trivial v - v_a while still
 // satisfying S4 (matches the withdraw fixture's A so the owner-block balance
-// math is identical across the two owner-initiated circuits). SIGMA_A is a
-// distinct salt so the allowance channel is independent of the owner channel.
+// math is identical across the two owner-initiated circuits). SIGMA also keys
+// the allowance derivations (S6, S8).
 // SK_OP / K_AUD_S_SCALAR are placeholder secret scalars used to materialize
 // on-curve Y_op / K_aud_s; any non-zero scalar would do, these are pinned by
 // `set_spender_fixtures_match_lib`. K_AUD_S_SCALAR matches the withdraw
@@ -24,7 +24,6 @@ use std::embedded_curve_ops::{EmbeddedCurvePoint, embedded_curve_add};
 global SK: Field = 0xdead;
 global ADDR_F: Field = 0xbeef;
 global SIGMA: Field = 0x01;
-global SIGMA_A: Field = 0x02;
 global V: Field = 1000;
 global R: Field = 42;
 global V_A: Field = 300;
@@ -76,10 +75,10 @@ global B_TILDE: Field =
 // `print_fixtures`.
 global Y_OP_X: Field = 0x08a500f1d05ebcba6cdbe9c246475e406f28ee2285fdfa4ed9781013ebb1571e;
 global Y_OP_Y: Field = 0x2264cba150d089d7678ee412307b118826efb9e4c0f1b4ae10a851d63e83c632;
-global C_A_X: Field = 0x1c673e9370f2dcf333e4c63d6faf3957e5a667017406540713b248583c5ae7d7;
-global C_A_Y: Field = 0x1f9f86c84bed1f091c282300a063e4ff38082a63aeec17aef054d5ece0c3ebcc;
+global C_A_X: Field = 0x12ff3d17f4a730fe1eb5a2541255d4f544491473d02864fbe4f32370bbf68e9e;
+global C_A_Y: Field = 0x216d742f12f8aa4e762e72c17843915e3b521af3b93d704152b58c2ba6561120;
 global A_TILDE: Field =
-    0x0c4647bbcd2819afdcd6facf2037861da37e68008f3a40ec2f8db6487e1355c1;
+    0x17c73a97d9fd4b6c0ab784bc2e2d4e2eb7fc9bcc9fb22f664586ea5a43bde694;
 global ESCROWED_DVK_CIPHER: Field =
     0x1ef89e3bd93ec1afed649d150e9d0ff5df72002759e260cb66b06604a4d7ebe0;
 global V_TILDE_AUD_S: Field =
@@ -90,7 +89,7 @@ global V_TILDE_AUD_S: Field =
 global R_TILDE_AUD_S: Field =
     0x12bae1b1e1b12493e37d427d3ee28b481c37f7f456c4ab0c022b8ba6262ca57f;
 global R_A_TILDE_AUD_S: Field =
-    0x28991b7df68413693ffe3fd0d47b0793e65f3c6edb6907a7a152fe80d158927f;
+    0x2316283ba74fe4fdb324b30ba4990f8614d06733dce5df61bf65e3256a931928;
 global B_TILDE_AUD_S: Field =
     0x288ff48898f218dbba2a5c9546d0986af3257a4a539e23e4f35c404d6720c07c;
 
@@ -102,9 +101,9 @@ fn print_fixtures() {
     // and paste the values into the globals above.
     let vk = vk_from_sk(SK, ADDR_F);
     let dvk = dvk_from_vk_op(vk, OP_I);
-    let r_a = derive_allow_r(dvk, SIGMA_A);
+    let r_a = derive_allow_r(dvk, SIGMA);
     let c_a = commit(V_A, r_a);
-    let a_tilde = encrypt_allowance(V_A, dvk, SIGMA_A);
+    let a_tilde = encrypt_allowance(V_A, dvk, SIGMA);
 
     let r_new = derive_spend_r(vk, SIGMA);
     let c_spend_new = commit(V_NEW, r_new);
@@ -156,9 +155,9 @@ fn print_fixtures() {
 fn set_spender_fixtures_match_lib() {
     let vk = vk_from_sk(SK, ADDR_F);
     let dvk = dvk_from_vk_op(vk, OP_I);
-    let r_a = derive_allow_r(dvk, SIGMA_A);
+    let r_a = derive_allow_r(dvk, SIGMA);
     let c_a = commit(V_A, r_a);
-    let a_tilde = encrypt_allowance(V_A, dvk, SIGMA_A);
+    let a_tilde = encrypt_allowance(V_A, dvk, SIGMA);
     let r_new = derive_spend_r(vk, SIGMA);
     let c_new = commit(V_NEW, r_new);
     let b_tilde = encrypt_balance(V_NEW, vk, SIGMA);
@@ -184,7 +183,7 @@ fn set_spender_fixtures_match_lib() {
 fn set_spender_auditor_fixtures_match_lib() {
     let vk = vk_from_sk(SK, ADDR_F);
     let dvk = dvk_from_vk_op(vk, OP_I);
-    let r_a = derive_allow_r(dvk, SIGMA_A);
+    let r_a = derive_allow_r(dvk, SIGMA);
     let y_op = scalar_mul(SK_OP, H);
     let s_esc = ecdh(R_E, y_op);
     let escrowed_dvk_cipher = encrypt_esc_dvk(dvk, s_esc, OP_I);
@@ -236,7 +235,6 @@ fn run_main(
     b_tilde_in: Field,
     a_tilde_in: Field,
     sigma_in: Field,
-    sigma_a_in: Field,
     r_e_x_in: Field,
     r_e_y_in: Field,
     v_tilde_aud_s_in: Field,
@@ -270,7 +268,6 @@ fn run_main(
         b_tilde_in,
         a_tilde_in,
         sigma_in,
-        sigma_a_in,
         r_e_x_in,
         r_e_y_in,
         v_tilde_aud_s_in,
@@ -307,7 +304,6 @@ fn run_fixture() {
         B_TILDE,
         A_TILDE,
         SIGMA,
-        SIGMA_A,
         R_E_X,
         R_E_Y,
         V_TILDE_AUD_S,
@@ -330,9 +326,9 @@ fn full_allowance_escrow() {
     // balance reach zero. C_a binds to the full v.
     let vk = vk_from_sk(SK, ADDR_F);
     let dvk = dvk_from_vk_op(vk, OP_I);
-    let r_a = derive_allow_r(dvk, SIGMA_A);
+    let r_a = derive_allow_r(dvk, SIGMA);
     let c_a = commit(V, r_a);
-    let a_tilde = encrypt_allowance(V, dvk, SIGMA_A);
+    let a_tilde = encrypt_allowance(V, dvk, SIGMA);
     let r_new = derive_spend_r(vk, SIGMA);
     let c_new = commit(0, r_new);
     let b_tilde = encrypt_balance(0, vk, SIGMA);
@@ -368,7 +364,6 @@ fn full_allowance_escrow() {
         b_tilde,
         a_tilde,
         SIGMA,
-        SIGMA_A,
         R_E_X,
         R_E_Y,
         V + m_s[0],
@@ -386,9 +381,9 @@ fn rejects_under_funded_escrow() {
     let v_a_too_large: Field = V + 1;
     let vk = vk_from_sk(SK, ADDR_F);
     let dvk = dvk_from_vk_op(vk, OP_I);
-    let r_a = derive_allow_r(dvk, SIGMA_A);
+    let r_a = derive_allow_r(dvk, SIGMA);
     let c_a_invalid = commit(v_a_too_large, r_a);
-    let a_tilde_invalid = encrypt_allowance(v_a_too_large, dvk, SIGMA_A);
+    let a_tilde_invalid = encrypt_allowance(v_a_too_large, dvk, SIGMA);
     let r_new = derive_spend_r(vk, SIGMA);
     let c_new_invalid = commit(V - v_a_too_large, r_new);
     let b_tilde_invalid = encrypt_balance(V - v_a_too_large, vk, SIGMA);
@@ -424,7 +419,6 @@ fn rejects_under_funded_escrow() {
         b_tilde_invalid,
         a_tilde_invalid,
         SIGMA,
-        SIGMA_A,
         R_E_X,
         R_E_Y,
         v_a_too_large + m_s[0],
@@ -479,13 +473,12 @@ fn rejects_v_out_of_range() {
         b_tilde,
         A_TILDE,
         SIGMA,
-        SIGMA_A,
         R_E_X,
         R_E_Y,
         V_TILDE_AUD_S,
         v_new_huge + m_s[1],
         r_new + m_s[2],
-        encrypt_esc_allow_r_auditor(derive_allow_r(dvk_from_vk_op(vk, OP_I), SIGMA_A), s_a_s, OP_I),
+        encrypt_esc_allow_r_auditor(derive_allow_r(dvk_from_vk_op(vk, OP_I), SIGMA), s_a_s, OP_I),
     );
 }
 
@@ -501,9 +494,9 @@ fn rejects_v_a_out_of_range() {
     let v_new_huge: Field = V - v_a_huge;
     let vk = vk_from_sk(SK, ADDR_F);
     let dvk = dvk_from_vk_op(vk, OP_I);
-    let r_a = derive_allow_r(dvk, SIGMA_A);
+    let r_a = derive_allow_r(dvk, SIGMA);
     let c_a = commit(v_a_huge, r_a);
-    let a_tilde = encrypt_allowance(v_a_huge, dvk, SIGMA_A);
+    let a_tilde = encrypt_allowance(v_a_huge, dvk, SIGMA);
     let r_new = derive_spend_r(vk, SIGMA);
     let c_new = commit(v_new_huge, r_new);
     let b_tilde = encrypt_balance(v_new_huge, vk, SIGMA);
@@ -539,7 +532,6 @@ fn rejects_v_a_out_of_range() {
         b_tilde,
         a_tilde,
         SIGMA,
-        SIGMA_A,
         R_E_X,
         R_E_Y,
         v_a_huge + m_s[0],
@@ -559,9 +551,9 @@ fn rejects_wrong_sk() {
     // still satisfy S_a4 / S_a5.
     let vk_bad = vk_from_sk(SK + 1, ADDR_F);
     let dvk_bad = dvk_from_vk_op(vk_bad, OP_I);
-    let r_a_bad = derive_allow_r(dvk_bad, SIGMA_A);
+    let r_a_bad = derive_allow_r(dvk_bad, SIGMA);
     let c_a_bad = commit(V_A, r_a_bad);
-    let a_tilde_bad = encrypt_allowance(V_A, dvk_bad, SIGMA_A);
+    let a_tilde_bad = encrypt_allowance(V_A, dvk_bad, SIGMA);
     let r_new_bad = derive_spend_r(vk_bad, SIGMA);
     let c_new_bad = commit(V_NEW, r_new_bad);
     let b_tilde_bad = encrypt_balance(V_NEW, vk_bad, SIGMA);
@@ -594,7 +586,6 @@ fn rejects_wrong_sk() {
         b_tilde_bad,
         a_tilde_bad,
         SIGMA,
-        SIGMA_A,
         R_E_X,
         R_E_Y,
         V_TILDE_AUD_S,
@@ -645,13 +636,12 @@ fn rejects_wrong_balance_opening() {
         b_tilde_bad,
         A_TILDE,
         SIGMA,
-        SIGMA_A,
         R_E_X,
         R_E_Y,
         V_TILDE_AUD_S,
         v_new_bad + m_s[1],
         r_new + m_s[2],
-        encrypt_esc_allow_r_auditor(derive_allow_r(dvk_from_vk_op(vk, OP_I), SIGMA_A), s_a_s, OP_I),
+        encrypt_esc_allow_r_auditor(derive_allow_r(dvk_from_vk_op(vk, OP_I), SIGMA), s_a_s, OP_I),
     );
 }
 
@@ -668,7 +658,7 @@ fn rejects_wrong_addr_f() {
     let addr_f_bad: Field = 0xcafe;
     let vk_bad = vk_from_sk(SK, addr_f_bad);
     let dvk_bad = dvk_from_vk_op(vk_bad, OP_I);
-    let r_a_bad = derive_allow_r(dvk_bad, SIGMA_A);
+    let r_a_bad = derive_allow_r(dvk_bad, SIGMA);
     let c_a_bad = commit(V_A, r_a_bad);
     let r_new_bad = derive_spend_r(vk_bad, SIGMA);
     let c_new_bad = commit(V_NEW, r_new_bad);
@@ -698,7 +688,6 @@ fn rejects_wrong_addr_f() {
         B_TILDE,
         A_TILDE,
         SIGMA,
-        SIGMA_A,
         R_E_X,
         R_E_Y,
         V_TILDE_AUD_S,
@@ -742,7 +731,6 @@ fn rejects_wrong_op_i() {
         B_TILDE,
         A_TILDE,
         SIGMA,
-        SIGMA_A,
         R_E_X,
         R_E_Y,
         V_TILDE_AUD_S,
@@ -781,7 +769,6 @@ fn rejects_tampered_c_a() {
         B_TILDE,
         A_TILDE,
         SIGMA,
-        SIGMA_A,
         R_E_X,
         R_E_Y,
         V_TILDE_AUD_S,
@@ -794,7 +781,7 @@ fn rejects_tampered_c_a() {
 #[test(should_fail)]
 fn rejects_tampered_a_tilde() {
     // S8 fires: a_tilde + 1 no longer matches
-    // v_a + Poseidon2(ENC_ALLOW, dvk, sigma_a).
+    // v_a + Poseidon2(ENC_ALLOW, dvk, sigma).
     run_main(
         SK,
         V,
@@ -821,7 +808,6 @@ fn rejects_tampered_a_tilde() {
         B_TILDE,
         A_TILDE + 1,
         SIGMA,
-        SIGMA_A,
         R_E_X,
         R_E_Y,
         V_TILDE_AUD_S,
@@ -860,7 +846,6 @@ fn rejects_tampered_c_spend_new() {
         B_TILDE,
         A_TILDE,
         SIGMA,
-        SIGMA_A,
         R_E_X,
         R_E_Y,
         V_TILDE_AUD_S,
@@ -899,7 +884,6 @@ fn rejects_tampered_b_tilde() {
         B_TILDE + 1,
         A_TILDE,
         SIGMA,
-        SIGMA_A,
         R_E_X,
         R_E_Y,
         V_TILDE_AUD_S,
@@ -941,7 +925,6 @@ fn rejects_tampered_escrowed_dvk_r_x() {
         B_TILDE,
         A_TILDE,
         SIGMA,
-        SIGMA_A,
         R_E_X,
         R_E_Y,
         V_TILDE_AUD_S,
@@ -981,7 +964,6 @@ fn rejects_tampered_escrowed_dvk_cipher() {
         B_TILDE,
         A_TILDE,
         SIGMA,
-        SIGMA_A,
         R_E_X,
         R_E_Y,
         V_TILDE_AUD_S,
@@ -1025,7 +1007,6 @@ fn rejects_wrong_y_op() {
         B_TILDE,
         A_TILDE,
         SIGMA,
-        SIGMA_A,
         R_E_X,
         R_E_Y,
         V_TILDE_AUD_S,
@@ -1081,13 +1062,12 @@ fn rejects_r_e_zero() {
         B_TILDE,
         A_TILDE,
         SIGMA,
-        SIGMA_A,
         0,
         0,
         V_A + m_s_zero[0],
         V_NEW + m_s_zero[1],
         r_new + m_s_zero[2],
-        encrypt_esc_allow_r_auditor(derive_allow_r(dvk, SIGMA_A), s_a_s_zero, OP_I),
+        encrypt_esc_allow_r_auditor(derive_allow_r(dvk, SIGMA), s_a_s_zero, OP_I),
     );
 }
 
@@ -1137,13 +1117,12 @@ fn rejects_wrong_r_e() {
         B_TILDE,
         A_TILDE,
         SIGMA,
-        SIGMA_A,
         R_E_X,
         R_E_Y,
         V_A + m_s_bad[0],
         V_NEW + m_s_bad[1],
         r_new + m_s_bad[2],
-        encrypt_esc_allow_r_auditor(derive_allow_r(dvk, SIGMA_A), s_a_s_bad, OP_I),
+        encrypt_esc_allow_r_auditor(derive_allow_r(dvk, SIGMA), s_a_s_bad, OP_I),
     );
 }
 
@@ -1177,7 +1156,6 @@ fn rejects_off_curve_k_aud_s() {
         B_TILDE,
         A_TILDE,
         SIGMA,
-        SIGMA_A,
         R_E_X,
         R_E_Y,
         V_TILDE_AUD_S,
@@ -1217,7 +1195,6 @@ fn rejects_identity_k_aud_s() {
         B_TILDE,
         A_TILDE,
         SIGMA,
-        SIGMA_A,
         R_E_X,
         R_E_Y,
         V_TILDE_AUD_S,
@@ -1257,7 +1234,6 @@ fn rejects_wrong_k_aud_s() {
         B_TILDE,
         A_TILDE,
         SIGMA,
-        SIGMA_A,
         R_E_X,
         R_E_Y,
         V_TILDE_AUD_S,
@@ -1296,7 +1272,6 @@ fn rejects_tampered_v_tilde_aud_s() {
         B_TILDE,
         A_TILDE,
         SIGMA,
-        SIGMA_A,
         R_E_X,
         R_E_Y,
         V_TILDE_AUD_S + 1,
@@ -1335,7 +1310,6 @@ fn rejects_tampered_b_tilde_aud_s() {
         B_TILDE,
         A_TILDE,
         SIGMA,
-        SIGMA_A,
         R_E_X,
         R_E_Y,
         V_TILDE_AUD_S,
@@ -1376,7 +1350,6 @@ fn rejects_tampered_r_a_tilde_aud_s() {
         B_TILDE,
         A_TILDE,
         SIGMA,
-        SIGMA_A,
         R_E_X,
         R_E_Y,
         V_TILDE_AUD_S,
@@ -1388,36 +1361,27 @@ fn rejects_tampered_r_a_tilde_aud_s() {
 
 // Salt and ephemeral reuse (characterization)
 // -------------------------------------------
-// Nothing in this circuit constrains `sigma`, `sigma_a`, or `r_e` to be fresh
-// -- all three are prover-supplied and unchecked. The tests below pin what
-// actually happens under reuse rather than asserting that it is prevented. If
-// a future change starts enforcing uniqueness, they have to be updated
-// deliberately.
+// Nothing in this circuit constrains `sigma` or `r_e` to be fresh -- both are
+// prover-supplied and unchecked. The tests below pin what actually happens
+// under reuse rather than asserting that it is prevented. If a future change
+// starts enforcing uniqueness, they have to be updated deliberately.
 
 #[test]
-fn repeated_sigma_a_republishes_the_same_allowance_state() {
-    // Two delegations to the same spender under the same sigma_a and the same
-    // v_a write a byte-identical C_a and a_tilde, even with a different owner
-    // balance, a different sigma, and a fresh r_e -- r_a and a_tilde are pure
-    // functions of (dvk_i, sigma_a) and v_a. An observer learns the allowance
-    // was reset to a value it has seen before, and no more: equal ciphertexts
-    // carry no differential.
-    let v_2: Field = 900;
-    let r_2: Field = 43;
-    let v_new_2: Field = v_2 - V_A;
+fn fresh_sigma_rekeys_the_allowance_pads() {
+    // A rebuilt attempt against the same C_spend that changes the allowance
+    // by 25 under a fresh sigma and r_e publishes a C_a and a_tilde with no
+    // known offset from the first attempt's: S6 and S8 absorb the operation
+    // salt, so refreshing it refreshes the allowance pads as well.
+    let v_a_2: Field = V_A + 25;
+    let v_new_2: Field = V - v_a_2;
     let sigma_2: Field = 0x11;
     let r_e_2: Field = R_E + 7;
 
     let vk = vk_from_sk(SK, ADDR_F);
     let dvk = dvk_from_vk_op(vk, OP_I);
-    let r_a = derive_allow_r(dvk, SIGMA_A);
-    let c_a = commit(V_A, r_a);
-    let a_tilde = encrypt_allowance(V_A, dvk, SIGMA_A);
-    assert(c_a.x == C_A_X);
-    assert(c_a.y == C_A_Y);
-    assert(a_tilde == A_TILDE);
-
-    let c_spend_2 = commit(v_2, r_2);
+    let r_a_2 = derive_allow_r(dvk, sigma_2);
+    let c_a_2 = commit(v_a_2, r_a_2);
+    let a_tilde_2 = encrypt_allowance(v_a_2, dvk, sigma_2);
     let r_new_2 = derive_spend_r(vk, sigma_2);
     let c_spend_new_2 = commit(v_new_2, r_new_2);
     let b_tilde_2 = encrypt_balance(v_new_2, vk, sigma_2);
@@ -1430,13 +1394,13 @@ fn repeated_sigma_a_republishes_the_same_allowance_state() {
 
     run_main(
         SK,
-        v_2,
-        r_2,
+        V,
+        R,
         0,
-        V_A,
+        v_a_2,
         r_e_2,
-        c_spend_2.x,
-        c_spend_2.y,
+        C_SPEND_X,
+        C_SPEND_Y,
         Y_X,
         Y_Y,
         Y_OP_X,
@@ -1447,31 +1411,35 @@ fn repeated_sigma_a_republishes_the_same_allowance_state() {
         K_AUD_S_Y,
         c_spend_new_2.x,
         c_spend_new_2.y,
-        C_A_X,
-        C_A_Y,
+        c_a_2.x,
+        c_a_2.y,
         r_e_2_pt.x,
         escrowed_dvk_cipher_2,
         b_tilde_2,
-        A_TILDE,
+        a_tilde_2,
         sigma_2,
-        SIGMA_A,
         r_e_2_pt.x,
         r_e_2_pt.y,
-        V_A + m_s_2[0],
+        v_a_2 + m_s_2[0],
         v_new_2 + m_s_2[1],
         r_new_2 + m_s_2[2],
-        encrypt_esc_allow_r_auditor(r_a, s_a_s_2, OP_I),
+        encrypt_esc_allow_r_auditor(r_a_2, s_a_s_2, OP_I),
     );
+
+    let shifted = embedded_curve_add(EmbeddedCurvePoint { x: C_A_X, y: C_A_Y }, scalar_mul(25, G));
+    assert(a_tilde_2 - A_TILDE != 25);
+    assert((shifted.x != c_a_2.x) | (shifted.y != c_a_2.y));
 }
 
 #[test]
 fn repeated_r_e_and_sigma_repeat_every_owner_channel_pad() {
     // Reusing (r_e, sigma) repeats s_a_s and therefore all three sponge lanes
-    // and S14's pad. Re-escrowing the same plaintexts under them republishes
-    // byte-identical ciphertexts -- no differential.
+    // and S14's pad, and it repeats the allowance pads of S6 and S8.
+    // Re-escrowing the same plaintexts under them republishes byte-identical
+    // ciphertexts -- no differential.
     let vk = vk_from_sk(SK, ADDR_F);
     let dvk = dvk_from_vk_op(vk, OP_I);
-    let r_a = derive_allow_r(dvk, SIGMA_A);
+    let r_a = derive_allow_r(dvk, SIGMA);
     let r_new = derive_spend_r(vk, SIGMA);
     let k_aud_s = EmbeddedCurvePoint { x: K_AUD_S_X, y: K_AUD_S_Y };
     let s_a_s = ecdh(R_E, k_aud_s);
@@ -1481,31 +1449,27 @@ fn repeated_r_e_and_sigma_repeat_every_owner_channel_pad() {
     assert(r_new + m_s[2] == R_TILDE_AUD_S);
     assert(encrypt_esc_allow_r_auditor(r_a, s_a_s, OP_I) == R_A_TILDE_AUD_S);
 
-    // Change a plaintext under the repeated pad and the difference survives
-    // the encryption in the clear. This is the leak the per-operation
-    // freshness of r_e exists to prevent (docs/protocol/keys-and-commitments.md#ecdh-derived-blinding); the circuit cannot
-    // catch it, because a reused r_e is a perfectly well-formed witness.
+    // Change a plaintext under the repeated pads and the difference survives
+    // the encryption in the clear, in the auditor lane and in a_tilde alike.
+    // This is the leak the per-operation freshness of sigma, and of the r_e
+    // derived from it, exists to prevent (docs/protocol/primitives.md#pad-freshness); the
+    // circuit cannot catch it, because a reused salt is a perfectly
+    // well-formed witness.
     let v_a_2: Field = V_A + 25;
     assert((v_a_2 + m_s[0]) - V_TILDE_AUD_S == 25);
-
-    // The two allowance escrows do NOT leak the same way, and not because the
-    // pad is any fresher: r_a is a Poseidon image, so a change of v_a or
-    // sigma_a moves it unpredictably rather than by a known offset. What
-    // repeats byte-for-byte is only the case above, where nothing changed.
-    let r_a_2 = derive_allow_r(dvk, SIGMA_A + 1);
-    assert(encrypt_esc_allow_r_auditor(r_a_2, s_a_s, OP_I) != R_A_TILDE_AUD_S);
+    assert(encrypt_allowance(v_a_2, dvk, SIGMA) - A_TILDE == 25);
 }
 
 #[test(should_fail)]
-fn rejects_escrow_of_blinding_for_the_wrong_sigma_a() {
+fn rejects_escrow_of_blinding_for_the_wrong_salt() {
     // The escrowed blinding must be the one S6 derived and S7 committed under,
     // not merely *a* well-formed allowance blinding for this delegation. Here
-    // the prover escrows derive_allow_r(dvk, SIGMA_A + 1) -- correctly padded,
+    // the prover escrows derive_allow_r(dvk, SIGMA + 1) -- correctly padded,
     // correctly tagged, derived from the right dvk_i -- while every other
-    // public stays canonical at SIGMA_A. S14 fires.
+    // public stays canonical at SIGMA. S14 fires.
     //
     // That pinning makes the escrow useful: the auditor opens the on-chain C_a
-    // with what it decrypts. An escrow that floated free of sigma_a would let
+    // with what it decrypts. An escrow that floated free of the salt would let
     // a prover hand the auditor an opening of some other allowance state, and
     // the mismatch would only surface when the auditor checked the commitment.
     let vk = vk_from_sk(SK, ADDR_F);
@@ -1538,13 +1502,12 @@ fn rejects_escrow_of_blinding_for_the_wrong_sigma_a() {
         B_TILDE,
         A_TILDE,
         SIGMA,
-        SIGMA_A,
         R_E_X,
         R_E_Y,
         V_TILDE_AUD_S,
         B_TILDE_AUD_S,
         R_TILDE_AUD_S,
-        encrypt_esc_allow_r_auditor(derive_allow_r(dvk, SIGMA_A + 1), s_a_s, OP_I),
+        encrypt_esc_allow_r_auditor(derive_allow_r(dvk, SIGMA + 1), s_a_s, OP_I),
     );
 }
 
@@ -1579,7 +1542,6 @@ fn rejects_tampered_r_tilde_aud_s() {
         B_TILDE,
         A_TILDE,
         SIGMA,
-        SIGMA_A,
         R_E_X,
         R_E_Y,
         V_TILDE_AUD_S,
@@ -1624,7 +1586,6 @@ fn opens_folded_blinding_above_field_modulus() {
         B_TILDE,
         A_TILDE,
         SIGMA,
-        SIGMA_A,
         R_E_X,
         R_E_Y,
         V_TILDE_AUD_S,
