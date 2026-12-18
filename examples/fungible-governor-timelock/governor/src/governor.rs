@@ -73,7 +73,7 @@ impl Governor for GovernorTimelockContract {
     ///
     /// Only accounts with the `queuer` role can queue. This is an example
     /// setup: the RBAC is meant to be adjusted to the business needs of each
-    /// deployment. Whoever can queue chooses the timelock delay through `eta`,
+    /// deployment. Whoever can queue chooses the timelock delay,
     /// and there is no upper bound, so the role should only be granted to
     /// trusted accounts.
     #[only_role(operator, "queuer")]
@@ -83,13 +83,13 @@ impl Governor for GovernorTimelockContract {
         functions: Vec<Symbol>,
         args: Vec<Vec<Val>>,
         description_hash: BytesN<32>,
-        eta: u32,
+        delay: u32,
         operator: Address,
     ) -> BytesN<32> {
         let proposal_id =
             governor::hash_proposal(e, &targets, &functions, &args, &description_hash);
         let state = Self::proposal_state(e, proposal_id);
-        timelock_control::queue(e, targets, functions, args, &description_hash, eta, state)
+        timelock_control::queue(e, targets, functions, args, &description_hash, delay, state)
     }
 
     /// Executes a queued proposal by invoking the real target contracts.

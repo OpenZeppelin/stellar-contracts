@@ -79,7 +79,7 @@
 //!
 //! - [`Governor::queue`] validates that the  proposal is in the `Succeeded`
 //!   state, transitions it to `Queued`, and emits a [`ProposalQueued`] event
-//!   with the `eta` (estimated execution ledger).
+//!   with the `eta` (the current ledger plus the given `delay`).
 //! - [`storage::execute`] will then require the proposal to be in the `Queued`
 //!   state instead of `Succeeded` before executing.
 //!
@@ -347,10 +347,9 @@ pub trait Governor: GovernorSettings + GovernorQueries {
     /// When queuing is enabled, this function transitions a proposal from
     /// the `Succeeded` state to the `Queued` state. The `execute` function
     /// will then require the proposal to be in the `Queued` state before
-    /// allowing execution. Note that `eta` enforcement is **not** handled
-    /// by the governor itself — it must be enforced by the integration
-    /// layer (e.g., a timelock contract that gates execution until the
-    /// delay has elapsed).
+    /// allowing execution. Note that the `delay` is **not** enforced by the
+    /// governor itself — it must be enforced by the integration layer (e.g.,
+    /// a timelock contract that gates execution until the delay has elapsed).
     ///
     /// # Enabling Queueing
     ///
@@ -388,12 +387,12 @@ pub trait Governor: GovernorSettings + GovernorQueries {
     ///         functions: Vec<Symbol>,
     ///         args: Vec<Vec<Val>>,
     ///         description_hash: BytesN<32>,
-    ///         eta: u32,
+    ///         delay: u32,
     ///         operator: Address,
     ///     ) -> BytesN<32> {
     ///         let proposal_id = hash_proposal(e, &targets, &functions, &args, &description_hash);
     ///         let state = Self::proposal_state(e, proposal_id);
-    ///         storage::queue(e, targets, functions, args, &description_hash, eta, state)
+    ///         storage::queue(e, targets, functions, args, &description_hash, delay, state)
     ///     }
     /// }
     /// ```
@@ -410,9 +409,9 @@ pub trait Governor: GovernorSettings + GovernorQueries {
     /// * `args` - The arguments for each function call.
     /// * `description_hash` - The keccak256 hash of the description's raw
     ///   bytes.
-    /// * `eta` - The estimated ledger sequence for execution. Emitted in the
-    ///   event only; not stored or enforced by the governor. Typically computed
-    ///   as `current_ledger + timelock_delay`.
+    /// * `delay` - The number of ledgers to wait before execution, counted from
+    ///   the ledger in which `queue` runs. The governor emits the resulting
+    ///   ledger as `eta` but does not store or enforce it.
     /// * `operator` - The address queuing the proposal. Unused in the default
     ///   (open) implementation, but available for access-control overrides.
     ///
@@ -435,7 +434,7 @@ pub trait Governor: GovernorSettings + GovernorQueries {
         functions: Vec<Symbol>,
         args: Vec<Vec<Val>>,
         description_hash: BytesN<32>,
-        eta: u32,
+        delay: u32,
         _operator: Address,
     ) -> BytesN<32> {
         if !Self::proposals_need_queuing(e) {
@@ -443,7 +442,7 @@ pub trait Governor: GovernorSettings + GovernorQueries {
         }
         let proposal_id = hash_proposal(e, &targets, &functions, &args, &description_hash);
         let state = Self::proposal_state(e, proposal_id);
-        storage::queue(e, targets, functions, args, &description_hash, eta, state)
+        storage::queue(e, targets, functions, args, &description_hash, delay, state)
     }
 
     /// Executes a proposal and returns its unique identifier.
@@ -869,8 +868,9 @@ pub struct ProposalQueued {
 ///
 /// * `e` - Access to Soroban environment.
 /// * `proposal_id` - The unique identifier of the proposal.
-/// * `eta` - The estimated ledger sequence for execution. Informational only;
-///   not enforced by the governor.
+/// * `eta` - The ledger at which the proposal is expected to become executable
+///   (the queuing ledger plus the delay). Informational only; not enforced by
+///   the governor.
 pub fn emit_proposal_queued(e: &Env, proposal_id: &BytesN<32>, eta: u32) {
     ProposalQueued { proposal_id: proposal_id.clone(), eta }.publish(e);
 }

@@ -85,10 +85,10 @@ pub fn set_timelock(e: &Env, timelock: &Address) {
 /// [`crate::governor::queue`]. Then a single timelock operation is scheduled
 /// that calls back into this governor's `execute` with the proposal's
 /// parameters and the timelock's address as `executor`. The operation uses a
-/// zero predecessor and `description_hash` as salt. Its delay is
-/// `eta - current ledger` (0 if `eta` is in the past), so the operation
-/// becomes ready at ledger `eta`. The timelock rejects a delay below its
-/// minimum delay.
+/// zero predecessor and `description_hash` as salt, and is scheduled with
+/// `delay`. Both the timelock and the governor count the delay from the ledger
+/// in which `queue` runs, so the operation becomes ready at the `eta` the
+/// governor emits. The timelock rejects a delay below its minimum delay.
 ///
 /// # Arguments
 ///
@@ -97,7 +97,8 @@ pub fn set_timelock(e: &Env, timelock: &Address) {
 /// * `functions` - The function names to invoke on each target.
 /// * `args` - The arguments for each function call.
 /// * `description_hash` - The hash of the proposal description.
-/// * `eta` - The ledger sequence at which the proposal becomes executable.
+/// * `delay` - The number of ledgers to wait before the proposal becomes
+///   executable, counted from the ledger in which `queue` runs.
 /// * `state` - The proposal's current state, as returned by
 ///   [`GovernorQueries::proposal_state`](crate::governor::GovernorQueries::proposal_state).
 ///
@@ -126,7 +127,7 @@ pub fn set_timelock(e: &Env, timelock: &Address) {
 /// access controls to ensure that only authorized accounts can call this
 /// function.
 ///
-/// Whoever can call this function chooses the timelock delay through `eta`.
+/// Whoever can call this function chooses the timelock delay.
 /// There is no upper bound: with open queueing, anyone can queue a passed
 /// proposal with an arbitrarily long delay and keep it from executing.
 /// Restricting `queue` (e.g. checking `operator` against a role) to trusted
@@ -142,16 +143,15 @@ pub fn queue(
     functions: Vec<Symbol>,
     args: Vec<Vec<Val>>,
     description_hash: &BytesN<32>,
-    eta: u32,
+    delay: u32,
     state: ProposalState,
 ) -> BytesN<32> {
     let timelock = get_timelock(e);
     let operation = callback_operation(e, &targets, &functions, &args, description_hash, &timelock);
 
     let proposal_id =
-        governor_storage::queue(e, targets, functions, args, description_hash, eta, state);
+        governor_storage::queue(e, targets, functions, args, description_hash, delay, state);
 
-    let delay = eta.saturating_sub(e.ledger().sequence());
     TimelockClient::new(e, &timelock).schedule(
         &operation.target,
         &operation.function,

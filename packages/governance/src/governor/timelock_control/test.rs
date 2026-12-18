@@ -115,12 +115,12 @@ impl Governor for TimelockGovernor {
         functions: Vec<Symbol>,
         args: Vec<Vec<Val>>,
         description_hash: BytesN<32>,
-        eta: u32,
+        delay: u32,
         _operator: Address,
     ) -> BytesN<32> {
         let proposal_id = hash_proposal(e, &targets, &functions, &args, &description_hash);
         let state = Self::proposal_state(e, proposal_id);
-        timelock_control::queue(e, targets, functions, args, &description_hash, eta, state)
+        timelock_control::queue(e, targets, functions, args, &description_hash, delay, state)
     }
 
     fn execute(
@@ -255,13 +255,13 @@ impl Setup<'_> {
         )
     }
 
-    fn queue(&self, p: &Proposal, eta: u32) {
+    fn queue(&self, p: &Proposal, delay: u32) {
         self.governor.queue(
             &p.targets,
             &p.functions,
             &p.args,
             &p.description_hash,
-            &eta,
+            &delay,
             &Address::generate(&self.e),
         );
     }
@@ -484,7 +484,7 @@ fn cancel_works_without_timelock_when_not_queued() {
 fn execute_fails_when_executor_is_not_the_timelock() {
     let s = setup(true);
     let eta = s.now() + MIN_DELAY;
-    s.queue(&s.p, eta);
+    s.queue(&s.p, MIN_DELAY);
     s.e.ledger().set_sequence_number(eta);
 
     // `mock_all_auths` is on, so only the address comparison can reject this.
@@ -502,7 +502,7 @@ fn execute_fails_when_executor_is_not_the_timelock() {
 fn execute_fails_when_timelock_does_not_authorize() {
     let s = setup(true);
     let eta = s.now() + MIN_DELAY;
-    s.queue(&s.p, eta);
+    s.queue(&s.p, MIN_DELAY);
     s.e.ledger().set_sequence_number(eta);
 
     // Passing the timelock's address directly, without the timelock making
@@ -526,7 +526,7 @@ fn full_lifecycle_needs_no_signatures() {
     // caller of the governor's `execute`, so neither needs a signature.
     s.e.set_auths(&[]);
     let eta = s.now() + MIN_DELAY;
-    s.queue(&s.p, eta);
+    s.queue(&s.p, MIN_DELAY);
     s.e.ledger().set_sequence_number(eta);
     s.execute_through_timelock(&s.p);
 
@@ -578,7 +578,7 @@ fn execute_helper_fails_when_succeeded_but_not_queued() {
 fn queue_emits_events_and_schedules_recomputable_id() {
     let s = setup(true);
     let eta = s.now() + MIN_DELAY;
-    s.queue(&s.p, eta);
+    s.queue(&s.p, MIN_DELAY);
 
     // Read the events before any other call: `all()` returns the events of
     // the last top-level call only.
@@ -612,7 +612,7 @@ fn queue_emits_events_and_schedules_recomputable_id() {
 fn execute_emits_events() {
     let s = setup(true);
     let eta = s.now() + MIN_DELAY;
-    s.queue(&s.p, eta);
+    s.queue(&s.p, MIN_DELAY);
     s.e.ledger().set_sequence_number(eta);
 
     s.execute_through_timelock(&s.p);
@@ -645,7 +645,7 @@ fn execute_emits_events() {
 fn operation_becomes_ready_exactly_at_eta() {
     let s = setup(true);
     let eta = s.now() + MIN_DELAY;
-    s.queue(&s.p, eta);
+    s.queue(&s.p, MIN_DELAY);
 
     s.e.ledger().set_sequence_number(eta - 1);
     assert_eq!(s.operation_state(&s.p), OperationState::Waiting);
@@ -662,7 +662,7 @@ fn operation_becomes_ready_exactly_at_eta() {
 fn execute_fails_before_eta() {
     let s = setup(true);
     let eta = s.now() + MIN_DELAY;
-    s.queue(&s.p, eta);
+    s.queue(&s.p, MIN_DELAY);
 
     s.e.ledger().set_sequence_number(eta - 1);
     s.execute_through_timelock(&s.p);
@@ -673,7 +673,7 @@ fn execute_fails_before_eta() {
 fn execute_twice_fails() {
     let s = setup(true);
     let eta = s.now() + MIN_DELAY;
-    s.queue(&s.p, eta);
+    s.queue(&s.p, MIN_DELAY);
     s.e.ledger().set_sequence_number(eta);
     s.execute_through_timelock(&s.p);
 
@@ -684,7 +684,7 @@ fn execute_twice_fails() {
 fn execute_can_be_retried_after_target_failure() {
     let s = setup(true);
     let eta = s.now() + MIN_DELAY;
-    s.queue(&s.p, eta);
+    s.queue(&s.p, MIN_DELAY);
     s.e.ledger().set_sequence_number(eta);
 
     s.target.set_failing(&true);
@@ -709,7 +709,7 @@ fn targets_see_governor_as_caller() {
     );
     s.pass(&[&p]);
     let eta = s.now() + MIN_DELAY;
-    s.queue(&p, eta);
+    s.queue(&p, MIN_DELAY);
     s.e.ledger().set_sequence_number(eta);
 
     // No authorization is mocked: the target's `require_auth` on the governor
@@ -725,14 +725,32 @@ fn targets_see_governor_as_caller() {
 #[should_panic(expected = "Error(Contract, #4001)")] // TimelockError::InsufficientDelay
 fn queue_fails_below_min_delay() {
     let s = setup(true);
-    s.queue(&s.p, s.now() + MIN_DELAY - 1);
+    s.queue(&s.p, MIN_DELAY - 1);
 }
 
 #[test]
 #[should_panic(expected = "Error(Contract, #4001)")] // TimelockError::InsufficientDelay
-fn queue_fails_when_eta_in_the_past() {
+fn queue_fails_with_zero_delay() {
     let s = setup(true);
-    s.queue(&s.p, s.now() - 1);
+    s.queue(&s.p, 0);
+}
+
+#[test]
+fn queue_counts_delay_from_the_queuing_ledger() {
+    let s = setup(true);
+    // The queuer reads the ledger, but the transaction lands a few ledgers
+    // later. The delay is counted from the ledger in which `queue` runs.
+    s.e.ledger().set_sequence_number(s.now() + 3);
+    let queuing_ledger = s.now();
+    s.queue(&s.p, MIN_DELAY);
+
+    let events = s.e.events().all();
+    assert_eq!(
+        events.events().first().unwrap(),
+        &ProposalQueued { proposal_id: s.p.id.clone(), eta: queuing_ledger + MIN_DELAY }
+            .to_xdr(&s.e, &s.governor.address)
+    );
+    assert_eq!(s.timelock.get_operation_ledger(&s.operation_id(&s.p)), queuing_ledger + MIN_DELAY);
 }
 
 #[test]
@@ -743,7 +761,7 @@ fn queue_failure_leaves_proposal_succeeded() {
         &s.p.functions,
         &s.p.args,
         &s.p.description_hash,
-        &(s.now() + MIN_DELAY - 1),
+        &(MIN_DELAY - 1),
         &Address::generate(&s.e),
     );
     assert!(result.is_err());
@@ -752,11 +770,11 @@ fn queue_failure_leaves_proposal_succeeded() {
 }
 
 #[test]
-fn queue_with_past_eta_and_zero_min_delay_is_ready_now() {
+fn queue_with_zero_delay_and_zero_min_delay_is_ready_now() {
     let s = setup_with_min_delay(0);
     s.pass(&[&s.p]);
 
-    s.queue(&s.p, s.now() - 1);
+    s.queue(&s.p, 0);
 
     assert_eq!(s.operation_state(&s.p), OperationState::Ready);
     s.execute_through_timelock(&s.p);
@@ -764,7 +782,7 @@ fn queue_with_past_eta_and_zero_min_delay_is_ready_now() {
 }
 
 #[test]
-fn queue_with_max_eta_stays_waiting_and_can_be_cancelled() {
+fn queue_with_max_delay_stays_waiting_and_can_be_cancelled() {
     let s = setup(true);
     s.queue(&s.p, u32::MAX);
     assert_eq!(s.timelock.get_operation_ledger(&s.operation_id(&s.p)), u32::MAX);
@@ -782,9 +800,8 @@ fn queue_two_proposals_with_same_description() {
     assert_eq!(other.description_hash, s.p.description_hash);
     s.pass(&[&s.p, &other]);
 
-    let eta = s.now() + MIN_DELAY;
-    s.queue(&s.p, eta);
-    s.queue(&other, eta);
+    s.queue(&s.p, MIN_DELAY);
+    s.queue(&other, MIN_DELAY);
 
     assert_ne!(s.operation_id(&s.p), s.operation_id(&other));
     assert_eq!(s.operation_state(&s.p), OperationState::Waiting);
@@ -796,7 +813,7 @@ fn queue_two_proposals_with_same_description() {
 #[test]
 fn cancel_queued_emits_events() {
     let s = setup(true);
-    s.queue(&s.p, s.now() + MIN_DELAY);
+    s.queue(&s.p, MIN_DELAY);
     let operation_id = s.operation_id(&s.p);
 
     s.cancel(&s.p);
@@ -845,7 +862,7 @@ fn cancel_fails_when_proposal_not_found() {
 fn cancel_executed_proposal_fails() {
     let s = setup(true);
     let eta = s.now() + MIN_DELAY;
-    s.queue(&s.p, eta);
+    s.queue(&s.p, MIN_DELAY);
     s.e.ledger().set_sequence_number(eta);
     s.execute_through_timelock(&s.p);
 
@@ -856,7 +873,7 @@ fn cancel_executed_proposal_fails() {
 #[should_panic(expected = "Error(Contract, #4002)")] // TimelockError::InvalidOperationState
 fn cancel_fails_when_operation_was_cancelled_in_the_timelock() {
     let s = setup(true);
-    s.queue(&s.p, s.now() + MIN_DELAY);
+    s.queue(&s.p, MIN_DELAY);
     s.timelock.cancel(&s.operation_id(&s.p), &Address::generate(&s.e));
 
     s.cancel(&s.p);
@@ -865,7 +882,7 @@ fn cancel_fails_when_operation_was_cancelled_in_the_timelock() {
 #[test]
 fn cancel_failure_leaves_proposal_queued() {
     let s = setup(true);
-    s.queue(&s.p, s.now() + MIN_DELAY);
+    s.queue(&s.p, MIN_DELAY);
     s.timelock.cancel(&s.operation_id(&s.p), &Address::generate(&s.e));
 
     let result = s.governor.try_cancel(
@@ -883,7 +900,7 @@ fn cancel_failure_leaves_proposal_queued() {
 fn cancelled_proposal_cannot_be_revived() {
     let s = setup(true);
     let eta = s.now() + MIN_DELAY;
-    s.queue(&s.p, eta);
+    s.queue(&s.p, MIN_DELAY);
     s.cancel(&s.p);
     s.e.ledger().set_sequence_number(eta);
 
@@ -922,7 +939,7 @@ fn cancelled_proposal_cannot_be_revived() {
 fn switching_timelock_strands_queued_execute() {
     let s = setup(true);
     let eta = s.now() + MIN_DELAY;
-    s.queue(&s.p, eta);
+    s.queue(&s.p, MIN_DELAY);
     switch_timelock(&s);
     s.e.ledger().set_sequence_number(eta);
 
@@ -935,7 +952,7 @@ fn switching_timelock_strands_queued_execute() {
 #[should_panic(expected = "Error(Contract, #4002)")] // TimelockError::InvalidOperationState
 fn switching_timelock_strands_queued_cancel() {
     let s = setup(true);
-    s.queue(&s.p, s.now() + MIN_DELAY);
+    s.queue(&s.p, MIN_DELAY);
     switch_timelock(&s);
 
     // The recomputed ID goes to the new timelock, which has no such operation.

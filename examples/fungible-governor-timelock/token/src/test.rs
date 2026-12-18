@@ -174,7 +174,7 @@ fn full_governance_lifecycle_with_timelock() {
     // in the timelock.
     let operator = s.queuer.clone();
     let eta = s.e.ledger().sequence() + TIMELOCK_MIN_DELAY;
-    s.governor.queue(&targets, &functions, &args, &desc_hash, &eta, &operator);
+    s.governor.queue(&targets, &functions, &args, &desc_hash, &TIMELOCK_MIN_DELAY, &operator);
     assert_eq!(s.governor.proposal_state(&proposal_id), ProposalState::Queued);
 
     // Target hasn't been called yet.
@@ -217,8 +217,7 @@ fn execute_fails_before_timelock_delay() {
 
     // Queue at ledger 311.
     let operator = s.queuer.clone();
-    let eta = s.e.ledger().sequence() + TIMELOCK_MIN_DELAY;
-    s.governor.queue(&targets, &functions, &args, &desc_hash, &eta, &operator);
+    s.governor.queue(&targets, &functions, &args, &desc_hash, &TIMELOCK_MIN_DELAY, &operator);
 
     // Try to execute immediately (311 < eta 361) — timelock rejects.
     let execute_args: Vec<Val> =
@@ -256,7 +255,7 @@ fn execute_fails_when_caller_is_not_timelock() {
 
     let operator = s.queuer.clone();
     let eta = s.e.ledger().sequence() + TIMELOCK_MIN_DELAY;
-    s.governor.queue(&targets, &functions, &args, &desc_hash, &eta, &operator);
+    s.governor.queue(&targets, &functions, &args, &desc_hash, &TIMELOCK_MIN_DELAY, &operator);
 
     s.e.ledger().set_sequence_number(eta);
 
@@ -274,8 +273,7 @@ fn queue_fails_when_operator_is_not_queuer() {
     let (_, desc_hash, targets, functions, args, _) = create_succeeded_proposal(&s);
 
     let random = Address::generate(&s.e);
-    let eta = s.e.ledger().sequence() + TIMELOCK_MIN_DELAY;
-    s.governor.queue(&targets, &functions, &args, &desc_hash, &eta, &random);
+    s.governor.queue(&targets, &functions, &args, &desc_hash, &TIMELOCK_MIN_DELAY, &random);
 }
 
 /// Queueing a non-Succeeded proposal should fail.
@@ -308,8 +306,7 @@ fn cancel_queued_proposal() {
 
     // Queue.
     let operator = s.queuer.clone();
-    let eta = s.e.ledger().sequence() + TIMELOCK_MIN_DELAY;
-    s.governor.queue(&targets, &functions, &args, &desc_hash, &eta, &operator);
+    s.governor.queue(&targets, &functions, &args, &desc_hash, &TIMELOCK_MIN_DELAY, &operator);
     assert_eq!(s.governor.proposal_state(&proposal_id), ProposalState::Queued);
 
     // Cancel at governor level.
@@ -344,7 +341,7 @@ fn execute_fails_when_called_directly_with_timelock_executor() {
 
     let (_, desc_hash, targets, functions, args, _) = create_succeeded_proposal(&s);
     let eta = s.e.ledger().sequence() + TIMELOCK_MIN_DELAY;
-    s.governor.queue(&targets, &functions, &args, &desc_hash, &eta, &s.queuer);
+    s.governor.queue(&targets, &functions, &args, &desc_hash, &TIMELOCK_MIN_DELAY, &s.queuer);
     s.e.ledger().set_sequence_number(eta);
 
     s.e.set_auths(&[]);
@@ -359,8 +356,14 @@ fn queue_fails_when_governor_is_not_proposer() {
     s.timelock.revoke_role(&s.governor.address, &Symbol::new(&s.e, "proposer"), &s.admin);
 
     let (proposal_id, desc_hash, targets, functions, args, _) = create_succeeded_proposal(&s);
-    let eta = s.e.ledger().sequence() + TIMELOCK_MIN_DELAY;
-    let result = s.governor.try_queue(&targets, &functions, &args, &desc_hash, &eta, &s.queuer);
+    let result = s.governor.try_queue(
+        &targets,
+        &functions,
+        &args,
+        &desc_hash,
+        &TIMELOCK_MIN_DELAY,
+        &s.queuer,
+    );
 
     // AccessControlError::Unauthorized, raised by the timelock.
     assert_eq!(result.err().unwrap().unwrap(), soroban_sdk::Error::from_contract_error(2000));
@@ -375,8 +378,7 @@ fn cancel_fails_when_governor_is_not_canceller() {
 
     let (proposal_id, desc_hash, targets, functions, args, proposer) =
         create_succeeded_proposal(&s);
-    let eta = s.e.ledger().sequence() + TIMELOCK_MIN_DELAY;
-    s.governor.queue(&targets, &functions, &args, &desc_hash, &eta, &s.queuer);
+    s.governor.queue(&targets, &functions, &args, &desc_hash, &TIMELOCK_MIN_DELAY, &s.queuer);
     s.timelock.revoke_role(&s.governor.address, &Symbol::new(&s.e, "canceller"), &s.admin);
 
     let result = s.governor.try_cancel(&targets, &functions, &args, &desc_hash, &proposer);
@@ -393,10 +395,9 @@ fn queue_fails_without_queuer_signature() {
     let s = setup();
 
     let (_, desc_hash, targets, functions, args, _) = create_succeeded_proposal(&s);
-    let eta = s.e.ledger().sequence() + TIMELOCK_MIN_DELAY;
 
     s.e.set_auths(&[]);
-    s.governor.queue(&targets, &functions, &args, &desc_hash, &eta, &s.queuer);
+    s.governor.queue(&targets, &functions, &args, &desc_hash, &TIMELOCK_MIN_DELAY, &s.queuer);
 }
 
 /// Queueing needs only the queuer's signature: the governor is the direct
@@ -407,7 +408,7 @@ fn queue_requires_only_queuer_auth() {
 
     let (_, desc_hash, targets, functions, args, _) = create_succeeded_proposal(&s);
     let eta = s.e.ledger().sequence() + TIMELOCK_MIN_DELAY;
-    s.governor.queue(&targets, &functions, &args, &desc_hash, &eta, &s.queuer);
+    s.governor.queue(&targets, &functions, &args, &desc_hash, &TIMELOCK_MIN_DELAY, &s.queuer);
 
     let auths = s.e.auths();
     assert_eq!(auths.len(), 1);
@@ -481,7 +482,7 @@ fn execute_fails_when_proposal_targets_timelock() {
     s.e.ledger().set_sequence_number(311);
 
     let eta = s.e.ledger().sequence() + TIMELOCK_MIN_DELAY;
-    s.governor.queue(&targets, &functions, &args, &desc_hash, &eta, &s.queuer);
+    s.governor.queue(&targets, &functions, &args, &desc_hash, &TIMELOCK_MIN_DELAY, &s.queuer);
     s.e.ledger().set_sequence_number(eta);
 
     let result = s.timelock.try_execute(
@@ -512,8 +513,7 @@ fn cancel_fails_when_operator_is_not_proposer() {
     let s = setup();
 
     let (_, desc_hash, targets, functions, args, _) = create_succeeded_proposal(&s);
-    let eta = s.e.ledger().sequence() + TIMELOCK_MIN_DELAY;
-    s.governor.queue(&targets, &functions, &args, &desc_hash, &eta, &s.queuer);
+    s.governor.queue(&targets, &functions, &args, &desc_hash, &TIMELOCK_MIN_DELAY, &s.queuer);
 
     let other = Address::generate(&s.e);
     s.governor.cancel(&targets, &functions, &args, &desc_hash, &other);

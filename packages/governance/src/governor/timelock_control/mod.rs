@@ -8,7 +8,7 @@
 //! 1. **Queue**: [`queue`] moves a `Succeeded` proposal to `Queued` and
 //!    schedules a single timelock operation. The operation calls back into the
 //!    governor's own `execute`, with the timelock as `executor`, and becomes
-//!    ready at ledger `eta`.
+//!    ready `delay` ledgers after the queuing ledger.
 //! 2. **Execute**: once the operation is ready, anyone with the right to run it
 //!    on the timelock (see its executor role) does so. The timelock calls the
 //!    governor's `execute`, which uses [`execute`]: only the timelock may
@@ -46,10 +46,10 @@
 //!   returns `true`.
 //! - The governor holds the **proposer** and **canceller** roles on the
 //!   timelock.
-//! - The governor is the timelock's **only** proposer and canceller. The
-//!   timelock is meant to be used only through the governor. Restricting the
-//!   timelock's roles with RBAC so that only the governor can schedule and
-//!   cancel operations on it is recommended.
+//! - The governor must be the timelock's **only** proposer and canceller. The
+//!   timelock is meant to be used only through the governor, and its roles must
+//!   be restricted with RBAC so that only the governor can schedule and cancel
+//!   operations on it.
 //! - Role setup is controlled by the timelock's admin, not by the governor, and
 //!   the admin must be trusted. Only the admin can change the timelock's delay
 //!   and roles: proposals can't call the timelock contract. When a proposal
@@ -59,11 +59,18 @@
 //!   until it is cancelled.
 //!
 //! With other proposers or cancellers, the governor and the timelock are no
-//! longer guaranteed to stay in sync:
+//! longer guaranteed to stay in sync, and the delay can be skipped:
 //!
 //! - Another proposer can schedule the governor's exact operation first (all
 //!   its inputs are public once the proposal exists). The governor's `queue`
 //!   then fails, and the proposal can never be queued.
+//! - Another proposer can also schedule the same call to the governor's
+//!   `execute` under a different salt, while the vote is still running, and let
+//!   its delay pass early. Once the proposal is `Queued`, that operation
+//!   executes it immediately: the call comes from the timelock and the proposal
+//!   is `Queued`, so the governor's [`execute`] accepts it. The proposal still
+//!   had to pass the vote, but it skips the delay that lets token holders react
+//!   before it takes effect.
 //! - If the timelock allows any address other than the governor to call
 //!   `cancel`, the timelock and governor states can drift apart, and they're no
 //!   longer guaranteed to stay in sync. An operation cancelled directly in the

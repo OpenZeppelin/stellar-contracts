@@ -24,6 +24,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 
 ### Changed
 
+- **Breaking:** `Governor::queue` and `governor::queue` take a `delay` (the number of ledgers to
+  wait, counted from the ledger in which `queue` runs) instead of an absolute `eta`. The
+  `ProposalQueued` event still carries `eta`, now computed as the queuing ledger plus `delay`.
+  With an absolute `eta`, a `queue` transaction that landed in a later ledger than the one its
+  client read came out below the timelock's minimum delay and failed
+  ([#1026](https://github.com/OpenZeppelin/stellar-contracts/pull/1026)).
 - The `fungible-governor-timelock` example uses `governor::timelock_control`. Its `queue` is
   restricted to accounts with the `queuer` role, and its constructor takes two new arguments,
   `admin` and `queuers`
