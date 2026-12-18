@@ -306,7 +306,6 @@ fn set_spender_payload(e: &Env) -> SetSpenderPayload {
         a_tilde: fr(e),
         r_e_point: pt(e),
         sigma: fr(e),
-        sigma_a: fr(e),
         v_tilde_aud_s: fr(e),
         b_tilde_aud_s: fr(e),
         r_tilde_aud_s: fr(e),

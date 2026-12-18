@@ -219,7 +219,6 @@ fn set_spender_data(e: &Env) -> Bytes {
             a_tilde: field(e),
             r_e_point: Grumpkin::generator(e),
             sigma: field(e),
-            sigma_a: field(e),
             v_tilde_aud_s: field(e),
             b_tilde_aud_s: field(e),
             r_tilde_aud_s: field(e),

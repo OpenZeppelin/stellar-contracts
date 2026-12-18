@@ -11,9 +11,9 @@ The owner locks funds from their spendable balance into a per-spender escrow. Th
 | S3 | Prover knows opening $$(v, r)$$ of $$C\_{\text{spend}}$$ |
 | S4 | $$v \in [0, 2^{127})$$, $$v\_a \in [0, 2^{127})$$, $$v - v\_a \in [0, 2^{127})$$ (range validity, [Integer Embedding and Range Proofs](../primitives.md#integer-embedding-and-range-proofs)) |
 | S5 | $$dvk\_i = \text{Poseidon}(\delta\_{\text{dvk}}, vk, \text{op}\_i)$$ (delegation key derivation; contract-bound via $$vk$$) |
-| S6 | $$r\_a = \text{Poseidon}(\delta\_{\text{allow\\\_r}}, dvk\_i, \sigma\_a)$$ (allowance blinding) |
+| S6 | $$r\_a = \text{Poseidon}(\delta\_{\text{allow\\\_r}}, dvk\_i, \sigma)$$ (allowance blinding) |
 | S7 | $$C\_a = v\_a \cdot G + r\_a \cdot H$$ (allowance commitment) |
-| S8 | $$\tilde{a} = v\_a + \text{Poseidon}(\delta\_{\text{enc\\\_allow}}, dvk\_i, \sigma\_a)$$ (encrypted allowance) |
+| S8 | $$\tilde{a} = v\_a + \text{Poseidon}(\delta\_{\text{enc\\\_allow}}, dvk\_i, \sigma)$$ (encrypted allowance) |
 | S9 | $$r' = \text{Poseidon}(\delta\_{\text{spend\\\_r}}, vk, \sigma)$$ (new balance randomness) |
 | S10 | $$C\_{\text{spend}}' = (v - v\_a) \cdot G + r' \cdot H$$ (new spendable balance) |
 | S11 | $$\tilde{b} = (v - v\_a) + \text{Poseidon}(\delta\_{\text{enc\\\_bal}}, vk, \sigma)$$ (encrypted balance) |
@@ -27,7 +27,7 @@ The owner locks funds from their spendable balance into a per-spender escrow. Th
 | S\_a5 | $$\tilde{b}\_{\text{aud,s}} = (v - v\_a) + m\_b$$ (owner-auditor encrypted balance checkpoint) |
 | S\_a6 | $$\tilde{r}\_{\text{aud,s}} = r' + m\_r$$ (owner-auditor escrow of the new spendable blinding, over S9's $$r'$$) |
 
-## Public inputs (26 fields)
+## Public inputs (25 fields)
 
 | Input | Notes |
 |:---|:---|
@@ -37,7 +37,7 @@ The owner locks funds from their spendable balance into a per-spender escrow. Th
 | $$\text{op}\_i$$ | $$\text{address\\\_to\\\_field}$$(`spender` argument), computed per-call by the contract ([Address-to-Field Encoding](../primitives.md#address-to-field-encoding)) |
 | $$\text{addr\\\_f}$$ | Loaded from instance storage; set once at construction ([Governance and Upgradeability](../system-model.md#governance-and-upgradeability)) |
 | $$K\_{\text{aud,s}}$$ | Fetched from the auditor contract using owner's `auditor_id` |
-| $$C\_{\text{spend}}'$$, $$C\_a$$, escrowed\_dvk, $$\tilde{b}$$, $$\tilde{a}$$, $$\sigma$$, $$\sigma\_a$$, $$R\_e$$, $$\tilde{v}\_{\text{aud,s}}$$, $$\tilde{b}\_{\text{aud,s}}$$, $$\tilde{r}\_{\text{aud,s}}$$, $$\tilde{r}\_{a,\text{aud,s}}$$ | Prover-supplied, in this order; $$C\_{\text{spend}}'$$ written to owner's `spendable_commitment`, the delegation fields written to storage, the rest emitted in event |
+| $$C\_{\text{spend}}'$$, $$C\_a$$, escrowed\_dvk, $$\tilde{b}$$, $$\tilde{a}$$, $$\sigma$$, $$R\_e$$, $$\tilde{v}\_{\text{aud,s}}$$, $$\tilde{b}\_{\text{aud,s}}$$, $$\tilde{r}\_{\text{aud,s}}$$, $$\tilde{r}\_{a,\text{aud,s}}$$ | Prover-supplied, in this order; $$C\_{\text{spend}}'$$ written to owner's `spendable_commitment`, the delegation fields written to storage with $$\sigma$$ as `allowance_salt`, the rest emitted in event |
 
 ## Private witnesses
 

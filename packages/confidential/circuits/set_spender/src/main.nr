@@ -39,11 +39,11 @@ mod tests;
 //                                                        key; contract-bound
 //                                                        via vk.
 //   S6  r_a        = Poseidon2(delta_allow_r, dvk_i,
-//                              sigma_a)                  Deterministic
+//                              sigma)                    Deterministic
 //                                                        allowance blinding.
 //   S7  C_a        = v_a * G + r_a * H                   Allowance commitment.
 //   S8  a_tilde    = v_a
-//                      + Poseidon2(delta_enc_allow, dvk_i, sigma_a)
+//                      + Poseidon2(delta_enc_allow, dvk_i, sigma)
 //                                                        Encrypted allowance
 //                                                        scalar (emitted).
 //   S12 Escrowed dvk_i correctly encrypts under Y_op via ECDH.
@@ -107,7 +107,7 @@ mod tests;
 // explicitly validates it on-curve AND non-identity before the auditor block
 // runs.
 //
-// Public inputs (26 fields, in design-doc canonical order)
+// Public inputs (25 fields, in design-doc canonical order)
 // --------------------------------------------------------
 //   Idx  Param                Symbol            Source / Note
 //   ---  -----                ------            -----------------------------
@@ -139,22 +139,21 @@ mod tests;
 //                                                balance scalar; emitted.
 //   17   a_tilde              a_tilde           Prover-supplied encrypted
 //                                                allowance scalar; emitted.
-//   18   sigma                sigma             Prover-supplied owner-channel
-//                                                salt; emitted.
-//   19   sigma_a              sigma_a           Prover-supplied allowance
-//                                                salt; stored.
-//   20   r_e_x                R_e.x             Prover-supplied ephemeral key
-//   21   r_e_y                R_e.y               for auditor ECDH; emitted.
-//   22   v_tilde_aud_s        v_tilde_aud_s     Prover-supplied owner-auditor
+//   18   sigma                sigma             Prover-supplied operation
+//                                                salt; emitted, and stored as
+//                                                the allowance salt.
+//   19   r_e_x                R_e.x             Prover-supplied ephemeral key
+//   20   r_e_y                R_e.y               for auditor ECDH; emitted.
+//   21   v_tilde_aud_s        v_tilde_aud_s     Prover-supplied owner-auditor
 //                                                encrypted escrow amount;
 //                                                emitted.
-//   23   b_tilde_aud_s        b_tilde_aud_s     Prover-supplied owner-auditor
+//   22   b_tilde_aud_s        b_tilde_aud_s     Prover-supplied owner-auditor
 //                                                encrypted balance checkpoint;
 //                                                emitted.
-//   24   r_tilde_aud_s        r_tilde_aud_s     Prover-supplied owner-auditor
+//   23   r_tilde_aud_s        r_tilde_aud_s     Prover-supplied owner-auditor
 //                                                escrow of the new spendable
 //                                                blinding; emitted.
-//   25   r_a_tilde_aud_s      r_a_tilde_aud_s   Prover-supplied owner-auditor
+//   24   r_a_tilde_aud_s      r_a_tilde_aud_s   Prover-supplied owner-auditor
 //                                                escrow of the allowance
 //                                                blinding; emitted.
 //
@@ -195,7 +194,6 @@ fn main(
     b_tilde: pub Field,
     a_tilde: pub Field,
     sigma: pub Field,
-    sigma_a: pub Field,
     r_e_x: pub Field,
     r_e_y: pub Field,
     v_tilde_aud_s: pub Field,
@@ -233,7 +231,7 @@ fn main(
     let dvk = dvk_from_vk_op(vk, op_i);
 
     // S6
-    let r_a = derive_allow_r(dvk, sigma_a);
+    let r_a = derive_allow_r(dvk, sigma);
 
     // S7
     let c_a_derived = commit(v_a, r_a);
@@ -241,7 +239,7 @@ fn main(
     assert(c_a_derived.y == c_a_y);
 
     // S8
-    let a_tilde_derived = encrypt_allowance(v_a, dvk, sigma_a);
+    let a_tilde_derived = encrypt_allowance(v_a, dvk, sigma);
     assert(a_tilde_derived == a_tilde);
 
     // S9
