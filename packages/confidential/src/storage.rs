@@ -1072,6 +1072,17 @@ pub fn set_verifier(e: &Env, verifier: &Address) {
 /// point — typically owned by a multisig or timelock — since the registry
 /// controls which keys auditor ciphertexts are encrypted under.
 ///
+/// The new registry must resolve every `auditor_id` already registered on the
+/// token before the switch, and a rotation entry point should probe the known
+/// identifiers with `get_key` first. For an account whose `auditor_id` the
+/// registry cannot resolve, [`withdraw`], [`confidential_transfer`] (as sender
+/// or recipient), [`confidential_transfer_from`] (as owner or recipient) and
+/// [`set_spender`] revert, as do
+/// [`crate::compliance::ConfidentialClawback::clawback`] and
+/// [`crate::compliance::ConfidentialPermissioned::recover`] (as recipient),
+/// until the identifier is registered there or the previous registry is
+/// restored (`docs/protocol/system-model.md#governance-and-upgradeability`).
+///
 /// # Arguments
 ///
 /// * `e` - Access to the Soroban environment.

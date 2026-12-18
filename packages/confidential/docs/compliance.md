@@ -237,7 +237,7 @@ Neither party can act alone: the admin cannot produce the proof, and the auditor
 
 ### Circuit
 
-The clawback circuit proves that a public seize amount is bounded by the target's committed total without revealing either balance, and that the prover is the target's auditor. It is the only circuit with no ephemeral scalar, and the only one whose key-ownership constraint is over an auditor key rather than an owner's: both openings are pinned by Pedersen binding, and the witness is pinned to the account's `auditor_id`.
+The clawback circuit proves that a public seize amount is bounded by the target's committed total, with neither balance among its public inputs, and that the prover is the target's auditor. It is the only circuit with no ephemeral scalar, and the only one whose key-ownership constraint is over an auditor key rather than an owner's: both openings are pinned by Pedersen binding, and the witness is pinned to the account's `auditor_id`.
 
 **Circuit constraints:**
 
@@ -264,7 +264,7 @@ CB1 is what makes the witness an approval rather than a computation: without it,
 
 No public input is prover-supplied ([Public Input Sources](protocol/operations/README.md#public-input-sources)). `addr_f`, `acct_f`, `dest_f`, and `nonce` are referenced by no gate; their membership in the public-input set is the binding, on the `register` / `acct_f` precedent ([Registration](protocol/operations/register.md)). For `dest_f` that binding is what stops a compromised clawback signer from settling a witness built for one destination to an address of its own choosing; its zero sentinel for `None` is unambiguous because `address_to_field` is a Poseidon2 output. For `nonce` it is what makes a proof single-use ([Anti-Replay and the Freeze](#anti-replay-and-the-freeze)).
 
-**Private witnesses:** `k_aud`, `v_s`, `r_s`, `v_r`, `r_r` — the auditor secret and the openings of the two commitments, with `r_s` and `r_r` each witnessed as two limbs ([Folded openings](protocol/proof-system.md#folded-openings)).
+**Private witnesses:** `k_aud`, `v_s`, `r_s`, `v_r`, `r_r` — the auditor's long-term decryption key ([Zero-knowledge setting](../README.md#zero-knowledge-setting)) and the openings of the two commitments, with `r_s` and `r_r` each witnessed as two limbs ([Folded openings](protocol/proof-system.md#folded-openings)).
 
 ### Contract Flow
 
@@ -276,8 +276,8 @@ No public input is prover-supplied ([Public Input Sources](protocol/operations/R
 4. **State update.** `C_spend <- C_spend + C_receive - alpha·G` and `C_receive <- O`: the `Merge` rule ([Merge](protocol/operations/merge.md)) followed by a public debit, with no fresh randomness. The new opening is `(v_s + v_r - alpha, r_s + r_r)`, which the owner and the auditor recompute from the event's `amount` alone, so the seized account stays spendable. Re-randomizing under a prover-chosen blinding instead would leave the owner unable to open its own commitment.
 5. **Nonce.** `ClawbackNonce(account) <- nonce + 1`, where `nonce` is the value step 2 read into the public inputs. The entry is absent until the first seizure or recovery and reads as `0`; `clawback_nonce(account)` exposes it ([Interface Summary](#interface-summary)).
 6. **Settlement**, by `destination`:
-   - `None` — no underlying moves.
-   - `Some(d)` — exactly `amount` is transferred to `d` in the same invocation. `d` passes no compliance gate ([Contract-Level Freeze](#contract-level-freeze), [Policy Contract](#policy-contract)): the auditor chooses it when building the proof ([Circuit](#circuit)) and the operator confirms it as an argument.
+   - `None` — no underlying moves, and the surplus stays in the pool unless the issuer can extract it from the contract: `None` requires a SAC whose issuer had `AUTH_CLAWBACK_ENABLED` set when the contract's balance entry was created, or an RWA token whose agent can `forced_transfer` from the contract.
+   - `Some(d)` — exactly `amount` is transferred to `d` in the same invocation. `d` passes no compliance gate ([Contract-Level Freeze](#contract-level-freeze), [Policy Contract](#policy-contract)): the auditor chooses it when building the proof ([Circuit](#circuit)) and the operator confirms it as an argument. The underlying must let the contract transfer to `d`, which for an RWA token includes its own compliance checks on `d`; for a SAC, a transfer to the issuer burns.
 7. **Event.** `Clawback { account, amount, destination }` ([Events](#events)).
 
 **Extraction order.** The seize and the issuer's extraction are separate invocations by different parties, and Soroban admits one per transaction, so the pool sits mismatched for at least a ledger between them. Nothing in the contract enforces which comes first; under a `None` settlement the extraction must follow the seize:
@@ -329,6 +329,8 @@ struct PermissionedConfig {
 
 Neither setter leaves a permissioned deployment without an eligibility gate: `set_permissioned_config` reverts with `EligibilityRequired` when the `ComplianceConfig` has neither a policy nor SAC passthrough, and once a `PermissionedConfig` exists, `set_compliance_config` rejects such a configuration with the same error.
 
+SAC passthrough is an effective eligibility gate only over a credit asset whose issuer sets `AUTH_REQUIRED`, which neither setter nor `PermissionedHooks` checks. Over native XLM the SAC's `authorized()` approves every address. Over a credit asset without the flag it approves every contract address without a balance entry and every holder whose trustline or balance entry the issuer has not deauthorized; setting the flag later leaves the entries created before it authorized until the issuer deauthorizes them, which needs `AUTH_REVOCABLE`. Since an issuer without `AUTH_IMMUTABLE` can clear the flag at any time, the requirement rests with the deployer.
+
 ### Designated Auditor
 
 The compliance service can monitor, approve and seize only what it can decrypt, so every account of a permissioned deployment is bound to one auditor. `PermissionedConfig.auditor_id` is fixed by the first `set_permissioned_config` call, which requires the id to resolve in the auditor registry; a later call with another id reverts with `AuditorAlreadySet`. Auditor keys under that id still rotate ([Auditor Key Management and Rotation](protocol/auditing.md#auditor-key-management-and-rotation)), so a change of compliance service is a key rotation. The new key opens nothing of an account's balance before the account's next checkpoint operation ([Decryption capability across rotation](protocol/auditing.md#decryption-capability-across-rotation)), which a frozen account, or one whose owner has lost its key, never reaches. Until then the new service can neither evaluate a rule over the account's balance nor build its clawback or recovery proof, so the outgoing service MUST hand over the openings it holds along with the role.
@@ -364,7 +366,7 @@ The approver signing key, the designated auditor's decryption key and the admin 
 
 ### Recovery
 
-A holder that has lost its spending key holds a balance no owner proof can move. `recover(from, to, data, operator)` moves the whole committed balance of a frozen `from` into `to`, an account the holder registered under a new key, without revealing it: `to` is credited with a commitment to the same value under a blinding it derives as for an incoming transfer. No underlying moves, and the sum of claims is unchanged.
+A holder that has lost its spending key holds a balance no owner proof can move. `recover(from, to, data, operator)` moves the whole committed balance of a frozen `from` into `to`, an account the holder registered under a new key, keeping the amount out of the public inputs: `to` is credited with a commitment to the same value under a blinding it derives as for an incoming transfer. No underlying moves, and the sum of claims is unchanged.
 
 The operator first freezes `from` and runs `force_revoke_spender` for each of its delegations, including expired ones, which the contract cannot enumerate and the operator takes from the event archive ([Forced Revocation](#forced-revocation)); an allowance left in escrow stays with `from` for a later `recover`. The designated auditor builds the proof from the openings it holds by the standing capability of [Per-Transfer Auditor Ciphertexts](protocol/auditing.md#per-transfer-auditor-ciphertexts).
 

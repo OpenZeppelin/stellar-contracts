@@ -4,7 +4,7 @@ mod permissioned;
 
 use soroban_sdk::{
     contract, contractimpl, symbol_short,
-    testutils::{Address as _, Events},
+    testutils::{Address as _, Events, StellarAssetIssuer},
     token::StellarAssetClient,
     xdr::{AccountFlags, ToXdr},
     Address, Bytes, BytesN, Env,
@@ -204,6 +204,7 @@ struct Harness<'a> {
     host: Address,
     sac_addr: Address,
     sac: StellarAssetClient<'a>,
+    issuer: StellarAssetIssuer,
     admin: Address,
 }
 
@@ -220,7 +221,8 @@ fn setup_with<'a>(register_verifier: impl FnOnce(&Env) -> Address) -> Harness<'a
     let sac_addr = sac.address();
     // SAC v2 requires the issuer to carry the revocable flag before
     // `set_authorized` is honored.
-    sac.issuer().set_flag(AccountFlags::RevocableFlag);
+    let issuer = sac.issuer();
+    issuer.set_flag(AccountFlags::RevocableFlag);
     let sac_client = StellarAssetClient::new(&e, &sac_addr);
 
     let verifier = register_verifier(&e);
@@ -235,7 +237,7 @@ fn setup_with<'a>(register_verifier: impl FnOnce(&Env) -> Address) -> Harness<'a
     );
     let host = e.register(TokenHost, (sac_addr.clone(), verifier, auditor));
 
-    Harness { e, host, sac_addr, sac: sac_client, admin }
+    Harness { e, host, sac_addr, sac: sac_client, issuer, admin }
 }
 
 fn base_config() -> ComplianceConfig {
@@ -960,6 +962,43 @@ fn clawback_some_transfers_exactly_the_seized_amount() {
     let sac = StellarAssetClient::new(&h.e, &h.sac_addr);
     assert_eq!(sac.balance(&dest), 40);
     assert_eq!(sac.balance(&h.host), 960);
+}
+
+#[test]
+fn clawback_none_surplus_is_extractable_by_a_clawback_enabled_issuer() {
+    let h = setup();
+    // The pool's balance entry takes the flag when the first mint creates it.
+    h.issuer.set_flag(AccountFlags::ClawbackEnabledFlag);
+    let alice = Address::generate(&h.e);
+    frozen_account_with(&h, &alice, 100);
+    h.sac.mint(&h.host, &100);
+
+    let client = ConfidentialClawbackClient::new(&h.e, &h.host);
+    client.clawback(&alice, &40i128, &None, &clawback_data(&h.e), &h.admin);
+    h.sac.clawback(&h.host, &40);
+
+    // The pool again equals the 60 still claimed.
+    assert_eq!(h.sac.balance(&h.host), 60);
+}
+
+#[test]
+fn clawback_none_surplus_strands_when_the_pool_entry_is_not_clawback_enabled() {
+    let h = setup();
+    let alice = Address::generate(&h.e);
+    frozen_account_with(&h, &alice, 100);
+    h.sac.mint(&h.host, &100);
+    // Too late: the pool's balance entry already exists without the flag.
+    h.issuer.set_flag(AccountFlags::ClawbackEnabledFlag);
+
+    let client = ConfidentialClawbackClient::new(&h.e, &h.host);
+    client.clawback(&alice, &40i128, &None, &clawback_data(&h.e), &h.admin);
+
+    // SAC `BalanceError`: the pool's balance entry is not clawbackable.
+    assert_eq!(
+        h.sac.try_clawback(&h.host, &40),
+        Err(Ok(soroban_sdk::Error::from_contract_error(10)))
+    );
+    assert_eq!(h.sac.balance(&h.host), 100);
 }
 
 #[test]

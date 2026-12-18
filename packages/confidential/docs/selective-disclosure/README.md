@@ -12,7 +12,7 @@ This layer addresses that gap with a family of Noir circuits that produce per-ev
 
 ### Overview
 
-The Confidential Token hides the *amounts* that move between accounts: balances and transfer values live on-chain as encrypted commitments rather than as readable numbers ([Introduction](../protocol/README.md#introduction)). That is the right default for privacy, but it collides with a routine reality of regulated finance — sometimes the holder of an account *must* prove a specific fact about their own activity to a specific outside party. A bank's compliance desk asks a customer to show that a particular incoming payment was for the amount claimed. A tax authority asks for the total received over a quarter. A KYC provider asks for evidence that an account's balance sits below a threshold. Each of these is a request to reveal *one* fact, to *one* counterparty, and nothing else.
+The Confidential Token hides the *amounts* that move between accounts: balances and transfer values live on-chain as encrypted commitments rather than as readable numbers ([Introduction](../protocol/README.md#introduction)). That is the right default for privacy, but it collides with a routine reality of regulated finance — sometimes the holder of an account *must* prove a specific fact about their own activity to a specific outside party. A bank's compliance desk asks a customer to show that a particular incoming payment was for the amount claimed. A tax authority asks for the total received over a quarter. A KYC provider asks for evidence that an account holds at least a given amount. Each of these is a request to reveal *one* fact, to *one* counterparty, and nothing else.
 
 The protocol already includes an auditor mechanism ([Auditing](../protocol/auditing.md)), but it is all-or-nothing: an auditor holds a key that decrypts *every* transfer an account takes part in. Handing that key — or its decrypted output — to a bank or a tax office to answer a single question would expose the account's entire history. Selective disclosure is the missing middle ground: a way for the holder to prove exactly one statement, to exactly one recipient, in a form the recipient can check against the public ledger but cannot reuse, resell, or replay against anyone else.
 
@@ -29,7 +29,7 @@ The layer supports a small family of these statements, each a different shape of
 
 - *"This on-chain payment paid me this amount."* — the recipient of a transfer proves what they received ([D-recipient](circuits/d-recipient.md)).
 - *"This on-chain payment was sent by me for this amount."* — the sender of a transfer proves what they sent ([D-sender](circuits/d-sender.md)).
-- *"My current balance is this — or is at most this."* — the holder proves a fact about the balance they hold right now ([D-balance](circuits/d-balance.md)).
+- *"My spendable balance is this — or is at most this."* — the holder proves a fact about the part of their balance they can spend right now ([D-balance](circuits/d-balance.md)).
 - *"The total across this set of payments is this."* — the holder proves an aggregate over several transfers at once ([Aggregate Disclosures](circuits/aggregate.md)).
 - The same proofs produced by the *auditor* instead of the holder, for cases where the disclosure must come from the regulator-facing side rather than the account owner ([D-auditor](circuits/d-auditor.md)).
 

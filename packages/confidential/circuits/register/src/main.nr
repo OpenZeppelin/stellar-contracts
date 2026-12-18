@@ -44,7 +44,7 @@ mod tests;
 //
 // Private witness
 // ---------------
-//   sk           Spending secret scalar; never revealed by the proof.
+//   sk           Spending secret scalar.
 fn main(
     sk: Field,
     y_x: pub Field,

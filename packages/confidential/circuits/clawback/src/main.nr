@@ -5,8 +5,8 @@ mod tests;
 // Clawback circuit -- docs/compliance.md#circuit.
 //
 // Proves that a compliance seizure of the public amount `alpha` is bounded by
-// what the target actually holds, without revealing either balance, and that
-// the prover is the auditor the target's account is bound to. It is the only
+// what the target actually holds, with neither balance among its public
+// inputs, and that the prover is the auditor the target's account is bound to. It is the only
 // circuit in the system with no `r_e`, and the only one whose key-ownership
 // constraint is over an auditor key rather than an owner's.
 //

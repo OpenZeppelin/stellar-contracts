@@ -36,7 +36,10 @@ pub struct ComplianceConfig {
     /// `authorized()` view. Requires the underlying token to be a Stellar
     /// Asset Contract — `authorized` is not part of SEP-41, and enabling
     /// this flag over a non-SAC underlying makes every gated operation trap
-    /// (see [`check_sac`]).
+    /// (see [`check_sac`]). The permissioned profile accepts it as an
+    /// eligibility gate, an effective one only over a credit asset whose
+    /// issuer sets `AUTH_REQUIRED`, which no setter checks
+    /// (`docs/compliance.md#permissioned-profile`).
     pub sac_passthrough: bool,
 }
 
@@ -364,13 +367,18 @@ pub fn unfreeze(e: &Env, account: &Address) {
 /// # Notes
 ///
 /// Under `None` no underlying moves: the pool is left over-collateralized by
-/// `amount`, extractable only by the underlying's own issuer through a SAC
-/// `clawback` against this contract's address. That extraction must follow
-/// this call.
+/// `amount`, extractable only by the underlying's issuer. `None` therefore
+/// requires an issuer that can extract from this contract: a SAC whose issuer
+/// had `AUTH_CLAWBACK_ENABLED` set when this contract's balance entry was
+/// created, or an RWA token whose agent can `forced_transfer` from it. That
+/// extraction must follow this call.
 ///
 /// Under `Some(d)`, exactly `amount` is transferred to `d` in this invocation,
 /// so the pool and the sum of claims move together. `d` passes no compliance
-/// gate (`docs/compliance.md#contract-flow`).
+/// gate of this contract (`docs/compliance.md#contract-flow`); the transfer
+/// needs only that the underlying lets this contract transfer to `d`, which
+/// for an RWA token includes its own compliance checks on `d`. For a SAC, a
+/// transfer to the issuer burns.
 ///
 /// # Security Warning
 ///
@@ -836,6 +844,12 @@ pub fn recover_approval_args(
 
 /// Returns whether `config` keeps an eligibility gate: an external policy or
 /// the SAC `authorized()` passthrough.
+///
+/// The passthrough is an effective gate only over a credit asset whose issuer
+/// sets `AUTH_REQUIRED`, never over native XLM, where `authorized()` approves
+/// every address. Since an issuer without `AUTH_IMMUTABLE` can clear the flag
+/// at any time, this function does not check it and the requirement rests with
+/// the deployer (`docs/compliance.md#permissioned-profile`).
 fn has_eligibility_gate(config: &ComplianceConfig) -> bool {
     config.policy.is_some() || config.sac_passthrough
 }
@@ -893,7 +907,10 @@ pub fn check_policy(e: &Env, account: &Address, config: &ComplianceConfig) {
 /// (`docs/protocol/system-model.md#underlying-token-assumptions`). Enabling
 /// `sac_passthrough` over a non-SAC underlying (e.g. a plain SEP-41 token)
 /// makes this call — and with it every gated operation — trap on the
-/// missing function.
+/// missing function. Over a credit asset, the view traps with
+/// `TrustlineMissingError` for a classic account without a trustline instead
+/// of returning `false`, so classic accounts need a trustline under
+/// passthrough.
 ///
 /// # Arguments
 ///

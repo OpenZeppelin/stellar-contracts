@@ -222,11 +222,18 @@ pub trait ConfidentialClawback: ConfidentialCompliance {
     /// corresponding underlying according to `destination`.
     ///
     /// With `destination = None`, no underlying is transferred: the pool is
-    /// left over-collateralized by `amount`, and the issuer extracts the
-    /// surplus with the SAC's own `clawback` against this contract's address.
+    /// left over-collateralized by `amount` until the underlying's issuer
+    /// extracts the surplus from this contract. `None` therefore requires an
+    /// issuer that can extract it: a SAC whose issuer had
+    /// `AUTH_CLAWBACK_ENABLED` set when this contract's balance entry was
+    /// created, extracting with the SAC's own `clawback`, or an RWA token whose
+    /// agent can `forced_transfer` from this contract.
+    ///
     /// With `destination = Some(d)`, exactly `amount` is transferred to `d` in
     /// the same invocation and the pool remains equal to the sum of
-    /// confidential claims.
+    /// confidential claims. `Some(d)` needs only that the underlying lets this
+    /// contract transfer to `d`, which for an RWA token includes its own
+    /// compliance checks on `d`; for a SAC, a transfer to the issuer burns.
     ///
     /// The proof is producible only by the auditor `account` is bound to, and
     /// `destination` is bound into it, so a proof built for one destination
@@ -406,7 +413,8 @@ pub trait ConfidentialPermissioned:
     }
 
     /// Moves the whole committed balance of the frozen `from` to `to`, whose
-    /// owner opens it as an incoming transfer. The amount is not revealed.
+    /// owner opens it as an incoming transfer. The amount is not among the
+    /// public inputs.
     ///
     /// Recovers a holder that lost its spending key into an account
     /// registered under a new one. The approver must authorize the arguments
@@ -588,6 +596,9 @@ impl Hooks for ComplianceHooks {
 /// 1. **Fails closed.** Every callback reverts unless both the
 ///    [`ComplianceConfig`] and the [`PermissionedConfig`] are set and the
 ///    former keeps an eligibility gate (a policy or SAC passthrough).
+///    Passthrough is an effective gate only over a credit asset whose issuer
+///    sets `AUTH_REQUIRED`, which the hooks do not check
+///    (`docs/compliance.md#permissioned-profile`).
 /// 2. **Designated auditor.** `on_register` accepts only the designated auditor
 ///    id. Because the hooks fail closed and the id is fixed, every account
 ///    registered under them is bound to it; the other callbacks do not check
