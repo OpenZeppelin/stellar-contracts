@@ -66,6 +66,17 @@
 //! signers and the policy, then remove the old rule. Removing the policy and
 //! adding it back would leave the rule's signers without a limit in between.
 //!
+//! ## Rules on this policy contract
+//!
+//! [`set_spending_limit`], [`install`] and [`uninstall`] change the entry of
+//! the rule that the `context_rule` argument names, and require only the smart
+//! account's authorization, which any rule admitting calls on this policy
+//! contract (a `Default` rule, or a `CallContract` rule for this policy
+//! contract) can give. Such a rule controls the limit of every rule of the
+//! smart account that uses this policy: it can raise a rule's cap, reinstall
+//! the policy on it with an empty window, or remove the entry so that every
+//! transfer through that rule fails. It must be as strict as the admin rule.
+//!
 //! ## Example Usage
 //!
 //! ```rust,ignore
@@ -367,6 +378,12 @@ pub fn enforce(
 /// Sets the spending limit for a smart account's spending limit policy.
 /// Requires authorization from the smart account.
 ///
+/// # Security Warning
+///
+/// A `Default` rule, or a `CallContract` rule for this policy contract, can set
+/// the spending limit of every rule of the smart account that uses this policy.
+/// See the module-level "Rules on this policy contract" section for details.
+///
 /// # Arguments
 ///
 /// * `e` - Access to the Soroban environment.
@@ -410,10 +427,12 @@ pub fn set_spending_limit(
     .publish(e);
 }
 
-/// Installs the spending limit policy on a smart account. Only `CallContract`
-/// context type is allowed as it pins the policy to a specific token contract,
-/// ensuring all tracked transfers are denominated in the same token.
-/// Requires authorization from the smart account.
+/// Installs the spending limit policy on a smart account. Only the
+/// `CallContract` context type is allowed, and its target must be a token
+/// contract, which `install` does not check: the policy admits only `transfer`
+/// calls, so on a rule for any other contract it rejects every call. Pinning
+/// the rule to one token keeps every tracked transfer in that token. Requires
+/// authorization from the smart account.
 ///
 /// # Arguments
 ///

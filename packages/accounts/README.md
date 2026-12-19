@@ -183,9 +183,9 @@ Administrators must manually update thresholds and weights when modifying signer
 
 **Losing the Last Administrative Rule**
 
-Every management function (adding, updating or removing context rules, signers and policies) is authorized by the smart account itself, so it needs a valid context rule that matches a call to the account: a `Default` rule, or a `CallContract` rule for the account's own address. The library does not enforce that such a rule remains. `remove_context_rule` accepts the last one, and `update_context_rule_valid_until` accepts any expiry that is not already in the past, so the last one can also be set to lapse later.
+Every management function (adding, updating or removing context rules, signers and policies) is authorized by the smart account itself, so it needs a valid context rule that matches a call to the account: a `Default` rule, or a `CallContract` rule for the account's own address. The library does not enforce that such a rule remains. `remove_context_rule` accepts the last one, and `update_context_rule_valid_until` accepts any expiry that is not already in the past, so the last one can also be set to lapse later. `remove_signer` accepts removing a rule's last signer, after which a rule whose policies require an authenticated signer authorizes nothing.
 
-Once no valid rule covers calls to the account, nothing can authorize a management function again, including adding a new rule, and the account is locked permanently. Rules scoped to other contracts keep working, but cannot repair this. Before removing a rule or setting its expiry, verify that another valid rule still covers the account itself.
+Once no rule can authorize calls to the account, nothing can authorize a management function again, including adding a new rule, and the account is locked permanently. Rules scoped to other contracts keep working, but cannot repair this. Before removing a rule or its last signer, or setting a rule's expiry, verify that another rule can still authorize calls to the account itself.
 
 **`enforce()` Responsibilities**
 
@@ -286,15 +286,24 @@ The [`auth_entries` test module](./src/smart_account/test/auth_entries.rs) build
 ### 1. Session Logins (Web3 dApps)
 
 ```rust,ignore
-// Create a session policy for a DeFi app
+// A session for a DeFi app, with spending capped on the token it moves
 create_context_rule(
     context_type: CallContract(defi_app_address),
     name: "DeFi Session",
     valid_until: Some(current_ledger + 24_hours),
     signers: vec![&e, ed25519_key],
+    policies: map![&e]
+)
+create_context_rule(
+    context_type: CallContract(token),
+    name: "DeFi Session Spending",
+    valid_until: Some(current_ledger + 24_hours),
+    signers: vec![&e, ed25519_key],
     policies: map![&e, (spending_limit_policy, spending_params)]
 )
 ```
+
+`spending_limit` admits only `transfer` calls, so it goes on the rule for the token, and the app's own calls go through a rule without it. A transfer the app makes from the account during the session is authorized through the token rule and counts against the limit.
 
 ### 2. Backend Automation
 
@@ -512,6 +521,7 @@ For external signers, there are two options:
   - Maximum signers per context rule: 15
   - Maximum policies per context rule: 5
 - Signers and policies are stored in a global registry and deduplicated across rules. The same signer object (identified by its XDR encoding) is stored once regardless of how many rules reference it. Each signer and policy is assigned a stable `u32` ID that is used when removing them from a rule (`remove_signer`, `remove_policy`).
+- A smart account must not also be a fee forwarder built with `stellar-fee-abstraction`. `SmartAccountStorageKey::Count` and `FeeAbstractionStorageKey::Count` address the same instance entry, and the forwarder invokes the target contract itself, so a target passes any `require_auth()` on the forwarder's address without the smart account's `__check_auth` running, which lets a forwarded call act as the smart account in every contract that stores it as an owner or admin.
 
 ## Migration Guide: from v0.8.x to 0.9.0
 

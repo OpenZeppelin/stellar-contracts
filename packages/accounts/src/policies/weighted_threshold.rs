@@ -82,13 +82,11 @@
 //!
 //! `set_threshold()` and `set_signer_weight()` take the ContextRule as an
 //! argument and do not check it against the rule stored on the smart account.
-//! Reading it from the smart account would re-enter the account whenever the
-//! call comes through its execution entry point. A `context_rule` that still
-//! lists a signer already removed from the smart account counts that signer's
-//! weight, so a threshold the remaining signers cannot reach passes validation.
-//! The `context_rule` must be read from the smart account when the call is
-//! built, and a call prepared earlier must be discarded once the signer set
-//! changes.
+//! A `context_rule` that still lists a signer already removed from the smart
+//! account counts that signer's weight, so a threshold the remaining signers
+//! cannot reach passes validation. The `context_rule` must be read from the
+//! smart account when the call is built, and a call prepared earlier must be
+//! discarded once the signer set changes.
 //!
 //! ## Example Usage
 //!
@@ -100,6 +98,19 @@
 //!     threshold: 150,
 //! }
 //! ```
+//!
+//! # Security Warning: Rules on This Policy Contract
+//!
+//! `set_threshold()`, `set_signer_weight()`, `install()` and `uninstall()`
+//! change the entry of the rule that the `context_rule` argument names, and
+//! require only the smart account's authorization, which any rule admitting
+//! calls on this policy contract (a `Default` rule, or a `CallContract` rule
+//! for this policy contract) can give. Such a rule controls the weights and
+//! threshold of every rule of the smart account that uses this policy,
+//! including an admin rule that does: it can give one signer enough weight to
+//! meet the threshold alone, raise the threshold above the rule's total weight,
+//! or remove the entry so that every authorization through that rule fails. It
+//! must be as strict as the admin rule.
 
 use soroban_sdk::{
     auth::Context, contracterror, contractevent, contracttype, panic_with_error, Address, Env, Map,
@@ -376,6 +387,11 @@ pub fn enforce(
 /// `context_rule` is not checked against the rule stored on the smart account.
 /// See the module-level "Unverified ContextRule Argument" section for details.
 ///
+/// A `Default` rule, or a `CallContract` rule for this policy contract, can set
+/// the threshold of every rule of the smart account that uses this policy. See
+/// the module-level "Security Warning: Rules on This Policy Contract" section
+/// for details.
+///
 /// # Arguments
 ///
 /// * `e` - Access to the Soroban environment.
@@ -447,6 +463,11 @@ pub fn set_threshold(e: &Env, threshold: u32, context_rule: &ContextRule, smart_
 ///
 /// `context_rule` is not checked against the rule stored on the smart account.
 /// See the module-level "Unverified ContextRule Argument" section for details.
+///
+/// A `Default` rule, or a `CallContract` rule for this policy contract, can set
+/// the signer weights of every rule of the smart account that uses this policy.
+/// See the module-level "Security Warning: Rules on This Policy Contract"
+/// section for details.
 ///
 /// # Arguments
 ///
