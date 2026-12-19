@@ -110,6 +110,28 @@ fn install_zero_threshold_fails() {
 }
 
 #[test]
+#[should_panic(expected = "Error(Contract, #3215)")]
+fn install_zero_weight_fails() {
+    let e = Env::default();
+    let address = e.register(MockContract, ());
+    let smart_account = Address::generate(&e);
+    let mut context_rule = create_test_context_rule(&e);
+    let zero_weight_signer = Signer::Delegated(Address::generate(&e));
+    context_rule.signers.push_back(zero_weight_signer.clone());
+    context_rule.signer_ids.push_back(3);
+    let mut weights = create_test_weights(&e, &context_rule);
+    weights.set(zero_weight_signer, 0);
+
+    e.mock_all_auths();
+
+    e.as_contract(&address, || {
+        let params = WeightedThresholdAccountParams { signer_weights: weights, threshold: 75 };
+
+        install(&e, &params, &context_rule, &smart_account);
+    });
+}
+
+#[test]
 #[should_panic(expected = "Error(Contract, #3211)")]
 fn install_threshold_exceeds_total_weight_fails() {
     let e = Env::default();
@@ -442,6 +464,125 @@ fn set_signer_weight_success() {
 }
 
 #[test]
+fn set_signer_weight_zero_removes_signer() {
+    let e = Env::default();
+    let address = e.register(MockContract, ());
+    let smart_account = Address::generate(&e);
+    let context_rule = create_test_context_rule(&e);
+    let weights = create_test_weights(&e, &context_rule);
+    let signer2 = context_rule.signers.get_unchecked(1);
+
+    e.mock_all_auths();
+
+    e.as_contract(&address, || {
+        let params = WeightedThresholdAccountParams { signer_weights: weights, threshold: 75 };
+
+        install(&e, &params, &context_rule, &smart_account);
+    });
+
+    e.as_contract(&address, || {
+        set_signer_weight(&e, &signer2, 0, &context_rule, &smart_account);
+
+        let updated_weights = get_signer_weights(&e, &context_rule, &smart_account);
+        assert_eq!(updated_weights.len(), 1);
+        assert!(!updated_weights.contains_key(signer2.clone()));
+        assert_eq!(updated_weights.get(context_rule.signers.get_unchecked(0)).unwrap(), 100);
+
+        let events = e.events().all();
+        assert_eq!(events.events().len(), 1);
+        assert_eq!(
+            events.events().first().unwrap(),
+            &WeightedSignerWeightChanged {
+                smart_account: smart_account.clone(),
+                context_rule_id: context_rule.id,
+                signer: signer2.clone(),
+                weight: 0,
+            }
+            .to_xdr(&e, &address),
+        );
+    });
+}
+
+#[test]
+fn set_signer_weight_zero_for_unweighted_signer_success() {
+    let e = Env::default();
+    let address = e.register(MockContract, ());
+    let smart_account = Address::generate(&e);
+    let context_rule = create_test_context_rule(&e);
+    let weights = create_test_weights(&e, &context_rule);
+
+    e.mock_all_auths();
+
+    e.as_contract(&address, || {
+        let params = WeightedThresholdAccountParams { signer_weights: weights, threshold: 75 };
+
+        install(&e, &params, &context_rule, &smart_account);
+    });
+
+    e.as_contract(&address, || {
+        let unweighted_signer = Signer::Delegated(Address::generate(&e));
+        set_signer_weight(&e, &unweighted_signer, 0, &context_rule, &smart_account);
+
+        let updated_weights = get_signer_weights(&e, &context_rule, &smart_account);
+        assert_eq!(updated_weights.len(), 2);
+        assert!(!updated_weights.contains_key(unweighted_signer));
+        assert_eq!(e.events().all().events().len(), 0);
+    });
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #3211)")]
+fn set_signer_weight_zero_makes_threshold_unreachable_fails() {
+    let e = Env::default();
+    e.mock_all_auths();
+
+    let address = e.register(MockContract, ());
+    let smart_account = Address::generate(&e);
+    let context_rule = create_test_context_rule(&e);
+    let weights = create_test_weights(&e, &context_rule);
+
+    e.as_contract(&address, || {
+        let params = WeightedThresholdAccountParams { signer_weights: weights, threshold: 75 };
+
+        install(&e, &params, &context_rule, &smart_account);
+    });
+
+    e.as_contract(&address, || {
+        // Removing signer1 leaves only signer2's weight of 50
+        let signer1 = context_rule.signers.get_unchecked(0);
+        set_signer_weight(&e, &signer1, 0, &context_rule, &smart_account);
+    });
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #3211)")]
+fn set_threshold_above_weight_left_by_removed_signer_fails() {
+    let e = Env::default();
+    e.mock_all_auths();
+
+    let address = e.register(MockContract, ());
+    let smart_account = Address::generate(&e);
+    let context_rule = create_test_context_rule(&e);
+    let weights = create_test_weights(&e, &context_rule);
+
+    e.as_contract(&address, || {
+        let params = WeightedThresholdAccountParams { signer_weights: weights, threshold: 75 };
+
+        install(&e, &params, &context_rule, &smart_account);
+    });
+
+    e.as_contract(&address, || {
+        let signer2 = context_rule.signers.get_unchecked(1);
+        set_signer_weight(&e, &signer2, 0, &context_rule, &smart_account);
+    });
+
+    e.as_contract(&address, || {
+        // Only signer1's weight of 100 remains
+        set_threshold(&e, 101, &context_rule, &smart_account);
+    });
+}
+
+#[test]
 #[should_panic(expected = "Error(Contract, #3210)")]
 fn set_threshold_not_installed_fails() {
     let e = Env::default();
@@ -753,6 +894,80 @@ fn enforce_threshold_not_met_fails() {
         });
 
         // Should fail because weight is 50 but threshold is 75
+        enforce(&e, &context, &authenticated_signers, &context_rule, &smart_account);
+    });
+}
+
+#[test]
+fn enforce_with_removed_signer_success() {
+    let e = Env::default();
+    let address = e.register(MockContract, ());
+    let smart_account = Address::generate(&e);
+    let context_rule = create_test_context_rule(&e);
+    let weights = create_test_weights(&e, &context_rule);
+
+    e.mock_all_auths();
+
+    e.as_contract(&address, || {
+        let params = WeightedThresholdAccountParams { signer_weights: weights, threshold: 75 };
+
+        install(&e, &params, &context_rule, &smart_account);
+    });
+
+    e.as_contract(&address, || {
+        let signer2 = context_rule.signers.get_unchecked(1);
+        set_signer_weight(&e, &signer2, 0, &context_rule, &smart_account);
+    });
+
+    e.as_contract(&address, || {
+        let total_weight =
+            calculate_weight(&e, &context_rule.signers, &context_rule, &smart_account);
+        assert_eq!(total_weight, 100);
+
+        let context = Context::Contract(soroban_sdk::auth::ContractContext {
+            contract: Address::generate(&e),
+            fn_name: soroban_sdk::symbol_short!("test"),
+            args: ().into_val(&e),
+        });
+
+        enforce(&e, &context, &context_rule.signers, &context_rule, &smart_account);
+
+        assert_eq!(e.events().all().events().len(), 1)
+    });
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #3213)")]
+fn enforce_removed_signer_alone_fails() {
+    let e = Env::default();
+    let address = e.register(MockContract, ());
+    let smart_account = Address::generate(&e);
+    let context_rule = create_test_context_rule(&e);
+    let weights = create_test_weights(&e, &context_rule);
+    let signer2 = context_rule.signers.get_unchecked(1);
+
+    e.mock_all_auths();
+
+    e.as_contract(&address, || {
+        let params = WeightedThresholdAccountParams { signer_weights: weights, threshold: 50 };
+
+        install(&e, &params, &context_rule, &smart_account);
+    });
+
+    e.as_contract(&address, || {
+        set_signer_weight(&e, &signer2, 0, &context_rule, &smart_account);
+    });
+
+    e.as_contract(&address, || {
+        let authenticated_signers = Vec::from_array(&e, [signer2.clone()]);
+
+        let context = Context::Contract(soroban_sdk::auth::ContractContext {
+            contract: Address::generate(&e),
+            fn_name: soroban_sdk::symbol_short!("test"),
+            args: ().into_val(&e),
+        });
+
+        // signer2's former weight of 50 met the threshold of 50
         enforce(&e, &context, &authenticated_signers, &context_rule, &smart_account);
     });
 }
