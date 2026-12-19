@@ -16,10 +16,11 @@ use crate::{
             recover_approval_args, set_compliance_config, set_permissioned_config,
             spender_transfer_approval_args, transfer_approval_args, unfreeze,
         },
-        ComplianceConfig, ComplianceError, ComplianceStorageKey, ConfidentialCompliance,
-        ConfidentialComplianceClient, ConfidentialPermissioned, ConfidentialPermissionedClient,
-        PermissionedConfig, PermissionedConfigChanged, PermissionedHooks, Policy, RecoverData,
-        RecoverPayload, Recovered,
+        ClawbackData, ComplianceConfig, ComplianceError, ComplianceStorageKey,
+        ConfidentialClawback, ConfidentialCompliance, ConfidentialComplianceClient,
+        ConfidentialPermissioned, ConfidentialPermissionedClient, PermissionedConfig,
+        PermissionedConfigChanged, PermissionedHooks, Policy, RecoverData, RecoverPayload,
+        Recovered,
     },
     storage::{
         address_to_field, append_amount, append_field, append_point, decode_data, get_account,
@@ -68,6 +69,27 @@ impl ConfidentialCompliance for PermissionedHost {
     fn set_compliance_config(e: &Env, config: ComplianceConfig, admin: Address) {
         admin.require_auth();
         set_compliance_config(e, &config);
+    }
+}
+
+#[contractimpl(contracttrait)]
+impl ConfidentialClawback for PermissionedHost {
+    fn clawback(
+        e: &Env,
+        account: Address,
+        amount: i128,
+        destination: Option<Address>,
+        data: Bytes,
+        admin: Address,
+    ) {
+        admin.require_auth();
+        let d: ClawbackData = decode_data(e, &data);
+        storage::clawback(e, &account, amount, &destination, &d.proof);
+    }
+
+    fn force_revoke_spender(e: &Env, account: Address, spender: Address, admin: Address) {
+        admin.require_auth();
+        storage::force_revoke_spender(e, &account, &spender);
     }
 }
 
@@ -1021,7 +1043,7 @@ fn deposit_approval_for_other_recipient_fails() {
 
 #[test]
 #[should_panic(expected = "Error(Auth, InvalidAction)")]
-fn approval_does_not_survive_approver_replacement() {
+fn approval_is_suspended_while_the_approver_is_replaced() {
     let f = approval_flow();
     let stale = current_deposit_args(&f, 100);
     let replacement = Some(Address::generate(&f.h.e));
@@ -1031,6 +1053,20 @@ fn approval_does_not_survive_approver_replacement() {
         &f.h.admin,
     );
     deposit_with(&f, 100, Some(stale));
+}
+
+#[test]
+fn approval_revives_when_the_approver_is_reinstated() {
+    let f = approval_flow();
+    let stale = current_deposit_args(&f, 100);
+    let client = ConfidentialPermissionedClient::new(&f.h.e, &f.h.host);
+    client.set_permissioned_config(&AUDITOR, &Some(Address::generate(&f.h.e)), &f.h.admin);
+    client.set_permissioned_config(&AUDITOR, &Some(f.approver.clone()), &f.h.admin);
+    deposit_with(&f, 100, Some(stale));
+
+    f.h.e.as_contract(&f.h.host, || {
+        assert_eq!(get_account(&f.h.e, &f.bob).receiving_commitment, g_times(&f.h.e, 100));
+    });
 }
 
 fn transfer_with(f: &Flow, approver_args: Option<Vec<Val>>) {
@@ -2388,10 +2424,14 @@ fn recover_with_exact_approval_succeeds() {
 // pinned independently of `recover_approval_args`.
 
 #[test]
-fn recover_approval_tuple_is_from_to_payload_sequence() {
+fn recover_approval_tuple_is_from_to_payload_nonce_sequence() {
     let r = recovery();
     let e = &r.h.e;
-    let args: Vec<Val> = (r.lost.clone(), r.fresh.clone(), recover_payload(e), 0u32).into_val(e);
+    e.as_contract(&r.h.host, || {
+        e.storage().persistent().set(&ComplianceStorageKey::ClawbackNonce(r.lost.clone()), &1u32);
+    });
+    let args: Vec<Val> =
+        (r.lost.clone(), r.fresh.clone(), recover_payload(e), 1u32, 0u32).into_val(e);
     recover_with(&r, Some(args));
 }
 
@@ -2402,7 +2442,7 @@ fn recover_approval_for_other_payload_fails() {
     let e = &r.h.e;
     let mut other = recover_payload(e);
     other.v_tilde = field(e, 9);
-    let args: Vec<Val> = (r.lost.clone(), r.fresh.clone(), other, 0u32).into_val(e);
+    let args: Vec<Val> = (r.lost.clone(), r.fresh.clone(), other, 0u32, 0u32).into_val(e);
     recover_with(&r, Some(args));
 }
 
@@ -2421,5 +2461,18 @@ fn recover_approval_for_another_recipient_fails() {
     let other = account(&r.h, AUDITOR);
     let args =
         e.as_contract(&r.h.host, || recover_approval_args(e, &r.lost, &other, &recover_payload(e)));
+    recover_with(&r, Some(args));
+}
+
+#[test]
+#[should_panic(expected = "Error(Auth, InvalidAction)")]
+fn recover_approval_from_before_a_clawback_fails() {
+    let r = recovery();
+    let e = &r.h.e;
+    let args = e.as_contract(&r.h.host, || {
+        recover_approval_args(e, &r.lost, &r.fresh, &recover_payload(e))
+    });
+    e.as_contract(&r.h.host, || storage::clawback(e, &r.lost, 500, &None, &Bytes::new(e)));
+    store_account(&r.h, &r.lost, AUDITOR, 300, 200);
     recover_with(&r, Some(args));
 }

@@ -35,7 +35,7 @@ trait ConfidentialToken {
 }
 ```
 
-A deployment that enables the optional compliance extension adds `compliance: Option<ComplianceConfig>` to this constructor and the freeze, configuration-rotation, read, and — when it opts into `ConfidentialClawback` — seizure entry points of [Interface Summary](../compliance.md#interface-summary) to this interface. The admin-gated ones are authorized by the deployment's own access-control module.
+A deployment that enables the optional compliance extension adds `compliance: Option<ComplianceConfig>` to this constructor and the freeze, configuration-rotation, read, and — when it implements `ConfidentialClawback`, which the [Permissioned Profile](../compliance.md#permissioned-profile) requires — seizure entry points of [Interface Summary](../compliance.md#interface-summary) to this interface. The admin-gated ones are authorized by the deployment's own access-control module.
 
 **Hooks.** Every entry point invokes the deployment's `Hooks` implementation after authorization and payload decoding and before the storage-layer operation. Hooks for operations that carry `data` receive the decoded payload by reference; the proofless `on_deposit`, `on_merge`, and `on_revoke_spender` receive none. The seizure entry points `clawback` and `force_revoke_spender` and the permissioned profile's `recover` invoke no hook, since a gating hook rejects exactly their precondition — a frozen account ([Clawback](../compliance.md#clawback), [Recovery](../compliance.md#recovery)).
 

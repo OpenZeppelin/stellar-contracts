@@ -503,7 +503,7 @@ fn transfer_fails_without_the_approver_authorization() {
 
 #[test]
 #[should_panic(expected = "Error(Auth, InvalidAction)")]
-fn approval_is_void_after_the_approver_is_replaced() {
+fn approval_is_suspended_while_the_approver_is_replaced() {
     let (h, approver, alice) = approved_deployment();
     let e = &h.e;
     // The current approver signs the approval...
