@@ -183,9 +183,9 @@ Administrators must manually update thresholds and weights when modifying signer
 
 **Losing the Last Administrative Rule**
 
-Every management function (adding, updating or removing context rules, signers and policies) is authorized by the smart account itself, so it needs a valid context rule that matches a call to the account: a `Default` rule, or a `CallContract` rule for the account's own address. The library does not enforce that such a rule remains. `remove_context_rule` accepts the last one, and `update_context_rule_valid_until` accepts any expiry that is not already in the past, so the last one can also be set to lapse later.
+Every management function (adding, updating or removing context rules, signers and policies) is authorized by the smart account itself, so it needs a valid context rule that matches a call to the account: a `Default` rule, or a `CallContract` rule for the account's own address. The library does not enforce that such a rule remains. `remove_context_rule` accepts the last one, and `update_context_rule_valid_until` accepts any expiry that is not already in the past, so the last one can also be set to lapse later. `remove_signer` accepts removing a rule's last signer, after which a rule whose policies require an authenticated signer authorizes nothing.
 
-Once no valid rule covers calls to the account, nothing can authorize a management function again, including adding a new rule, and the account is locked permanently. Rules scoped to other contracts keep working, but cannot repair this. Before removing a rule or setting its expiry, verify that another valid rule still covers the account itself.
+Once no rule can authorize calls to the account, nothing can authorize a management function again, including adding a new rule, and the account is locked permanently. Rules scoped to other contracts keep working, but cannot repair this. Before removing a rule or its last signer, or setting a rule's expiry, verify that another rule can still authorize calls to the account itself.
 
 **`enforce()` Responsibilities**
 

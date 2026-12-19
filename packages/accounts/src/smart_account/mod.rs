@@ -466,6 +466,12 @@ pub trait SmartAccount: CustomAccountInterface {
     /// Defaults to requiring authorization from the smart account itself
     /// (`e.current_contract_address().require_auth()`) and then delegating to
     /// [`storage::remove_signer`].
+    ///
+    /// The library does not stop the account from removing the last signer of
+    /// a rule. If the rule's policies require an authenticated signer, the
+    /// rule then authorizes nothing, and when it was the last rule that can
+    /// authorize calls to the account itself, the account is locked
+    /// permanently. Refer to the caveats in the package README.
     fn remove_signer(e: &Env, context_rule_id: u32, signer_id: u32) {
         e.current_contract_address().require_auth();
         storage::remove_signer(e, context_rule_id, signer_id);
