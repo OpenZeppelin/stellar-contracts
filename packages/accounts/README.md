@@ -286,15 +286,24 @@ The [`auth_entries` test module](./src/smart_account/test/auth_entries.rs) build
 ### 1. Session Logins (Web3 dApps)
 
 ```rust,ignore
-// Create a session policy for a DeFi app
+// A session for a DeFi app, with spending capped on the token it moves
 create_context_rule(
     context_type: CallContract(defi_app_address),
     name: "DeFi Session",
     valid_until: Some(current_ledger + 24_hours),
     signers: vec![&e, ed25519_key],
+    policies: map![&e]
+)
+create_context_rule(
+    context_type: CallContract(token),
+    name: "DeFi Session Spending",
+    valid_until: Some(current_ledger + 24_hours),
+    signers: vec![&e, ed25519_key],
     policies: map![&e, (spending_limit_policy, spending_params)]
 )
 ```
+
+`spending_limit` admits only `transfer` calls, so it goes on the rule for the token, and the app's own calls go through a rule without it. A transfer the app makes from the account during the session is authorized through the token rule and counts against the limit.
 
 ### 2. Backend Automation
 

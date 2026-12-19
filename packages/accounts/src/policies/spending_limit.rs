@@ -427,10 +427,12 @@ pub fn set_spending_limit(
     .publish(e);
 }
 
-/// Installs the spending limit policy on a smart account. Only `CallContract`
-/// context type is allowed as it pins the policy to a specific token contract,
-/// ensuring all tracked transfers are denominated in the same token.
-/// Requires authorization from the smart account.
+/// Installs the spending limit policy on a smart account. Only the
+/// `CallContract` context type is allowed, and its target must be a token
+/// contract, which `install` does not check: the policy admits only `transfer`
+/// calls, so on a rule for any other contract it rejects every call. Pinning
+/// the rule to one token keeps every tracked transfer in that token. Requires
+/// authorization from the smart account.
 ///
 /// # Arguments
 ///
