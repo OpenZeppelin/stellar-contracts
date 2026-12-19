@@ -179,7 +179,7 @@ If signers are removed after policy installation, the total available signatures
 
 Conversely, if signers are added without updating the threshold, the security guarantee silently weakens. A strict 3-of-3 multisig becomes a 3-of-5 multisig after adding two signers, reducing the required approval from 100% to 60% without any explicit warning.
 
-Administrators must manually update thresholds and weights when modifying signer sets. Before removing signers, verify that the threshold remains achievable. After adding signers, adjust thresholds or assign weights to maintain the desired security level. Ideally, these updates should occur in the same transaction as the signer modifications.
+Administrators must manually update thresholds and weights when modifying signer sets. Before removing signers, verify that the threshold remains achievable. With the weighted threshold policy, also set each removed signer's weight to 0, so the policy drops its entry instead of keeping it in storage. After adding signers, adjust thresholds or assign weights to maintain the desired security level. Ideally, these updates should occur in the same transaction as the signer modifications.
 
 **Losing the Last Administrative Rule**
 
@@ -522,7 +522,7 @@ For external signers, there are two options:
 
 ### Weighted threshold weights of 0 (behavioral change)
 
-`set_signer_weight` with a weight of 0 removes the signer from the policy's signer weights, so `get_signer_weights` no longer lists it. Threshold checks and `enforce` are unchanged, since a signer without an entry already counts as weight 0. `install` rejects a weight of 0 with `InvalidWeight` (`#3215`), so the installation parameters list only signers with a positive weight.
+`set_signer_weight` with a weight of 0 removes the signer from the policy's signer weights, so `get_signer_weights` no longer lists it, and emits no event when the signer has no entry. Threshold checks and `enforce` are unchanged, since a signer without an entry already counts as weight 0. `install` rejects a weight of 0 with `InvalidWeight` (`#3215`), so the installation parameters list only signers with a positive weight.
 
 ### Policy enforcement events (breaking change)
 
