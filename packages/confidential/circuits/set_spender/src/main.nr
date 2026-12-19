@@ -269,7 +269,7 @@ fn main(
 
     // Y_op is path (2) of docs/protocol/proof-system.md#on-chain-point-arithmetic: bound to scalar_mul(sk_op, H) when
     // the spender registered (R1), trusted on read from the contract.
-    let y_op = EmbeddedCurvePoint { x: y_op_x, y: y_op_y, is_infinite: false };
+    let y_op = EmbeddedCurvePoint { x: y_op_x, y: y_op_y };
 
     // S12(b)
     let s_esc = ecdh(r_e, y_op);
@@ -279,7 +279,7 @@ fn main(
     assert(escrowed_dvk_cipher_derived == escrowed_dvk_cipher);
 
     // K_aud_s point validation (docs/protocol/proof-system.md#on-chain-point-arithmetic: public-input key).
-    let k_aud_s = EmbeddedCurvePoint { x: k_aud_s_x, y: k_aud_s_y, is_infinite: false };
+    let k_aud_s = EmbeddedCurvePoint { x: k_aud_s_x, y: k_aud_s_y };
     assert_on_curve_non_identity(k_aud_s);
 
     // S_a2 (owner-auditor shared-secret scalar)

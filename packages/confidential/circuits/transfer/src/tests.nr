@@ -317,9 +317,9 @@ fn full_balance_transfer() {
     // (plus mask) so the sender's auditor sees the post-transfer balance
     // reach zero.
     let vk = vk_from_sk(SK, ADDR_F);
-    let pvk_b = EmbeddedCurvePoint { x: PVK_B_X, y: PVK_B_Y, is_infinite: false };
-    let k_aud_r = EmbeddedCurvePoint { x: K_AUD_R_X, y: K_AUD_R_Y, is_infinite: false };
-    let k_aud_s = EmbeddedCurvePoint { x: K_AUD_S_X, y: K_AUD_S_Y, is_infinite: false };
+    let pvk_b = EmbeddedCurvePoint { x: PVK_B_X, y: PVK_B_Y };
+    let k_aud_r = EmbeddedCurvePoint { x: K_AUD_R_X, y: K_AUD_R_Y };
+    let k_aud_s = EmbeddedCurvePoint { x: K_AUD_S_X, y: K_AUD_S_Y };
     let s = ecdh(R_E, pvk_b);
     let r_transfer = derive_transfer_blind(s, SIGMA);
     let c_transfer = commit(V, r_transfer);
@@ -373,9 +373,9 @@ fn rejects_under_funded_transfer() {
     // single firing constraint is T4's v_new range check.
     let v_transfer_too_large: Field = V + 1;
     let vk = vk_from_sk(SK, ADDR_F);
-    let pvk_b = EmbeddedCurvePoint { x: PVK_B_X, y: PVK_B_Y, is_infinite: false };
-    let k_aud_r = EmbeddedCurvePoint { x: K_AUD_R_X, y: K_AUD_R_Y, is_infinite: false };
-    let k_aud_s = EmbeddedCurvePoint { x: K_AUD_S_X, y: K_AUD_S_Y, is_infinite: false };
+    let pvk_b = EmbeddedCurvePoint { x: PVK_B_X, y: PVK_B_Y };
+    let k_aud_r = EmbeddedCurvePoint { x: K_AUD_R_X, y: K_AUD_R_Y };
+    let k_aud_s = EmbeddedCurvePoint { x: K_AUD_S_X, y: K_AUD_S_Y };
     let s = ecdh(R_E, pvk_b);
     let r_transfer = derive_transfer_blind(s, SIGMA);
     let c_transfer = commit(v_transfer_too_large, r_transfer);
@@ -434,7 +434,7 @@ fn rejects_v_out_of_range() {
     let v_huge: Field = 0x80000000000000000000000000000000;
     let v_new_huge: Field = v_huge - V_TRANSFER;
     let vk = vk_from_sk(SK, ADDR_F);
-    let k_aud_s = EmbeddedCurvePoint { x: K_AUD_S_X, y: K_AUD_S_Y, is_infinite: false };
+    let k_aud_s = EmbeddedCurvePoint { x: K_AUD_S_X, y: K_AUD_S_Y };
     let c_spend = commit(v_huge, R);
     let r_new = derive_spend_r(vk, SIGMA);
     let c_new = commit(v_new_huge, r_new);
@@ -487,9 +487,9 @@ fn rejects_v_transfer_out_of_range() {
     let v_transfer_huge: Field = 0x80000000000000000000000000000000;
     let v_new_huge: Field = V - v_transfer_huge;
     let vk = vk_from_sk(SK, ADDR_F);
-    let pvk_b = EmbeddedCurvePoint { x: PVK_B_X, y: PVK_B_Y, is_infinite: false };
-    let k_aud_r = EmbeddedCurvePoint { x: K_AUD_R_X, y: K_AUD_R_Y, is_infinite: false };
-    let k_aud_s = EmbeddedCurvePoint { x: K_AUD_S_X, y: K_AUD_S_Y, is_infinite: false };
+    let pvk_b = EmbeddedCurvePoint { x: PVK_B_X, y: PVK_B_Y };
+    let k_aud_r = EmbeddedCurvePoint { x: K_AUD_R_X, y: K_AUD_R_Y };
+    let k_aud_s = EmbeddedCurvePoint { x: K_AUD_S_X, y: K_AUD_S_Y };
     let s = ecdh(R_E, pvk_b);
     let r_transfer = derive_transfer_blind(s, SIGMA);
     let c_transfer = commit(v_transfer_huge, r_transfer);
@@ -590,7 +590,7 @@ fn rejects_wrong_balance_opening() {
     let v_bad: Field = V + 1;
     let v_new_bad: Field = v_bad - V_TRANSFER;
     let vk = vk_from_sk(SK, ADDR_F);
-    let k_aud_s = EmbeddedCurvePoint { x: K_AUD_S_X, y: K_AUD_S_Y, is_infinite: false };
+    let k_aud_s = EmbeddedCurvePoint { x: K_AUD_S_X, y: K_AUD_S_Y };
     let r_new = derive_spend_r(vk, SIGMA);
     let c_new_bad = commit(v_new_bad, r_new);
     let b_tilde_bad = encrypt_balance(v_new_bad, vk, SIGMA);
@@ -726,7 +726,7 @@ fn rejects_poisoned_c_transfer() {
     // recipient's accumulated blinding. T7 + T8 together close this attack:
     // r_transfer is uniquely determined by Poseidon2(delta_transfer_blind, s, sigma),
     // so any C_transfer not built from that exact r_transfer fails T8.
-    let pvk_b = EmbeddedCurvePoint { x: PVK_B_X, y: PVK_B_Y, is_infinite: false };
+    let pvk_b = EmbeddedCurvePoint { x: PVK_B_X, y: PVK_B_Y };
     let s = ecdh(R_E, pvk_b);
     let r_transfer_poisoned = derive_transfer_blind(s, SIGMA) + 1;
     let c_transfer_poisoned = commit(V_TRANSFER, r_transfer_poisoned);
@@ -891,9 +891,9 @@ fn rejects_r_e_zero() {
     // derived against s_a_r_zero / s_a_s_zero) is recomputed so the
     // `assert(r_e != 0)` check is the only constraint that can catch this --
     // removing T13 would let the proof verify.
-    let pvk_b = EmbeddedCurvePoint { x: PVK_B_X, y: PVK_B_Y, is_infinite: false };
-    let k_aud_r = EmbeddedCurvePoint { x: K_AUD_R_X, y: K_AUD_R_Y, is_infinite: false };
-    let k_aud_s = EmbeddedCurvePoint { x: K_AUD_S_X, y: K_AUD_S_Y, is_infinite: false };
+    let pvk_b = EmbeddedCurvePoint { x: PVK_B_X, y: PVK_B_Y };
+    let k_aud_r = EmbeddedCurvePoint { x: K_AUD_R_X, y: K_AUD_R_Y };
+    let k_aud_s = EmbeddedCurvePoint { x: K_AUD_S_X, y: K_AUD_S_Y };
     let s_zero = ecdh(0, pvk_b);
     let r_transfer_zero = derive_transfer_blind(s_zero, SIGMA);
     let c_transfer_zero = commit(V_TRANSFER, r_transfer_zero);
@@ -946,9 +946,9 @@ fn rejects_wrong_r_e() {
     // public (C_transfer, v_tilde, both auditor channels) is recomputed against
     // r_e+1 so T8 / T9 / T_a3 / T_a4 / T_a7 / T_a8 cannot coincidentally fire.
     let r_e_bad: Field = R_E + 1;
-    let pvk_b = EmbeddedCurvePoint { x: PVK_B_X, y: PVK_B_Y, is_infinite: false };
-    let k_aud_r = EmbeddedCurvePoint { x: K_AUD_R_X, y: K_AUD_R_Y, is_infinite: false };
-    let k_aud_s = EmbeddedCurvePoint { x: K_AUD_S_X, y: K_AUD_S_Y, is_infinite: false };
+    let pvk_b = EmbeddedCurvePoint { x: PVK_B_X, y: PVK_B_Y };
+    let k_aud_r = EmbeddedCurvePoint { x: K_AUD_R_X, y: K_AUD_R_Y };
+    let k_aud_s = EmbeddedCurvePoint { x: K_AUD_S_X, y: K_AUD_S_Y };
     let s_bad = ecdh(r_e_bad, pvk_b);
     let r_transfer_bad = derive_transfer_blind(s_bad, SIGMA);
     let c_transfer_bad = commit(V_TRANSFER, r_transfer_bad);

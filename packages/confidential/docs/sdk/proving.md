@@ -8,7 +8,7 @@ An implementation MUST provide witness assembly for each circuit it supports, co
 
 **The trust-boundary rule constrains the client too.** [Public Input Sources](../protocol/operations/README.md#public-input-sources) requires the contract to load state-derived public inputs itself and never accept them from the caller. The client-side corollary: a builder MUST NOT include a contract-loaded input in the payload it submits. Doing so does not break soundness, since the contract ignores it, but it produces a payload whose fields disagree with the proof's public inputs.
 
-**Folded blindings are witnessed as limbs.** The openings listed in [Folded openings](../protocol/proof-system.md#folded-openings) take the blinding as `r_lo`, `r_hi` (`r_s_lo`, `r_s_hi` and `r_r_lo`, `r_r_hi` in `Clawback` and `Recover`), and every other scalar stays a single `Field`. A pair that encodes an integer above $$q$$, such as the limbs of $$x + q$$ for $$x \geq 1$$, is caught only at verification: the ACVM solver accepts it unless run with `--pedantic-solving`, and `bb prove` warns of a builder failure but still writes a proof. A builder MUST therefore pass the limbs of the canonical representative taken at [Blinding accumulation](crypto-core.md#blinding-accumulation)'s reduction point.
+**Folded blindings are witnessed as limbs.** The openings listed in [Folded openings](../protocol/proof-system.md#folded-openings) take the blinding as `r_lo`, `r_hi` (`r_s_lo`, `r_s_hi` and `r_r_lo`, `r_r_hi` in `Clawback` and `Recover`), and every other scalar stays a single `Field`. A pair that encodes an integer at or above $$q$$, such as the limbs of $$x + q$$, fails to solve: the ACVM solver rejects it as a Grumpkin scalar. A builder MUST therefore pass the limbs of the canonical representative taken at [Blinding accumulation](crypto-core.md#blinding-accumulation)'s reduction point.
 
 **Prover-supplied values MUST be freshly derived per attempt**, never reused from a previous attempt at the same logical operation ([Salt freshness](wallet.md#salt-freshness)).
 
@@ -20,10 +20,10 @@ Builders SHOULD return, alongside the witness and payload, the projected post-op
 
 ### Toolchain pinning
 
-Proofs the deployed verifier accepts MUST be generated with the toolchain and non-default flags pinned in `circuits/vks/README.md`. Two flags govern acceptance:
+Proofs the deployed verifier accepts MUST be generated with the toolchain and non-default flags pinned in `circuits/vks/README.md`. Two settings govern acceptance:
 
 - **A Keccak Fiat-Shamir transcript is mandatory.** The on-chain verifier reconstructs the transcript with Keccak, while proving backends commonly default to Poseidon2, and a default-transcript proof verifies locally then fails on-chain. Implementations MUST set the Keccak transcript for proof generation, local verification, and verification-key derivation alike.
-- **Zero-knowledge mode MUST NOT be enabled** while the verifier implements only the non-zk flavour.
+- **Zero-knowledge mode is mandatory.** The on-chain verifier accepts only zk-flavour proofs and rejects a non-zk proof on its length. Both flavours share one verification key, so a non-zk proof verifies locally against the deployed key and then fails on-chain. Implementations MUST generate every proof in the zk flavour.
 
 Circuit artifacts and verification keys MUST record the toolchain version that produced them. Version drift between a client's vendored artifacts and the deployment's pinned toolchain produces verification keys that differ from the deployed ones while every local test passes.
 

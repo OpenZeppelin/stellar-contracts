@@ -15,57 +15,59 @@
 # lib changes -- regenerate this file in the same PR and reviewers
 # will see the delta side-by-side.
 #
-# Toolchain: nargo 1.0.0-beta.11
+# Toolchain: nargo 1.0.0
 #
-| Package                     | Function         | Expression Width     | ACIR Opcodes | Brillig Opcodes |
-| circuit_clawback            | decompose_hint   | N/A                  | N/A          | 30              |
-| circuit_clawback            | lte_hint         | N/A                  | N/A          | 33              |
-| circuit_clawback            | main             | Bounded { width: 4 } | 64           | 91              |
-| circuit_clawback            | point_hint       | N/A                  | N/A          | 28              |
-| circuit_recover             | decompose_hint   | N/A                  | N/A          | 30              |
-| circuit_recover             | directive_invert | N/A                  | N/A          | 9               |
-| circuit_recover             | lte_hint         | N/A                  | N/A          | 33              |
-| circuit_recover             | main             | Bounded { width: 4 } | 121          | 100             |
-| circuit_recover             | point_hint       | N/A                  | N/A          | 28              |
-| circuit_register            | decompose_hint   | N/A                  | N/A          | 30              |
-| circuit_register            | directive_invert | N/A                  | N/A          | 9               |
-| circuit_register            | lte_hint         | N/A                  | N/A          | 33              |
-| circuit_register            | main             | Bounded { width: 4 } | 41           | 100             |
-| circuit_register            | point_hint       | N/A                  | N/A          | 28              |
-| circuit_set_spender         | decompose_hint   | N/A                  | N/A          | 30              |
-| circuit_set_spender         | directive_invert | N/A                  | N/A          | 9               |
-| circuit_set_spender         | lte_hint         | N/A                  | N/A          | 33              |
-| circuit_set_spender         | main             | Bounded { width: 4 } | 165          | 100             |
-| circuit_set_spender         | point_hint       | N/A                  | N/A          | 28              |
-| circuit_spender_transfer    | decompose_hint   | N/A                  | N/A          | 30              |
-| circuit_spender_transfer    | directive_invert | N/A                  | N/A          | 9               |
-| circuit_spender_transfer    | lte_hint         | N/A                  | N/A          | 33              |
-| circuit_spender_transfer    | main             | Bounded { width: 4 } | 180          | 100             |
-| circuit_spender_transfer    | point_hint       | N/A                  | N/A          | 28              |
-| circuit_transfer            | decompose_hint   | N/A                  | N/A          | 30              |
-| circuit_transfer            | directive_invert | N/A                  | N/A          | 9               |
-| circuit_transfer            | lte_hint         | N/A                  | N/A          | 33              |
-| circuit_transfer            | main             | Bounded { width: 4 } | 168          | 100             |
-| circuit_transfer            | point_hint       | N/A                  | N/A          | 28              |
-| circuit_withdraw            | decompose_hint   | N/A                  | N/A          | 30              |
-| circuit_withdraw            | directive_invert | N/A                  | N/A          | 9               |
-| circuit_withdraw            | lte_hint         | N/A                  | N/A          | 33              |
-| circuit_withdraw            | main             | Bounded { width: 4 } | 113          | 100             |
-| circuit_withdraw            | point_hint       | N/A                  | N/A          | 28              |
-| gadget_assert_on_curve      | main             | Bounded { width: 4 } | 2            | 0               |
-| gadget_commit               | decompose_hint   | N/A                  | N/A          | 30              |
-| gadget_commit               | lte_hint         | N/A                  | N/A          | 33              |
-| gadget_commit               | main             | Bounded { width: 4 } | 31           | 91              |
-| gadget_commit               | point_hint       | N/A                  | N/A          | 28              |
-| gadget_commit_folded        | decompose_hint   | N/A                  | N/A          | 30              |
-| gadget_commit_folded        | lte_hint         | N/A                  | N/A          | 33              |
-| gadget_commit_folded        | main             | Bounded { width: 4 } | 21           | 91              |
-| gadget_commit_folded        | point_hint       | N/A                  | N/A          | 28              |
-| gadget_ecdh                 | decompose_hint   | N/A                  | N/A          | 30              |
-| gadget_ecdh                 | lte_hint         | N/A                  | N/A          | 33              |
-| gadget_ecdh                 | main             | Bounded { width: 4 } | 21           | 91              |
-| gadget_ecdh                 | point_hint       | N/A                  | N/A          | 28              |
-| gadget_encrypt_amount       | main             | Bounded { width: 4 } | 4            | 0               |
-| gadget_poseidon_with_domain | main             | Bounded { width: 4 } | 3            | 0               |
-| gadget_sponge_squeeze_2     | main             | Bounded { width: 4 } | 4            | 0               |
-| gadget_vk_from_sk           | main             | Bounded { width: 4 } | 4            | 0               |
+| Package                     | Function         | ACIR Opcodes | Brillig Opcodes |
+| circuit_clawback            | decompose_hint   | N/A          | 21              |
+| circuit_clawback            | lte_hint         | N/A          | 23              |
+| circuit_clawback            | main             | 53           | 69              |
+| circuit_clawback            | point_hint       | N/A          | 25              |
+| circuit_recover             | decompose_hint   | N/A          | 21              |
+| circuit_recover             | directive_invert | N/A          | 9               |
+| circuit_recover             | lte_hint         | N/A          | 23              |
+| circuit_recover             | main             | 109          | 80              |
+| circuit_recover             | point_hint       | N/A          | 27              |
+| circuit_register            | decompose_hint   | N/A          | 21              |
+| circuit_register            | directive_invert | N/A          | 9               |
+| circuit_register            | lte_hint         | N/A          | 23              |
+| circuit_register            | main             | 35           | 78              |
+| circuit_register            | point_hint       | N/A          | 25              |
+| circuit_set_spender         | decompose_hint   | N/A          | 21              |
+| circuit_set_spender         | directive_invert | N/A          | 9               |
+| circuit_set_spender         | lte_hint         | N/A          | 23              |
+| circuit_set_spender         | main             | 148          | 78              |
+| circuit_set_spender         | point_hint       | N/A          | 25              |
+| circuit_spender_transfer    | decompose_hint   | N/A          | 21              |
+| circuit_spender_transfer    | directive_invert | N/A          | 9               |
+| circuit_spender_transfer    | lte_hint         | N/A          | 23              |
+| circuit_spender_transfer    | main             | 167          | 80              |
+| circuit_spender_transfer    | point_hint       | N/A          | 27              |
+| circuit_transfer            | decompose_hint   | N/A          | 21              |
+| circuit_transfer            | directive_invert | N/A          | 9               |
+| circuit_transfer            | lte_hint         | N/A          | 23              |
+| circuit_transfer            | main             | 157          | 80              |
+| circuit_transfer            | point_hint       | N/A          | 27              |
+| circuit_withdraw            | decompose_hint   | N/A          | 21              |
+| circuit_withdraw            | directive_invert | N/A          | 9               |
+| circuit_withdraw            | lte_hint         | N/A          | 23              |
+| circuit_withdraw            | main             | 103          | 78              |
+| circuit_withdraw            | point_hint       | N/A          | 25              |
+| gadget_assert_on_curve      | directive_invert | N/A          | 9               |
+| gadget_assert_on_curve      | main             | 9            | 9               |
+| gadget_commit               | decompose_hint   | N/A          | 21              |
+| gadget_commit               | lte_hint         | N/A          | 23              |
+| gadget_commit               | main             | 25           | 69              |
+| gadget_commit               | point_hint       | N/A          | 25              |
+| gadget_commit_folded        | decompose_hint   | N/A          | 21              |
+| gadget_commit_folded        | lte_hint         | N/A          | 23              |
+| gadget_commit_folded        | main             | 17           | 69              |
+| gadget_commit_folded        | point_hint       | N/A          | 25              |
+| gadget_ecdh                 | decompose_hint   | N/A          | 21              |
+| gadget_ecdh                 | directive_invert | N/A          | 9               |
+| gadget_ecdh                 | lte_hint         | N/A          | 23              |
+| gadget_ecdh                 | main             | 25           | 78              |
+| gadget_ecdh                 | point_hint       | N/A          | 25              |
+| gadget_encrypt_amount       | main             | 4            | 0               |
+| gadget_poseidon_with_domain | main             | 3            | 0               |
+| gadget_sponge_squeeze_2     | main             | 4            | 0               |
+| gadget_vk_from_sk           | main             | 4            | 0               |

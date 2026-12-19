@@ -22,8 +22,8 @@ concurrency:
 env:
   # Keep CI pinned to the same nargo + bb versions contributors run locally.
   # Bump together; the VK extraction pipeline (vks/) is byte-sensitive to bb.
-  NARGO_VERSION: 1.0.0-beta.11
-  BB_VERSION: 0.87.0
+  NARGO_VERSION: 1.0.0
+  BB_VERSION: 6.1.0
 
 jobs:
   check-test-info:
@@ -80,14 +80,14 @@ jobs:
         run: nargo test
 
       - name: Check that no witness reaches a lookup table
-        # Proofs are non-zk, so lookup read counts are committed in the
-        # clear; the script header explains the leak this rules out.
+        # A constant G or H base sends an MSM through bb's fixed-base tables
+        # and takes every circuit to 2^15 rows; see the script header.
         run: ./scripts/check_witness_lookups.sh
 
       - name: Prove folded openings with bb
         # `nargo test` runs the ACVM solver, which skips bb's bound on MSM
         # scalar limbs, so only a bb proof shows that the pinned bb opens a
-        # blinding in [r, q) and rejects limbs above q.
+        # blinding in [r, q).
         run: ./scripts/check_folded_openings.sh
 
       - name: Diff extracted VKs against committed artifacts

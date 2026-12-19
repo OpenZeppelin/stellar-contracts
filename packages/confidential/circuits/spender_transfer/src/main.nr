@@ -275,7 +275,7 @@ fn main(
     // O5 -- PVK_recipient is path (2) of docs/protocol/proof-system.md#on-chain-point-arithmetic (proof-constrained at
     // the recipient's registration via R3, trusted on read).
     let pvk_recipient =
-        EmbeddedCurvePoint { x: pvk_recipient_x, y: pvk_recipient_y, is_infinite: false };
+        EmbeddedCurvePoint { x: pvk_recipient_x, y: pvk_recipient_y };
     let s = ecdh(r_e, pvk_recipient);
 
     // O7 (anti-poisoning, docs/protocol/keys-and-commitments.md#anti-poisoning-constraint)
@@ -306,9 +306,9 @@ fn main(
     assert(a_tilde_new_derived == a_tilde_new);
 
     // K_aud_r / K_aud_s point validation (docs/protocol/proof-system.md#on-chain-point-arithmetic: public-input keys).
-    let k_aud_r = EmbeddedCurvePoint { x: k_aud_r_x, y: k_aud_r_y, is_infinite: false };
+    let k_aud_r = EmbeddedCurvePoint { x: k_aud_r_x, y: k_aud_r_y };
     assert_on_curve_non_identity(k_aud_r);
-    let k_aud_s = EmbeddedCurvePoint { x: k_aud_s_x, y: k_aud_s_y, is_infinite: false };
+    let k_aud_s = EmbeddedCurvePoint { x: k_aud_s_x, y: k_aud_s_y };
     assert_on_curve_non_identity(k_aud_s);
 
     // O_a1 (recipient-auditor shared-secret scalar)

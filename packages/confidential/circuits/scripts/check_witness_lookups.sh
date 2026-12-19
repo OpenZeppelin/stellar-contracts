@@ -1,17 +1,16 @@
 #!/usr/bin/env bash
 # Fails if any compiled package could feed witness data into Barretenberg's
-# plookup argument.
+# fixed-base lookup tables.
 #
-# Proofs are generated without `--zk`, so `lookup_read_counts` and
-# `lookup_read_tags` are committed in the clear and every lookup whose table
-# row depends on a witness exposes that row. bb lowers MULTI_SCALAR_MUL to its
-# fixed-base lookup tables whenever a base point is an ACIR constant equal to
-# one of its precomputed generators, which `G` and `H` are; `commit`,
-# `commit_folded` and `scalar_mul` in `lib/src/lib.nr` pass them as witnesses
-# to prevent that.
+# bb lowers MULTI_SCALAR_MUL to its fixed-base lookup tables whenever a base
+# point is an ACIR constant equal to one of its precomputed generators, which
+# `G` and `H` are, and that takes every operation circuit to 2^15 rows, against
+# 2^13 and 2^14 with witness bases. `commit`, `commit_folded` and `scalar_mul`
+# in `lib/src/lib.nr` pass them as witnesses to prevent that. Proofs are
+# zero-knowledge, so the lookup commitments are masked either way.
 # This script inspects the compiled ACIR for the two ways that can regress: a
-# blackbox outside the plookup-free set below, or a MULTI_SCALAR_MUL base
-# point with a constant coordinate.
+# blackbox outside the set below, or a MULTI_SCALAR_MUL base point with a
+# constant coordinate.
 #
 # Requires the pinned `nargo` (which ships `noir-inspector`) declared in
 # `.github/workflows/noir.yml`. Run from anywhere; the script anchors to the
@@ -20,9 +19,8 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-# Blackboxes that bb 0.87.0 lowers without plookup: POSEIDON2_PERMUTATION to
-# Poseidon2 gates, RANGE to delta-range gates, MULTI_SCALAR_MUL with witness
-# bases to ROM-based Straus tables.
+# The blackboxes the circuits use: POSEIDON2_PERMUTATION, RANGE, and
+# MULTI_SCALAR_MUL with witness bases.
 ALLOWED="MULTI_SCALAR_MUL POSEIDON2_PERMUTATION RANGE"
 
 nargo compile --workspace >/dev/null
@@ -39,24 +37,22 @@ for artifact in target/*.json; do
                 next
             }
             if (name != "MULTI_SCALAR_MUL") next
-            # Operands are 3 per point (x, y, is_infinite), then 2 per scalar.
-            ops = $0
-            sub(/^[^[]*\[/, "", ops)
-            sub(/\].*$/, "", ops)
-            k = 0
-            while (match(ops, /\([^)]*\)/)) {
-                op = substr(ops, RSTART + 1, RLENGTH - 2)
-                sub(/,.*/, "", op)
-                vals[k++] = op
-                ops = substr(ops, RSTART + RLENGTH)
-            }
-            if (k == 0 || k % 5 != 0) {
+            # noir-inspector prints `points: [x, y, ...]`, two operands per point,
+            # with a witness as `w<index>` and a constant as its value.
+            if (!match($0, /points: \[[^]]*\]/)) {
                 printf "%s: cannot parse MULTI_SCALAR_MUL operands: %s\n", file, $0
                 bad = 1
                 next
             }
-            for (p = 0; p < k / 5; p++) {
-                if (vals[3 * p] !~ /^_/ || vals[3 * p + 1] !~ /^_/) {
+            ops = substr($0, RSTART + 9, RLENGTH - 10)
+            k = split(ops, vals, /, /)
+            if (k == 0 || k % 2 != 0) {
+                printf "%s: cannot parse MULTI_SCALAR_MUL operands: %s\n", file, $0
+                bad = 1
+                next
+            }
+            for (i = 1; i <= k; i++) {
+                if (vals[i] !~ /^w[0-9]+$/) {
                     printf "%s: MULTI_SCALAR_MUL takes a constant base point\n", file
                     bad = 1
                     break

@@ -336,10 +336,10 @@ fn full_allowance_escrow() {
     let r_new = derive_spend_r(vk, SIGMA);
     let c_new = commit(0, r_new);
     let b_tilde = encrypt_balance(0, vk, SIGMA);
-    let y_op = EmbeddedCurvePoint { x: Y_OP_X, y: Y_OP_Y, is_infinite: false };
+    let y_op = EmbeddedCurvePoint { x: Y_OP_X, y: Y_OP_Y };
     let s_esc = ecdh(R_E, y_op);
     let escrowed_dvk_cipher = encrypt_esc_dvk(dvk, s_esc, OP_I);
-    let k_aud_s = EmbeddedCurvePoint { x: K_AUD_S_X, y: K_AUD_S_Y, is_infinite: false };
+    let k_aud_s = EmbeddedCurvePoint { x: K_AUD_S_X, y: K_AUD_S_Y };
     let s_a_s = ecdh(R_E, k_aud_s);
     let m_s = sponge_squeeze_3(domain::AUDITOR_SENDER, s_a_s, SIGMA);
     run_main(
@@ -392,10 +392,10 @@ fn rejects_under_funded_escrow() {
     let r_new = derive_spend_r(vk, SIGMA);
     let c_new_invalid = commit(V - v_a_too_large, r_new);
     let b_tilde_invalid = encrypt_balance(V - v_a_too_large, vk, SIGMA);
-    let y_op = EmbeddedCurvePoint { x: Y_OP_X, y: Y_OP_Y, is_infinite: false };
+    let y_op = EmbeddedCurvePoint { x: Y_OP_X, y: Y_OP_Y };
     let s_esc = ecdh(R_E, y_op);
     let escrowed_dvk_cipher = encrypt_esc_dvk(dvk, s_esc, OP_I);
-    let k_aud_s = EmbeddedCurvePoint { x: K_AUD_S_X, y: K_AUD_S_Y, is_infinite: false };
+    let k_aud_s = EmbeddedCurvePoint { x: K_AUD_S_X, y: K_AUD_S_Y };
     let s_a_s = ecdh(R_E, k_aud_s);
     let m_s = sponge_squeeze_3(domain::AUDITOR_SENDER, s_a_s, SIGMA);
     run_main(
@@ -450,7 +450,7 @@ fn rejects_v_out_of_range() {
     let r_new = derive_spend_r(vk, SIGMA);
     let c_new = commit(v_new_huge, r_new);
     let b_tilde = encrypt_balance(v_new_huge, vk, SIGMA);
-    let k_aud_s = EmbeddedCurvePoint { x: K_AUD_S_X, y: K_AUD_S_Y, is_infinite: false };
+    let k_aud_s = EmbeddedCurvePoint { x: K_AUD_S_X, y: K_AUD_S_Y };
     let s_a_s = ecdh(R_E, k_aud_s);
     let m_s = sponge_squeeze_3(domain::AUDITOR_SENDER, s_a_s, SIGMA);
     run_main(
@@ -507,10 +507,10 @@ fn rejects_v_a_out_of_range() {
     let r_new = derive_spend_r(vk, SIGMA);
     let c_new = commit(v_new_huge, r_new);
     let b_tilde = encrypt_balance(v_new_huge, vk, SIGMA);
-    let y_op = EmbeddedCurvePoint { x: Y_OP_X, y: Y_OP_Y, is_infinite: false };
+    let y_op = EmbeddedCurvePoint { x: Y_OP_X, y: Y_OP_Y };
     let s_esc = ecdh(R_E, y_op);
     let escrowed_dvk_cipher = encrypt_esc_dvk(dvk, s_esc, OP_I);
-    let k_aud_s = EmbeddedCurvePoint { x: K_AUD_S_X, y: K_AUD_S_Y, is_infinite: false };
+    let k_aud_s = EmbeddedCurvePoint { x: K_AUD_S_X, y: K_AUD_S_Y };
     let s_a_s = ecdh(R_E, k_aud_s);
     let m_s = sponge_squeeze_3(domain::AUDITOR_SENDER, s_a_s, SIGMA);
     run_main(
@@ -565,7 +565,7 @@ fn rejects_wrong_sk() {
     let r_new_bad = derive_spend_r(vk_bad, SIGMA);
     let c_new_bad = commit(V_NEW, r_new_bad);
     let b_tilde_bad = encrypt_balance(V_NEW, vk_bad, SIGMA);
-    let y_op = EmbeddedCurvePoint { x: Y_OP_X, y: Y_OP_Y, is_infinite: false };
+    let y_op = EmbeddedCurvePoint { x: Y_OP_X, y: Y_OP_Y };
     let s_esc = ecdh(R_E, y_op);
     let escrowed_dvk_cipher_bad = encrypt_esc_dvk(dvk_bad, s_esc, OP_I);
     run_main(
@@ -616,7 +616,7 @@ fn rejects_wrong_balance_opening() {
     let r_new = derive_spend_r(vk, SIGMA);
     let c_new_bad = commit(v_new_bad, r_new);
     let b_tilde_bad = encrypt_balance(v_new_bad, vk, SIGMA);
-    let k_aud_s = EmbeddedCurvePoint { x: K_AUD_S_X, y: K_AUD_S_Y, is_infinite: false };
+    let k_aud_s = EmbeddedCurvePoint { x: K_AUD_S_X, y: K_AUD_S_Y };
     let s_a_s = ecdh(R_E, k_aud_s);
     let m_s = sponge_squeeze_3(domain::AUDITOR_SENDER, s_a_s, SIGMA);
     run_main(
@@ -1048,8 +1048,8 @@ fn rejects_r_e_zero() {
     // can catch this -- removing S13 would let the proof verify.
     let vk = vk_from_sk(SK, ADDR_F);
     let dvk = dvk_from_vk_op(vk, OP_I);
-    let y_op = EmbeddedCurvePoint { x: Y_OP_X, y: Y_OP_Y, is_infinite: false };
-    let k_aud_s = EmbeddedCurvePoint { x: K_AUD_S_X, y: K_AUD_S_Y, is_infinite: false };
+    let y_op = EmbeddedCurvePoint { x: Y_OP_X, y: Y_OP_Y };
+    let k_aud_s = EmbeddedCurvePoint { x: K_AUD_S_X, y: K_AUD_S_Y };
     let s_esc_zero = ecdh(0, y_op);
     let escrowed_dvk_cipher_zero = encrypt_esc_dvk(dvk, s_esc_zero, OP_I);
     let s_a_s_zero = ecdh(0, k_aud_s);
@@ -1104,8 +1104,8 @@ fn rejects_wrong_r_e() {
     let r_e_bad: Field = R_E + 1;
     let vk = vk_from_sk(SK, ADDR_F);
     let dvk = dvk_from_vk_op(vk, OP_I);
-    let y_op = EmbeddedCurvePoint { x: Y_OP_X, y: Y_OP_Y, is_infinite: false };
-    let k_aud_s = EmbeddedCurvePoint { x: K_AUD_S_X, y: K_AUD_S_Y, is_infinite: false };
+    let y_op = EmbeddedCurvePoint { x: Y_OP_X, y: Y_OP_Y };
+    let k_aud_s = EmbeddedCurvePoint { x: K_AUD_S_X, y: K_AUD_S_Y };
     let s_esc_bad = ecdh(r_e_bad, y_op);
     let escrowed_dvk_cipher_bad = encrypt_esc_dvk(dvk, s_esc_bad, OP_I);
     let s_a_s_bad = ecdh(r_e_bad, k_aud_s);
@@ -1421,9 +1421,9 @@ fn repeated_sigma_a_republishes_the_same_allowance_state() {
     let r_new_2 = derive_spend_r(vk, sigma_2);
     let c_spend_new_2 = commit(v_new_2, r_new_2);
     let b_tilde_2 = encrypt_balance(v_new_2, vk, sigma_2);
-    let y_op = EmbeddedCurvePoint { x: Y_OP_X, y: Y_OP_Y, is_infinite: false };
+    let y_op = EmbeddedCurvePoint { x: Y_OP_X, y: Y_OP_Y };
     let escrowed_dvk_cipher_2 = encrypt_esc_dvk(dvk, ecdh(r_e_2, y_op), OP_I);
-    let k_aud_s = EmbeddedCurvePoint { x: K_AUD_S_X, y: K_AUD_S_Y, is_infinite: false };
+    let k_aud_s = EmbeddedCurvePoint { x: K_AUD_S_X, y: K_AUD_S_Y };
     let s_a_s_2 = ecdh(r_e_2, k_aud_s);
     let m_s_2 = sponge_squeeze_3(domain::AUDITOR_SENDER, s_a_s_2, sigma_2);
     let r_e_2_pt = scalar_mul(r_e_2, H);
@@ -1473,7 +1473,7 @@ fn repeated_r_e_and_sigma_repeat_every_owner_channel_pad() {
     let dvk = dvk_from_vk_op(vk, OP_I);
     let r_a = derive_allow_r(dvk, SIGMA_A);
     let r_new = derive_spend_r(vk, SIGMA);
-    let k_aud_s = EmbeddedCurvePoint { x: K_AUD_S_X, y: K_AUD_S_Y, is_infinite: false };
+    let k_aud_s = EmbeddedCurvePoint { x: K_AUD_S_X, y: K_AUD_S_Y };
     let s_a_s = ecdh(R_E, k_aud_s);
     let m_s = sponge_squeeze_3(domain::AUDITOR_SENDER, s_a_s, SIGMA);
     assert(V_A + m_s[0] == V_TILDE_AUD_S);
@@ -1510,7 +1510,7 @@ fn rejects_escrow_of_blinding_for_the_wrong_sigma_a() {
     // the mismatch would only surface when the auditor checked the commitment.
     let vk = vk_from_sk(SK, ADDR_F);
     let dvk = dvk_from_vk_op(vk, OP_I);
-    let k_aud_s = EmbeddedCurvePoint { x: K_AUD_S_X, y: K_AUD_S_Y, is_infinite: false };
+    let k_aud_s = EmbeddedCurvePoint { x: K_AUD_S_X, y: K_AUD_S_Y };
     let s_a_s = ecdh(R_E, k_aud_s);
     run_main(
         SK,

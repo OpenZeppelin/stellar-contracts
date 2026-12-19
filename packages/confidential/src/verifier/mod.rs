@@ -36,12 +36,12 @@
 //! the UltraHonk backend, the first time [`verify_proof`] parses the stored
 //! bytes.
 //!
-//! The bytes registered on-chain must be the backend's packed binary VK
-//! encoding: a fixed-size header followed by the curve-point commitments,
-//! committed per circuit as `circuits/vks/<name>.vk.bin`. The sibling
-//! `<name>.vk.json` is the review-friendly form — a JSON array of hex-encoded
-//! `Fr` field elements produced by `bb write_vk --output_format fields` — and
-//! is **not** accepted by the backend.
+//! The bytes registered on-chain must be the backend's binary VK encoding, the
+//! file `bb write_vk` writes: a header of three field elements followed by the
+//! curve-point commitments, committed per circuit as
+//! `circuits/vks/<name>.vk.bin`. The sibling `<name>.vk.json` is the
+//! review-friendly form produced by `bb write_vk --output_format json` and is
+//! **not** accepted by the backend.
 //!
 //! ## Storage
 //!
