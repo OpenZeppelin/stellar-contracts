@@ -606,6 +606,13 @@ pub fn validate_context_rule_name(e: &Env, name: &String) {
 /// validate against for the corresponding auth context (by index). Its length
 /// must equal `auth_contexts.len()`.
 ///
+/// `auth_contexts` is the invocation tree the smart account signed, flattened
+/// in order. Only the first context is the call that required its
+/// authorization; the others are declared in the signed tree and may never
+/// run. A rule whose policies accept an empty signer set therefore authorizes
+/// only the first context, and every later context must match at least one
+/// signer of its selected rule.
+///
 /// Signers do not sign the raw `signature_payload`. They commit to an
 /// [`AuthDigestPreimage`] that binds the smart account address,
 /// `context_rule_ids` and `signature_payload`.
@@ -621,6 +628,8 @@ pub fn validate_context_rule_name(e: &Env, name: &String) {
 ///
 /// * [`SmartAccountError::ContextRuleIdsLengthMismatch`] - When
 ///   `context_rule_ids` has a different length than `auth_contexts`.
+/// * [`SmartAccountError::UnvalidatedContext`] - When a context after the first
+///   matches no signer of its selected rule.
 /// * [`SmartAccountError::UnauthorizedSigner`] - When a signer in `AuthPayload`
 ///   is not part of any selected context rule.
 /// * refer to [`validate_no_delegated_context_contract`] errors.
@@ -643,7 +652,12 @@ pub fn do_check_auth(
             let all_signers = signatures.signers.keys();
             let context_rule_id = signatures.context_rule_ids.get_unchecked(i as u32);
 
-            get_validated_context_by_id(e, &context, &all_signers, context_rule_id)
+            let (rule, context, matched_signers) =
+                get_validated_context_by_id(e, &context, &all_signers, context_rule_id);
+            if i > 0 && matched_signers.is_empty() {
+                panic_with_error!(e, SmartAccountError::UnvalidatedContext);
+            }
+            (rule, context, matched_signers)
         }),
     );
 
@@ -1163,6 +1177,8 @@ pub fn add_signer(e: &Env, id: u32, signer: &Signer) -> u32 {
 ///   cause a denial of service if the remaining signers fall below the policy's
 ///   threshold. **Always update the policy threshold BEFORE removing signers**
 ///   to ensure the threshold remains achievable with the remaining signer set.
+///   With a weighted threshold policy, also set the removed signer's weight to
+///   0 so the policy drops its entry.
 ///
 /// * This function modifies storage without requiring authorization. Ensure
 ///   proper access control is implemented at the contract level.

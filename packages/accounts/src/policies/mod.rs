@@ -96,7 +96,10 @@ pub trait Policy {
     /// `authenticated_signers` against the intended signer requirements, or
     /// attach a policy that enforces them. If every policy accepts an empty
     /// signer set and its other conditions are met, the rule authorizes the
-    /// call without signatures.
+    /// call without signatures. [`do_check_auth`] admits such a call only as
+    /// the first context of the authorization, the call that required it.
+    ///
+    /// [`do_check_auth`]: crate::smart_account::do_check_auth
     fn enforce(
         e: &Env,
         context: Context,

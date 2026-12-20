@@ -2,7 +2,7 @@
 //!
 //! This policy implements weighted multisig functionality where different
 //! signers have different voting weights, and a minimum total weight threshold
-//! must be reached for authorization.
+//! must be reached for authorization. `install()` rejects a signer weight of 0.
 //!
 //! # Security Warning: Signer Set Divergence
 //!
@@ -42,7 +42,8 @@
 //!    using `get_threshold()`
 //! 2. **Before removing signers or reducing weight**: Lower the threshold using
 //!    `set_threshold()` first, then reduce weights using `set_signer_weight()`,
-//!    so the threshold remains achievable
+//!    so the threshold remains achievable; set a removed signer's weight to 0
+//!    so the policy drops its entry
 //! 3. **After adding signers**: Set weights for new signers using
 //!    `set_signer_weight()` and adjust the threshold if needed to maintain the
 //!    security level
@@ -81,13 +82,11 @@
 //!
 //! `set_threshold()` and `set_signer_weight()` take the ContextRule as an
 //! argument and do not check it against the rule stored on the smart account.
-//! Reading it from the smart account would re-enter the account whenever the
-//! call comes through its execution entry point. A `context_rule` that still
-//! lists a signer already removed from the smart account counts that signer's
-//! weight, so a threshold the remaining signers cannot reach passes validation.
-//! The `context_rule` must be read from the smart account when the call is
-//! built, and a call prepared earlier must be discarded once the signer set
-//! changes.
+//! A `context_rule` that still lists a signer already removed from the smart
+//! account counts that signer's weight, so a threshold the remaining signers
+//! cannot reach passes validation. The `context_rule` must be read from the
+//! smart account when the call is built, and a call prepared earlier must be
+//! discarded once the signer set changes.
 //!
 //! ## Example Usage
 //!
@@ -99,6 +98,19 @@
 //!     threshold: 150,
 //! }
 //! ```
+//!
+//! # Security Warning: Rules on This Policy Contract
+//!
+//! `set_threshold()`, `set_signer_weight()`, `install()` and `uninstall()`
+//! change the entry of the rule that the `context_rule` argument names, and
+//! require only the smart account's authorization, which any rule admitting
+//! calls on this policy contract (a `Default` rule, or a `CallContract` rule
+//! for this policy contract) can give. Such a rule controls the weights and
+//! threshold of every rule of the smart account that uses this policy,
+//! including an admin rule that does: it can give one signer enough weight to
+//! meet the threshold alone, raise the threshold above the rule's total weight,
+//! or remove the entry so that every authorization through that rule fails. It
+//! must be as strict as the admin rule.
 
 use soroban_sdk::{
     auth::Context, contracterror, contractevent, contracttype, panic_with_error, Address, Env, Map,
@@ -169,7 +181,7 @@ pub struct WeightedUninstalled {
 #[contracttype]
 #[derive(Clone, Debug, PartialEq)]
 pub struct WeightedThresholdAccountParams {
-    /// Mapping of signers to their respective weights.
+    /// Mapping of signers to their respective weights, each greater than 0.
     pub signer_weights: Map<Signer, u32>,
     /// The minimum total weight required for authorization.
     pub threshold: u32,
@@ -190,6 +202,8 @@ pub enum WeightedThresholdError {
     NotAllowed = 3213,
     /// The context rule for the smart account has been already installed.
     AlreadyInstalled = 3214,
+    /// A signer weight is 0.
+    InvalidWeight = 3215,
 }
 
 /// Storage keys for weighted threshold policy data.
@@ -373,6 +387,11 @@ pub fn enforce(
 /// `context_rule` is not checked against the rule stored on the smart account.
 /// See the module-level "Unverified ContextRule Argument" section for details.
 ///
+/// A `Default` rule, or a `CallContract` rule for this policy contract, can set
+/// the threshold of every rule of the smart account that uses this policy. See
+/// the module-level "Security Warning: Rules on This Policy Contract" section
+/// for details.
+///
 /// # Arguments
 ///
 /// * `e` - Access to the Soroban environment.
@@ -428,7 +447,8 @@ pub fn set_threshold(e: &Env, threshold: u32, context_rule: &ContextRule, smart_
     .publish(e);
 }
 
-/// Sets the weight for a specific signer in the weighted threshold policy.
+/// Sets the weight for a specific signer in the weighted threshold policy, or
+/// removes the signer from the policy's signer weights when the weight is 0.
 /// Requires authorization from the smart account.
 ///
 /// # Security Warning
@@ -444,11 +464,16 @@ pub fn set_threshold(e: &Env, threshold: u32, context_rule: &ContextRule, smart_
 /// `context_rule` is not checked against the rule stored on the smart account.
 /// See the module-level "Unverified ContextRule Argument" section for details.
 ///
+/// A `Default` rule, or a `CallContract` rule for this policy contract, can set
+/// the signer weights of every rule of the smart account that uses this policy.
+/// See the module-level "Security Warning: Rules on This Policy Contract"
+/// section for details.
+///
 /// # Arguments
 ///
 /// * `e` - Access to the Soroban environment.
 /// * `signer` - The signer to set the weight for.
-/// * `weight` - The weight value to assign to the signer.
+/// * `weight` - The weight value to assign to the signer, or 0 to remove it.
 /// * `context_rule` - The context rule for this policy. The threshold is
 ///   checked against its signers, so it must match the context rule stored on
 ///   the smart account.
@@ -466,7 +491,9 @@ pub fn set_threshold(e: &Env, threshold: u32, context_rule: &ContextRule, smart_
 /// # Events
 ///
 /// * topics - `["weighted_signer_weight_changed", smart_account: Address]`
-/// * data - `[context_rule_id: u32, signer: Signer, weight: u32]`
+/// * data - `[context_rule_id: u32, signer: Signer, weight: u32]`, where a
+///   removed signer carries the weight 0. A weight of 0 for a signer without an
+///   entry changes nothing and emits no event.
 pub fn set_signer_weight(
     e: &Env,
     signer: &Signer,
@@ -483,7 +510,13 @@ pub fn set_signer_weight(
             panic_with_error!(e, WeightedThresholdError::SmartAccountNotInstalled)
         });
 
-    params.signer_weights.set(signer.clone(), weight);
+    if weight == 0 {
+        if params.signer_weights.remove(signer.clone()).is_none() {
+            return;
+        }
+    } else {
+        params.signer_weights.set(signer.clone(), weight);
+    }
 
     validate_total_weight(e, &params.signer_weights);
 
@@ -528,6 +561,8 @@ pub fn set_signer_weight(
 ///
 /// * [`WeightedThresholdError::InvalidThreshold`] - When threshold is 0 or
 ///   exceeds the total weight of the context rule's signers.
+/// * [`WeightedThresholdError::InvalidWeight`] - When any weight in
+///   `params.signer_weights` is 0.
 /// * [`WeightedThresholdError::MathOverflow`] - When the total weight
 ///   calculation would overflow.
 /// * [`WeightedThresholdError::AlreadyInstalled`] - When policy was already
@@ -551,6 +586,10 @@ pub fn install(
 
     if e.storage().persistent().has(&key) {
         panic_with_error!(e, WeightedThresholdError::AlreadyInstalled)
+    }
+
+    if params.signer_weights.values().contains(0) {
+        panic_with_error!(e, WeightedThresholdError::InvalidWeight)
     }
 
     validate_total_weight(e, &params.signer_weights);

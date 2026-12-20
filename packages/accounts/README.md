@@ -74,7 +74,7 @@ A single smart account can hold any number of context rules. There is no upper l
 
 #### `soroban_sdk::auth::Context` and `ContextRule`
 
-`soroban_sdk::auth::Context` is a Soroban SDK type representing a single authorized operation within a transaction. When `__check_auth` is invoked, the runtime passes `auth_contexts: Vec<Context>` — one entry per `require_auth` call in the transaction. Each variant captures the operation details:
+`soroban_sdk::auth::Context` is a Soroban SDK type representing a single authorized operation within a transaction. When `__check_auth` is invoked, the runtime passes `auth_contexts: Vec<Context>`, the invocation tree the smart account signed, flattened in order. The first entry is the call that required the smart account's authorization; the others are declared in the signed tree and may never run. Each variant captures the operation details:
 
 - `Contract(ContractContext)` — a contract function call, carrying the `contract` address, `fn_name`, and `args`
 - `CreateContractHostFn(CreateContractHostFnContext)` — a contract deployment without constructor arguments, carrying `executable` (`ContractExecutable::Wasm(hash)` or `ContractExecutable::ExternalRef { owner, tag }`) and `salt`
@@ -179,17 +179,17 @@ If signers are removed after policy installation, the total available signatures
 
 Conversely, if signers are added without updating the threshold, the security guarantee silently weakens. A strict 3-of-3 multisig becomes a 3-of-5 multisig after adding two signers, reducing the required approval from 100% to 60% without any explicit warning.
 
-Administrators must manually update thresholds and weights when modifying signer sets. Before removing signers, verify that the threshold remains achievable. After adding signers, adjust thresholds or assign weights to maintain the desired security level. Ideally, these updates should occur in the same transaction as the signer modifications.
+Administrators must manually update thresholds and weights when modifying signer sets. Before removing signers, verify that the threshold remains achievable. With the weighted threshold policy, also set each removed signer's weight to 0, so the policy drops its entry instead of keeping it in storage. After adding signers, adjust thresholds or assign weights to maintain the desired security level. Ideally, these updates should occur in the same transaction as the signer modifications.
 
 **Losing the Last Administrative Rule**
 
-Every management function (adding, updating or removing context rules, signers and policies) is authorized by the smart account itself, so it needs a valid context rule that matches a call to the account: a `Default` rule, or a `CallContract` rule for the account's own address. The library does not enforce that such a rule remains. `remove_context_rule` accepts the last one, and `update_context_rule_valid_until` accepts any expiry that is not already in the past, so the last one can also be set to lapse later.
+Every management function (adding, updating or removing context rules, signers and policies) is authorized by the smart account itself, so it needs a valid context rule that matches a call to the account: a `Default` rule, or a `CallContract` rule for the account's own address. The library does not enforce that such a rule remains. `remove_context_rule` accepts the last one, and `update_context_rule_valid_until` accepts any expiry that is not already in the past, so the last one can also be set to lapse later. `remove_signer` accepts removing a rule's last signer, after which a rule whose policies require an authenticated signer authorizes nothing.
 
-Once no valid rule covers calls to the account, nothing can authorize a management function again, including adding a new rule, and the account is locked permanently. Rules scoped to other contracts keep working, but cannot repair this. Before removing a rule or setting its expiry, verify that another valid rule still covers the account itself.
+Once no rule can authorize calls to the account, nothing can authorize a management function again, including adding a new rule, and the account is locked permanently. Rules scoped to other contracts keep working, but cannot repair this. Before removing a rule or its last signer, or setting a rule's expiry, verify that another rule can still authorize calls to the account itself.
 
 **`enforce()` Responsibilities**
 
-The `enforce()` function receives the current authorization context, the context rule, the smart account address, and the subset of rule signers whose authorization was verified. When a rule has policies, those policies decide which signers are required. If all attached policies accept an empty signer set and their other conditions are met, the call can proceed without signatures. Reject invalid authorization by panicking before applying state changes such as decrementing a spending allowance.
+The `enforce()` function receives the current authorization context, the context rule, the smart account address, and the subset of rule signers whose authorization was verified. When a rule has policies, those policies decide which signers are required. If all attached policies accept an empty signer set and their other conditions are met, the call can proceed without signatures, but only as the first context of the authorization. Reject invalid authorization by panicking before applying state changes such as decrementing a spending allowance.
 
 The spending limit and recipient guard policies require at least one authenticated rule signer. If the rule lists multiple signers, pair the policy with `simple_threshold` to require the intended quorum.
 
@@ -239,6 +239,7 @@ For each (auth context, rule ID) pair:
 3. **Context Type Check**: Reject if the rule’s context type does not match the actual context (`Default` matches any context).
 4. **Signer Filtering**: Identify which rule signers are authenticated.
 5. **Signer Requirement**: Without policies, all rule signers must be authenticated. With policies, full signer validation is deferred to `enforce()`.
+6. **Sub-invocations**: Reject a context after the first if none of its rule signers is authenticated. A rule that relies on its policies alone authorizes only the first context.
 
 ### 3. Policy Enforcement
 
@@ -285,15 +286,24 @@ The [`auth_entries` test module](./src/smart_account/test/auth_entries.rs) build
 ### 1. Session Logins (Web3 dApps)
 
 ```rust,ignore
-// Create a session policy for a DeFi app
+// A session for a DeFi app, with spending capped on the token it moves
 create_context_rule(
     context_type: CallContract(defi_app_address),
     name: "DeFi Session",
     valid_until: Some(current_ledger + 24_hours),
     signers: vec![&e, ed25519_key],
+    policies: map![&e]
+)
+create_context_rule(
+    context_type: CallContract(token),
+    name: "DeFi Session Spending",
+    valid_until: Some(current_ledger + 24_hours),
+    signers: vec![&e, ed25519_key],
     policies: map![&e, (spending_limit_policy, spending_params)]
 )
 ```
+
+`spending_limit` admits only `transfer` calls, so it goes on the rule for the token, and the app's own calls go through a rule without it. A transfer the app makes from the account during the session is authorized through the token rule and counts against the limit.
 
 ### 2. Backend Automation
 
@@ -511,8 +521,17 @@ For external signers, there are two options:
   - Maximum signers per context rule: 15
   - Maximum policies per context rule: 5
 - Signers and policies are stored in a global registry and deduplicated across rules. The same signer object (identified by its XDR encoding) is stored once regardless of how many rules reference it. Each signer and policy is assigned a stable `u32` ID that is used when removing them from a rule (`remove_signer`, `remove_policy`).
+- A smart account must not also be a fee forwarder built with `stellar-fee-abstraction`. `SmartAccountStorageKey::Count` and `FeeAbstractionStorageKey::Count` address the same instance entry, and the forwarder invokes the target contract itself, so a target passes any `require_auth()` on the forwarder's address without the smart account's `__check_auth` running, which lets a forwarded call act as the smart account in every contract that stores it as an owner or admin.
 
 ## Migration Guide: from v0.8.x to 0.9.0
+
+### Signer-less sub-invocations (behavioral change)
+
+`do_check_auth` rejects a context after the first with `UnvalidatedContext` (`#3002`) when none of its selected rule's signers is in the `AuthPayload`. A rule with no signers, or one whose policies accept an empty signer set, now authorizes only the root of the smart account's authorization entry. Such a call still works when it is invoked directly or through contracts that do not require the smart account's authorization, but not under a contract call that does.
+
+### Weighted threshold weights of 0 (behavioral change)
+
+`set_signer_weight` with a weight of 0 removes the signer from the policy's signer weights, so `get_signer_weights` no longer lists it, and emits no event when the signer has no entry. Threshold checks and `enforce` are unchanged, since a signer without an entry already counts as weight 0. `install` rejects a weight of 0 with `InvalidWeight` (`#3215`), so the installation parameters list only signers with a positive weight.
 
 ### Policy enforcement events (breaking change)
 

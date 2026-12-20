@@ -31,7 +31,10 @@
 //!
 //! `soroban_sdk::auth::Context` is a Soroban SDK type representing a single
 //! authorized operation within a transaction. `__check_auth` receives
-//! `auth_contexts: Vec<Context>` — one entry per `require_auth` call. Variants:
+//! `auth_contexts: Vec<Context>`, the invocation tree the smart account signed,
+//! flattened in order. The first entry is the call that required the smart
+//! account's authorization; the others are declared in the signed tree and may
+//! never run. Variants:
 //! - `Contract(ContractContext)` — a contract function call (`contract`,
 //!   `fn_name`, `args`)
 //! - `CreateContractHostFn(CreateContractHostFnContext)` — contract deployment
@@ -94,6 +97,7 @@
 //!          authenticated — otherwise reject.
 //!     4.b. If the rule has policies, defer full signer validation to each
 //!          policy's `enforce()` call.
+//!     5. Reject a context after the first if no rule signer is authenticated.
 //! III. Enforce all policies for every validated (rule, context) pair.
 //! IV. If any check fails, authorization fails.
 //!
@@ -112,7 +116,6 @@
 //!     signers: [admin1, admin2, admin3],
 //!     policies: [],
 //! }
-
 //!
 //! // Rule 2: User group - 3 of 5 signers, with spending limit policy
 //! ContextRule {
@@ -121,6 +124,17 @@
 //!     policies: [threshold_policy, spending_limit_policy],
 //! }
 //! ```
+//!
+//! ## Fee Forwarders
+//!
+//! A smart account must not also be a fee forwarder built with the
+//! `stellar-fee-abstraction` crate. [`SmartAccountStorageKey::Count`] and
+//! `FeeAbstractionStorageKey::Count` address the same instance entry, so
+//! context rules and allowlisted fee tokens share one counter. The forwarder
+//! also invokes the target contract itself, so a target passes any
+//! `require_auth()` on the forwarder's address without the smart account's
+//! `__check_auth` running, which lets a forwarded call act as the smart account
+//! in every contract that stores it as an owner or admin.
 
 mod storage;
 #[cfg(test)]
@@ -452,6 +466,12 @@ pub trait SmartAccount: CustomAccountInterface {
     /// Defaults to requiring authorization from the smart account itself
     /// (`e.current_contract_address().require_auth()`) and then delegating to
     /// [`storage::remove_signer`].
+    ///
+    /// The library does not stop the account from removing the last signer of
+    /// a rule. If the rule's policies require an authenticated signer, the
+    /// rule then authorizes nothing, and when it was the last rule that can
+    /// authorize calls to the account itself, the account is locked
+    /// permanently. Refer to the caveats in the package README.
     fn remove_signer(e: &Env, context_rule_id: u32, signer_id: u32) {
         e.current_contract_address().require_auth();
         storage::remove_signer(e, context_rule_id, signer_id);

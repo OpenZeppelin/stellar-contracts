@@ -52,6 +52,12 @@
 //!    - Contract forwards call to `target_contract.target_fn(target_args)`
 //!    - If any step fails, entire transaction reverts (including token
 //!      transfer)
+//!
+//!    **Note**:
+//!    - Contract sends `max_fee_amount` tokens on every forward, so a fee token
+//!      that enforces per-sender compliance needs a forwarder using
+//!      `FeeAbstractionApproval::Lazy` (see [compliance-restricted fee
+//!      tokens](stellar_fee_abstraction#compliance-restricted-fee-tokens))
 use soroban_sdk::{contract, contractimpl, Address, Env, Symbol, Val, Vec};
 use stellar_fee_abstraction::{collect_fee_and_invoke, FeeAbstractionApproval};
 
