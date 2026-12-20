@@ -1,6 +1,9 @@
 use soroban_sdk::{
+    auth::{ContractContext, InvokerContractAuthEntry, SubContractInvocation},
     testutils::{Address as _, Ledger},
-    vec, Address, IntoVal, String, Symbol, Val, Vec,
+    vec,
+    xdr::ToXdr,
+    Address, Bytes, Env, IntoVal, String, Symbol, Val, Vec,
 };
 
 use crate::governor::{
@@ -8,7 +11,7 @@ use crate::governor::{
     get_proposal_state, get_proposal_vote_counts, has_voted, hash_proposal, outcome_pending,
     propose, quorum_reached, set_quorum, set_voting_delay, tally_succeeded,
     test::{
-        default_state, proposal_id, set_mock_voting_power, setup_env, setup_env_with_token,
+        action, default_state, proposal_id, set_mock_voting_power, setup_env, setup_env_with_token,
         setup_governor_config, simple_proposal, store_proposal_with_quorum, stored_settings,
     },
     GovernorSettingsStorageKey, ProposalCore, ProposalState, ProposalStorageKey, VOTE_ABSTAIN,
@@ -53,11 +56,11 @@ fn quorum_change_does_not_affect_past_proposals() {
     set_mock_voting_power(&e, &token_address, 1000);
 
     let proposer = Address::generate(&e);
-    let (targets, functions, args, description) = simple_proposal(&e);
+    let (actions, description) = simple_proposal(&e);
 
     // Quorum is 100 (set by setup_governor_config at ledger 100).
     let pid = e.as_contract(&contract_address, || {
-        propose(&e, targets, functions, args, description, &proposer, &stored_settings(&e))
+        propose(&e, actions, description, &proposer, &stored_settings(&e))
     });
 
     // Advance to voting window and cast 150 votes (passes quorum of 100).
@@ -316,11 +319,11 @@ fn quorum_not_reached_for_nonexistent_proposal() {
 #[test]
 fn hash_proposal_is_deterministic() {
     let (e, _) = setup_env();
-    let (targets, functions, args, description) = simple_proposal(&e);
+    let (actions, description) = simple_proposal(&e);
     let desc_hash = e.crypto().keccak256(&description.to_bytes()).to_bytes();
 
-    let hash1 = hash_proposal(&e, &targets, &functions, &args, &desc_hash);
-    let hash2 = hash_proposal(&e, &targets, &functions, &args, &desc_hash);
+    let hash1 = hash_proposal(&e, &actions, &desc_hash);
+    let hash2 = hash_proposal(&e, &actions, &desc_hash);
 
     assert_eq!(hash1, hash2);
 }
@@ -328,15 +331,15 @@ fn hash_proposal_is_deterministic() {
 #[test]
 fn hash_proposal_differs_with_different_description() {
     let (e, _) = setup_env();
-    let (targets, functions, args, _) = simple_proposal(&e);
+    let (actions, _) = simple_proposal(&e);
 
     let desc1 = String::from_str(&e, "Proposal A");
     let desc2 = String::from_str(&e, "Proposal B");
     let hash1_bytes = e.crypto().keccak256(&desc1.to_bytes()).to_bytes();
     let hash2_bytes = e.crypto().keccak256(&desc2.to_bytes()).to_bytes();
 
-    let id1 = hash_proposal(&e, &targets, &functions, &args, &hash1_bytes);
-    let id2 = hash_proposal(&e, &targets, &functions, &args, &hash2_bytes);
+    let id1 = hash_proposal(&e, &actions, &hash1_bytes);
+    let id2 = hash_proposal(&e, &actions, &hash2_bytes);
 
     assert_ne!(id1, id2);
 }
@@ -346,14 +349,95 @@ fn hash_proposal_differs_with_different_targets() {
     let (e, _) = setup_env();
     let description = String::from_str(&e, "Test");
     let desc_hash = e.crypto().keccak256(&description.to_bytes()).to_bytes();
-    let functions = vec![&e, Symbol::new(&e, "do_something")];
-    let args: Vec<Vec<Val>> = vec![&e, vec![&e, 1u32.into_val(&e)]];
+    let args: Vec<Val> = vec![&e, 1u32.into_val(&e)];
 
-    let targets1 = vec![&e, Address::generate(&e)];
-    let targets2 = vec![&e, Address::generate(&e)];
+    let actions1 = vec![&e, action(&e, &Address::generate(&e), "do_something", args.clone())];
+    let actions2 = vec![&e, action(&e, &Address::generate(&e), "do_something", args)];
 
-    let id1 = hash_proposal(&e, &targets1, &functions, &args, &desc_hash);
-    let id2 = hash_proposal(&e, &targets2, &functions, &args, &desc_hash);
+    let id1 = hash_proposal(&e, &actions1, &desc_hash);
+    let id2 = hash_proposal(&e, &actions2, &desc_hash);
+
+    assert_ne!(id1, id2);
+}
+
+/// An auth entry for `contract.transfer(amount)`, with optional nested
+/// entries.
+fn entry(
+    e: &Env,
+    contract: &Address,
+    amount: i128,
+    sub_invocations: Vec<InvokerContractAuthEntry>,
+) -> InvokerContractAuthEntry {
+    InvokerContractAuthEntry::Contract(SubContractInvocation {
+        context: ContractContext {
+            contract: contract.clone(),
+            fn_name: Symbol::new(e, "transfer"),
+            args: vec![e, amount.into_val(e)],
+        },
+        sub_invocations,
+    })
+}
+
+#[test]
+fn hash_proposal_covers_auth_entries() {
+    let (e, _) = setup_env();
+    let desc_hash = e.crypto().keccak256(&String::from_str(&e, "Test").to_bytes()).to_bytes();
+    let target = Address::generate(&e);
+    let token = Address::generate(&e);
+    let with = |entries: Vec<InvokerContractAuthEntry>| {
+        let mut a = action(&e, &target, "deposit", vec![&e, 1u32.into_val(&e)]);
+        a.auth_entries = entries;
+        vec![&e, a]
+    };
+    let a = entry(&e, &token, 100, vec![&e]);
+    let b = entry(&e, &token, 200, vec![&e]);
+
+    let base = hash_proposal(&e, &with(vec![&e, a.clone(), b.clone()]), &desc_hash);
+    let variants = [
+        // An entry removed.
+        with(vec![&e, a.clone()]),
+        // An entry added.
+        with(vec![&e, a.clone(), b.clone(), b.clone()]),
+        // An argument changed.
+        with(vec![&e, entry(&e, &token, 101, vec![&e]), b.clone()]),
+        // Entries reordered.
+        with(vec![&e, b.clone(), a.clone()]),
+        // A nested entry added.
+        with(vec![&e, entry(&e, &token, 100, vec![&e, b.clone()]), b.clone()]),
+    ];
+    for actions in variants {
+        assert_ne!(hash_proposal(&e, &actions, &desc_hash), base);
+    }
+    // The same actions give the same ID.
+    assert_eq!(hash_proposal(&e, &with(vec![&e, a.clone(), b.clone()]), &desc_hash), base);
+}
+
+#[test]
+fn hash_proposal_matches_documented_layout() {
+    let (e, _) = setup_env();
+    let desc_hash = e.crypto().keccak256(&String::from_str(&e, "Test").to_bytes()).to_bytes();
+    let mut a = action(&e, &Address::generate(&e), "deposit", vec![&e, 1u32.into_val(&e)]);
+    a.auth_entries = vec![&e, entry(&e, &Address::generate(&e), 100, vec![&e])];
+    let actions = vec![&e, a];
+
+    // keccak256 of the XDR of the actions followed by the 32 raw bytes of the
+    // description hash, as the docs tell off-chain clients to compute it.
+    let mut data = Bytes::new(&e);
+    data.append(&actions.clone().to_xdr(&e));
+    data.append(&Bytes::from_array(&e, &desc_hash.to_array()));
+
+    assert_eq!(hash_proposal(&e, &actions, &desc_hash), e.crypto().keccak256(&data).to_bytes());
+}
+
+#[test]
+fn hash_proposal_covers_action_order() {
+    let (e, _) = setup_env();
+    let desc_hash = e.crypto().keccak256(&String::from_str(&e, "Test").to_bytes()).to_bytes();
+    let first = action(&e, &Address::generate(&e), "a", vec![&e]);
+    let second = action(&e, &Address::generate(&e), "b", vec![&e]);
+
+    let id1 = hash_proposal(&e, &vec![&e, first.clone(), second.clone()], &desc_hash);
+    let id2 = hash_proposal(&e, &vec![&e, second, first], &desc_hash);
 
     assert_ne!(id1, id2);
 }
@@ -413,10 +497,10 @@ fn outcome_pending_only_after_voting_ends_without_recorded_state() {
     set_mock_voting_power(&e, &token_address, 1000);
 
     let proposer = Address::generate(&e);
-    let (targets, functions, args, description) = simple_proposal(&e);
+    let (actions, description) = simple_proposal(&e);
 
     let pid = e.as_contract(&contract_address, || {
-        propose(&e, targets, functions, args, description, &proposer, &stored_settings(&e))
+        propose(&e, actions, description, &proposer, &stored_settings(&e))
     });
     let (snapshot, deadline) = e.as_contract(&contract_address, || {
         (get_proposal_snapshot(&e, &pid), get_proposal_deadline(&e, &pid))
@@ -461,10 +545,10 @@ fn proposal_transitions_to_active() {
     set_mock_voting_power(&e, &token_address, 1000);
 
     let proposer = Address::generate(&e);
-    let (targets, functions, args, description) = simple_proposal(&e);
+    let (actions, description) = simple_proposal(&e);
 
     let pid = e.as_contract(&contract_address, || {
-        propose(&e, targets, functions, args, description, &proposer, &stored_settings(&e))
+        propose(&e, actions, description, &proposer, &stored_settings(&e))
     });
 
     // Advance past voting delay (vote_snapshot). Voting opens after snapshot.
@@ -483,10 +567,10 @@ fn proposal_transitions_to_defeated_after_voting_period() {
     set_mock_voting_power(&e, &token_address, 1000);
 
     let proposer = Address::generate(&e);
-    let (targets, functions, args, description) = simple_proposal(&e);
+    let (actions, description) = simple_proposal(&e);
 
     let pid = e.as_contract(&contract_address, || {
-        propose(&e, targets, functions, args, description, &proposer, &stored_settings(&e))
+        propose(&e, actions, description, &proposer, &stored_settings(&e))
     });
 
     // Advance past deadline
@@ -505,10 +589,10 @@ fn proposal_pending_before_voting_starts() {
     set_mock_voting_power(&e, &token_address, 1000);
 
     let proposer = Address::generate(&e);
-    let (targets, functions, args, description) = simple_proposal(&e);
+    let (actions, description) = simple_proposal(&e);
 
     let pid = e.as_contract(&contract_address, || {
-        propose(&e, targets, functions, args, description, &proposer, &stored_settings(&e))
+        propose(&e, actions, description, &proposer, &stored_settings(&e))
     });
 
     // Still within voting delay
@@ -527,12 +611,12 @@ fn zero_voting_delay_opens_voting_on_the_next_ledger() {
     set_mock_voting_power(&e, &token_address, 1000);
 
     let proposer = Address::generate(&e);
-    let (targets, functions, args, description) = simple_proposal(&e);
+    let (actions, description) = simple_proposal(&e);
     let created_at = e.ledger().sequence();
 
     let pid = e.as_contract(&contract_address, || {
         set_voting_delay(&e, 0);
-        propose(&e, targets, functions, args, description, &proposer, &stored_settings(&e))
+        propose(&e, actions, description, &proposer, &stored_settings(&e))
     });
 
     e.as_contract(&contract_address, || {
@@ -570,11 +654,11 @@ fn zero_voting_period_leaves_proposal_unvotable() {
     set_mock_voting_power(&e, &token_address, 1000);
 
     let proposer = Address::generate(&e);
-    let (targets, functions, args, description) = simple_proposal(&e);
+    let (actions, description) = simple_proposal(&e);
 
     let pid = e.as_contract(&contract_address, || {
         e.storage().instance().set(&GovernorSettingsStorageKey::VotingPeriod, &0u32);
-        propose(&e, targets, functions, args, description, &proposer, &stored_settings(&e))
+        propose(&e, actions, description, &proposer, &stored_settings(&e))
     });
 
     e.as_contract(&contract_address, || {
@@ -592,7 +676,7 @@ fn zero_voting_period_leaves_proposal_unvotable() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4215)")]
+#[should_panic(expected = "Error(Contract, #4214)")]
 fn quorum_reached_fails_on_participation_overflow() {
     let (e, contract_address) = setup_env();
     let alice = Address::generate(&e);

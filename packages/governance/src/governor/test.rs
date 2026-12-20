@@ -1,7 +1,12 @@
+extern crate std;
+
 use soroban_sdk::{
+    auth::{ContractContext, InvokerContractAuthEntry, SubContractInvocation},
     contract, contractimpl, panic_with_error,
     testutils::{Address as _, Events, Ledger},
-    vec, Address, BytesN, Env, Event, IntoVal, String, Symbol, TryFromVal, Val, Vec,
+    vec,
+    xdr::{ScErrorCode, ScErrorType},
+    Address, BytesN, Env, Event, IntoVal, String, Symbol, TryFromVal, Val, Vec,
 };
 
 use crate::governor::{
@@ -9,9 +14,10 @@ use crate::governor::{
     get_proposal_snapshot, get_proposal_state, get_proposal_threshold, get_proposal_vote_counts,
     get_quorum, get_voting_delay, get_voting_period, has_voted, hash_proposal, outcome_pending,
     propose, queue, quorum_reached, set_name, set_proposal_threshold, set_quorum,
-    set_token_contract, set_version, set_voting_delay, set_voting_period, tally_succeeded,
-    Governor, GovernorError, GovernorQueries, GovernorSettings, ProposalCore, ProposalQueued,
-    ProposalSettings, ProposalState, ProposalStorageKey, VOTE_ABSTAIN, VOTE_AGAINST, VOTE_FOR,
+    set_token_contract, set_version, set_voting_delay, set_voting_period, tally_succeeded, Action,
+    Governor, GovernorError, GovernorQueries, GovernorSettings, ProposalCore, ProposalCreated,
+    ProposalQueued, ProposalSettings, ProposalState, ProposalStorageKey, VOTE_ABSTAIN,
+    VOTE_AGAINST, VOTE_FOR,
 };
 
 #[contract]
@@ -105,14 +111,22 @@ pub(crate) fn setup_governor_config(e: &Env, contract_address: &Address) {
     });
 }
 
+/// Builds an action without auth entries.
+pub(crate) fn action(e: &Env, target: &Address, function: &str, args: Vec<Val>) -> Action {
+    Action {
+        target: target.clone(),
+        function: Symbol::new(e, function),
+        args,
+        auth_entries: vec![e],
+    }
+}
+
 /// Creates a simple single-action proposal parameter set.
-pub(crate) fn simple_proposal(e: &Env) -> (Vec<Address>, Vec<Symbol>, Vec<Vec<Val>>, String) {
+pub(crate) fn simple_proposal(e: &Env) -> (Vec<Action>, String) {
     let target = Address::generate(e);
-    let targets = vec![e, target];
-    let functions = vec![e, Symbol::new(e, "do_something")];
-    let args: Vec<Vec<Val>> = vec![e, vec![e, 42u32.into_val(e)]];
+    let actions = vec![e, action(e, &target, "do_something", vec![e, 42u32.into_val(e)])];
     let description = String::from_str(e, "Test proposal");
-    (targets, functions, args, description)
+    (actions, description)
 }
 
 pub(crate) fn proposal_id(e: &Env, seed: u8) -> BytesN<32> {
@@ -263,7 +277,7 @@ fn multiple_for_votes_accumulate() {
 // ################## ERROR TESTS ##################
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4216)")]
+#[should_panic(expected = "Error(Contract, #4215)")]
 fn count_vote_fails_on_double_vote() {
     let (e, contract_address) = setup_env();
     let alice = Address::generate(&e);
@@ -276,7 +290,7 @@ fn count_vote_fails_on_double_vote() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4216)")]
+#[should_panic(expected = "Error(Contract, #4215)")]
 fn count_vote_fails_on_double_vote_different_type() {
     let (e, contract_address) = setup_env();
     let alice = Address::generate(&e);
@@ -290,7 +304,7 @@ fn count_vote_fails_on_double_vote_different_type() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4217)")]
+#[should_panic(expected = "Error(Contract, #4216)")]
 fn count_vote_fails_on_invalid_vote_type() {
     let (e, contract_address) = setup_env();
     let alice = Address::generate(&e);
@@ -302,7 +316,7 @@ fn count_vote_fails_on_invalid_vote_type() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4217)")]
+#[should_panic(expected = "Error(Contract, #4216)")]
 fn count_vote_fails_on_large_invalid_vote_type() {
     let (e, contract_address) = setup_env();
     let alice = Address::generate(&e);
@@ -314,7 +328,7 @@ fn count_vote_fails_on_large_invalid_vote_type() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4215)")]
+#[should_panic(expected = "Error(Contract, #4214)")]
 fn count_vote_overflow_for_votes() {
     let (e, contract_address) = setup_env();
     let alice = Address::generate(&e);
@@ -328,7 +342,7 @@ fn count_vote_overflow_for_votes() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4215)")]
+#[should_panic(expected = "Error(Contract, #4214)")]
 fn count_vote_overflow_against_votes() {
     let (e, contract_address) = setup_env();
     let alice = Address::generate(&e);
@@ -342,7 +356,7 @@ fn count_vote_overflow_against_votes() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4215)")]
+#[should_panic(expected = "Error(Contract, #4214)")]
 fn count_vote_overflow_abstain_votes() {
     let (e, contract_address) = setup_env();
     let alice = Address::generate(&e);
@@ -510,11 +524,10 @@ fn propose_creates_proposal_successfully() {
     set_mock_voting_power(&e, &token_address, 1000);
 
     let proposer = Address::generate(&e);
-    let (targets, functions, args, description) = simple_proposal(&e);
+    let (actions, description) = simple_proposal(&e);
 
     e.as_contract(&contract_address, || {
-        let pid =
-            propose(&e, targets, functions, args, description, &proposer, &stored_settings(&e));
+        let pid = propose(&e, actions, description, &proposer, &stored_settings(&e));
 
         // Proposal should exist and be in Pending state
         let state = default_state(&e, &pid);
@@ -532,12 +545,11 @@ fn propose_sets_correct_voting_schedule() {
     set_mock_voting_power(&e, &token_address, 1000);
 
     let proposer = Address::generate(&e);
-    let (targets, functions, args, description) = simple_proposal(&e);
+    let (actions, description) = simple_proposal(&e);
     let current_ledger = e.ledger().sequence();
 
     e.as_contract(&contract_address, || {
-        let pid =
-            propose(&e, targets, functions, args, description, &proposer, &stored_settings(&e));
+        let pid = propose(&e, actions, description, &proposer, &stored_settings(&e));
 
         // voting_delay = 10, voting_period = 100
         let snapshot = get_proposal_snapshot(&e, &pid);
@@ -554,10 +566,10 @@ fn propose_emits_proposal_created_event() {
     set_mock_voting_power(&e, &token_address, 1000);
 
     let proposer = Address::generate(&e);
-    let (targets, functions, args, description) = simple_proposal(&e);
+    let (actions, description) = simple_proposal(&e);
 
     e.as_contract(&contract_address, || {
-        propose(&e, targets, functions, args, description, &proposer, &stored_settings(&e));
+        propose(&e, actions, description, &proposer, &stored_settings(&e));
     });
 
     // At least one event should be emitted (ProposalCreated)
@@ -572,48 +584,28 @@ fn propose_fails_with_empty_proposal() {
     set_mock_voting_power(&e, &token_address, 1000);
 
     let proposer = Address::generate(&e);
-    let targets: Vec<Address> = vec![&e];
-    let functions: Vec<Symbol> = vec![&e];
-    let args: Vec<Vec<Val>> = vec![&e];
+    let actions: Vec<Action> = vec![&e];
     let description = String::from_str(&e, "Empty");
 
     e.as_contract(&contract_address, || {
-        propose(&e, targets, functions, args, description, &proposer, &stored_settings(&e));
+        propose(&e, actions, description, &proposer, &stored_settings(&e));
     });
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4204)")]
-fn propose_fails_with_mismatched_lengths() {
-    let (e, contract_address, token_address) = setup_env_with_token();
-    setup_governor_config(&e, &contract_address);
-    set_mock_voting_power(&e, &token_address, 1000);
-
-    let proposer = Address::generate(&e);
-    let targets = vec![&e, Address::generate(&e)];
-    let functions = vec![&e, Symbol::new(&e, "a"), Symbol::new(&e, "b")]; // 2 functions
-    let args: Vec<Vec<Val>> = vec![&e, vec![&e]]; // 1 args entry
-    let description = String::from_str(&e, "Mismatch");
-
-    e.as_contract(&contract_address, || {
-        propose(&e, targets, functions, args, description, &proposer, &stored_settings(&e));
-    });
-}
-
-#[test]
-#[should_panic(expected = "Error(Contract, #4221)")]
+#[should_panic(expected = "Error(Contract, #4220)")]
 fn propose_fails_with_description_too_long() {
     let (e, contract_address, token_address) = setup_env_with_token();
     setup_governor_config(&e, &contract_address);
     set_mock_voting_power(&e, &token_address, 1000);
 
     let proposer = Address::generate(&e);
-    let (targets, functions, args, _) = simple_proposal(&e);
+    let (actions, _) = simple_proposal(&e);
     // Create a description that exceeds MAX_DESCRIPTION_LENGTH (8192 bytes)
     let long_desc = String::from_str(&e, &"a".repeat(8193));
 
     e.as_contract(&contract_address, || {
-        propose(&e, targets, functions, args, long_desc, &proposer, &stored_settings(&e));
+        propose(&e, actions, long_desc, &proposer, &stored_settings(&e));
     });
 }
 
@@ -626,10 +618,10 @@ fn propose_fails_with_insufficient_voting_power() {
     set_mock_voting_power(&e, &token_address, 50);
 
     let proposer = Address::generate(&e);
-    let (targets, functions, args, description) = simple_proposal(&e);
+    let (actions, description) = simple_proposal(&e);
 
     e.as_contract(&contract_address, || {
-        propose(&e, targets, functions, args, description, &proposer, &stored_settings(&e));
+        propose(&e, actions, description, &proposer, &stored_settings(&e));
     });
 }
 
@@ -641,19 +633,11 @@ fn propose_fails_with_duplicate_proposal() {
     set_mock_voting_power(&e, &token_address, 1000);
 
     let proposer = Address::generate(&e);
-    let (targets, functions, args, description) = simple_proposal(&e);
+    let (actions, description) = simple_proposal(&e);
 
     e.as_contract(&contract_address, || {
-        propose(
-            &e,
-            targets.clone(),
-            functions.clone(),
-            args.clone(),
-            description.clone(),
-            &proposer,
-            &stored_settings(&e),
-        );
-        propose(&e, targets, functions, args, description, &proposer, &stored_settings(&e));
+        propose(&e, actions.clone(), description.clone(), &proposer, &stored_settings(&e));
+        propose(&e, actions, description, &proposer, &stored_settings(&e));
     });
 }
 
@@ -665,11 +649,10 @@ fn propose_with_exact_threshold() {
     set_mock_voting_power(&e, &token_address, 100);
 
     let proposer = Address::generate(&e);
-    let (targets, functions, args, description) = simple_proposal(&e);
+    let (actions, description) = simple_proposal(&e);
 
     e.as_contract(&contract_address, || {
-        let pid =
-            propose(&e, targets, functions, args, description, &proposer, &stored_settings(&e));
+        let pid = propose(&e, actions, description, &proposer, &stored_settings(&e));
         assert_eq!(default_state(&e, &pid), ProposalState::Pending);
     });
 }
@@ -683,10 +666,10 @@ fn propose_counts_votes_from_the_previous_ledger() {
     set_mock_voting_power_since(&e, &token_address, e.ledger().sequence() - 1);
 
     let proposer = Address::generate(&e);
-    let (targets, functions, args, description) = simple_proposal(&e);
+    let (actions, description) = simple_proposal(&e);
 
     e.as_contract(&contract_address, || {
-        propose(&e, targets, functions, args, description, &proposer, &stored_settings(&e));
+        propose(&e, actions, description, &proposer, &stored_settings(&e));
     });
 }
 
@@ -700,21 +683,21 @@ fn propose_ignores_votes_gained_in_the_same_ledger() {
     set_mock_voting_power_since(&e, &token_address, e.ledger().sequence());
 
     let proposer = Address::generate(&e);
-    let (targets, functions, args, description) = simple_proposal(&e);
+    let (actions, description) = simple_proposal(&e);
 
     e.as_contract(&contract_address, || {
-        propose(&e, targets, functions, args, description, &proposer, &stored_settings(&e));
+        propose(&e, actions, description, &proposer, &stored_settings(&e));
     });
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4215)")]
+#[should_panic(expected = "Error(Contract, #4214)")]
 fn propose_fails_on_voting_schedule_overflow() {
     let (e, contract_address, token_address) = setup_env_with_token();
     set_mock_voting_power(&e, &token_address, 1000);
 
     let proposer = Address::generate(&e);
-    let (targets, functions, args, description) = simple_proposal(&e);
+    let (actions, description) = simple_proposal(&e);
 
     e.as_contract(&contract_address, || {
         set_name(&e, String::from_str(&e, "TestGov"));
@@ -725,7 +708,7 @@ fn propose_fails_on_voting_schedule_overflow() {
         set_voting_delay(&e, u32::MAX);
         set_voting_period(&e, 100);
 
-        propose(&e, targets, functions, args, description, &proposer, &stored_settings(&e));
+        propose(&e, actions, description, &proposer, &stored_settings(&e));
     });
 }
 
@@ -738,10 +721,10 @@ fn cast_vote_returns_weight_when_active() {
     set_mock_voting_power(&e, &token_address, 1000);
 
     let proposer = Address::generate(&e);
-    let (targets, functions, args, description) = simple_proposal(&e);
+    let (actions, description) = simple_proposal(&e);
 
     let pid = e.as_contract(&contract_address, || {
-        propose(&e, targets, functions, args, description, &proposer, &stored_settings(&e))
+        propose(&e, actions, description, &proposer, &stored_settings(&e))
     });
 
     let snapshot = e.as_contract(&contract_address, || get_proposal_snapshot(&e, &pid));
@@ -756,17 +739,17 @@ fn cast_vote_returns_weight_when_active() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4205)")]
+#[should_panic(expected = "Error(Contract, #4204)")]
 fn cast_vote_fails_when_defeated() {
     let (e, contract_address, token_address) = setup_env_with_token();
     setup_governor_config(&e, &contract_address);
     set_mock_voting_power(&e, &token_address, 1000);
 
     let proposer = Address::generate(&e);
-    let (targets, functions, args, description) = simple_proposal(&e);
+    let (actions, description) = simple_proposal(&e);
 
     let pid = e.as_contract(&contract_address, || {
-        propose(&e, targets, functions, args, description, &proposer, &stored_settings(&e))
+        propose(&e, actions, description, &proposer, &stored_settings(&e))
     });
 
     let deadline = e.as_contract(&contract_address, || get_proposal_deadline(&e, &pid));
@@ -787,10 +770,10 @@ fn cast_vote_records_vote_and_returns_weight() {
 
     let proposer = Address::generate(&e);
     let voter = Address::generate(&e);
-    let (targets, functions, args, description) = simple_proposal(&e);
+    let (actions, description) = simple_proposal(&e);
 
     let pid = e.as_contract(&contract_address, || {
-        propose(&e, targets, functions, args, description, &proposer, &stored_settings(&e))
+        propose(&e, actions, description, &proposer, &stored_settings(&e))
     });
 
     // Advance to active
@@ -817,10 +800,10 @@ fn cast_vote_emits_event() {
 
     let proposer = Address::generate(&e);
     let voter = Address::generate(&e);
-    let (targets, functions, args, description) = simple_proposal(&e);
+    let (actions, description) = simple_proposal(&e);
 
     let pid = e.as_contract(&contract_address, || {
-        propose(&e, targets, functions, args, description, &proposer, &stored_settings(&e))
+        propose(&e, actions, description, &proposer, &stored_settings(&e))
     });
 
     let snapshot = e.as_contract(&contract_address, || get_proposal_snapshot(&e, &pid));
@@ -838,7 +821,7 @@ fn cast_vote_emits_event() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4205)")]
+#[should_panic(expected = "Error(Contract, #4204)")]
 fn cast_vote_fails_when_proposal_not_active() {
     let (e, contract_address, token_address) = setup_env_with_token();
     setup_governor_config(&e, &contract_address);
@@ -846,10 +829,10 @@ fn cast_vote_fails_when_proposal_not_active() {
 
     let proposer = Address::generate(&e);
     let voter = Address::generate(&e);
-    let (targets, functions, args, description) = simple_proposal(&e);
+    let (actions, description) = simple_proposal(&e);
 
     let pid = e.as_contract(&contract_address, || {
-        propose(&e, targets, functions, args, description, &proposer, &stored_settings(&e))
+        propose(&e, actions, description, &proposer, &stored_settings(&e))
     });
 
     // Don't advance — still Pending
@@ -860,7 +843,7 @@ fn cast_vote_fails_when_proposal_not_active() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4216)")]
+#[should_panic(expected = "Error(Contract, #4215)")]
 fn cast_vote_fails_on_double_vote() {
     let (e, contract_address, token_address) = setup_env_with_token();
     setup_governor_config(&e, &contract_address);
@@ -868,10 +851,10 @@ fn cast_vote_fails_on_double_vote() {
 
     let proposer = Address::generate(&e);
     let voter = Address::generate(&e);
-    let (targets, functions, args, description) = simple_proposal(&e);
+    let (actions, description) = simple_proposal(&e);
 
     let pid = e.as_contract(&contract_address, || {
-        propose(&e, targets, functions, args, description, &proposer, &stored_settings(&e))
+        propose(&e, actions, description, &proposer, &stored_settings(&e))
     });
 
     let snapshot = e.as_contract(&contract_address, || get_proposal_snapshot(&e, &pid));
@@ -893,10 +876,10 @@ fn cast_vote_multiple_voters() {
     let proposer = Address::generate(&e);
     let alice = Address::generate(&e);
     let bob = Address::generate(&e);
-    let (targets, functions, args, description) = simple_proposal(&e);
+    let (actions, description) = simple_proposal(&e);
 
     let pid = e.as_contract(&contract_address, || {
-        propose(&e, targets, functions, args, description, &proposer, &stored_settings(&e))
+        propose(&e, actions, description, &proposer, &stored_settings(&e))
     });
 
     let snapshot = e.as_contract(&contract_address, || get_proposal_snapshot(&e, &pid));
@@ -924,22 +907,14 @@ fn cancel_pending_proposal() {
     set_mock_voting_power(&e, &token_address, 1000);
 
     let proposer = Address::generate(&e);
-    let (targets, functions, args, description) = simple_proposal(&e);
+    let (actions, description) = simple_proposal(&e);
     let desc_hash = e.crypto().keccak256(&description.to_bytes()).to_bytes();
 
     e.as_contract(&contract_address, || {
-        let pid = propose(
-            &e,
-            targets.clone(),
-            functions.clone(),
-            args.clone(),
-            description,
-            &proposer,
-            &stored_settings(&e),
-        );
+        let pid = propose(&e, actions.clone(), description, &proposer, &stored_settings(&e));
         assert_eq!(default_state(&e, &pid), ProposalState::Pending);
 
-        let cancelled_pid = cancel(&e, targets, functions, args, &desc_hash);
+        let cancelled_pid = cancel(&e, actions, &desc_hash);
         assert_eq!(pid, cancelled_pid);
         assert_eq!(default_state(&e, &pid), ProposalState::Canceled);
     });
@@ -952,19 +927,11 @@ fn cancel_active_proposal() {
     set_mock_voting_power(&e, &token_address, 1000);
 
     let proposer = Address::generate(&e);
-    let (targets, functions, args, description) = simple_proposal(&e);
+    let (actions, description) = simple_proposal(&e);
     let desc_hash = e.crypto().keccak256(&description.to_bytes()).to_bytes();
 
     let pid = e.as_contract(&contract_address, || {
-        propose(
-            &e,
-            targets.clone(),
-            functions.clone(),
-            args.clone(),
-            description,
-            &proposer,
-            &stored_settings(&e),
-        )
+        propose(&e, actions.clone(), description, &proposer, &stored_settings(&e))
     });
 
     // Advance to active
@@ -973,7 +940,7 @@ fn cancel_active_proposal() {
 
     e.as_contract(&contract_address, || {
         assert_eq!(default_state(&e, &pid), ProposalState::Active);
-        cancel(&e, targets, functions, args, &desc_hash);
+        cancel(&e, actions, &desc_hash);
         assert_eq!(default_state(&e, &pid), ProposalState::Canceled);
     });
 }
@@ -985,19 +952,11 @@ fn cancel_defeated_proposal() {
     set_mock_voting_power(&e, &token_address, 1000);
 
     let proposer = Address::generate(&e);
-    let (targets, functions, args, description) = simple_proposal(&e);
+    let (actions, description) = simple_proposal(&e);
     let desc_hash = e.crypto().keccak256(&description.to_bytes()).to_bytes();
 
     let pid = e.as_contract(&contract_address, || {
-        propose(
-            &e,
-            targets.clone(),
-            functions.clone(),
-            args.clone(),
-            description,
-            &proposer,
-            &stored_settings(&e),
-        )
+        propose(&e, actions.clone(), description, &proposer, &stored_settings(&e))
     });
 
     // Advance past deadline to get Defeated
@@ -1006,35 +965,27 @@ fn cancel_defeated_proposal() {
 
     e.as_contract(&contract_address, || {
         assert_eq!(default_state(&e, &pid), ProposalState::Defeated);
-        cancel(&e, targets, functions, args, &desc_hash);
+        cancel(&e, actions, &desc_hash);
         assert_eq!(default_state(&e, &pid), ProposalState::Canceled);
     });
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4209)")]
+#[should_panic(expected = "Error(Contract, #4208)")]
 fn cancel_fails_when_already_canceled() {
     let (e, contract_address, token_address) = setup_env_with_token();
     setup_governor_config(&e, &contract_address);
     set_mock_voting_power(&e, &token_address, 1000);
 
     let proposer = Address::generate(&e);
-    let (targets, functions, args, description) = simple_proposal(&e);
+    let (actions, description) = simple_proposal(&e);
     let desc_hash = e.crypto().keccak256(&description.to_bytes()).to_bytes();
 
     e.as_contract(&contract_address, || {
-        propose(
-            &e,
-            targets.clone(),
-            functions.clone(),
-            args.clone(),
-            description,
-            &proposer,
-            &stored_settings(&e),
-        );
-        cancel(&e, targets.clone(), functions.clone(), args.clone(), &desc_hash);
+        propose(&e, actions.clone(), description, &proposer, &stored_settings(&e));
+        cancel(&e, actions.clone(), &desc_hash);
         // Second cancel should fail
-        cancel(&e, targets, functions, args, &desc_hash);
+        cancel(&e, actions, &desc_hash);
     });
 }
 
@@ -1043,12 +994,10 @@ fn cancel_fails_when_already_canceled() {
 fn cancel_fails_for_nonexistent_proposal() {
     let (e, contract_address) = setup_env();
     let desc_hash = BytesN::from_array(&e, &[0u8; 32]);
-    let targets: Vec<Address> = vec![&e, Address::generate(&e)];
-    let functions: Vec<Symbol> = vec![&e, Symbol::new(&e, "foo")];
-    let args: Vec<Vec<Val>> = vec![&e, vec![&e]];
+    let actions = vec![&e, action(&e, &Address::generate(&e), "foo", vec![&e])];
 
     e.as_contract(&contract_address, || {
-        cancel(&e, targets, functions, args, &desc_hash);
+        cancel(&e, actions, &desc_hash);
     });
 }
 
@@ -1059,20 +1008,12 @@ fn cancel_emits_event() {
     set_mock_voting_power(&e, &token_address, 1000);
 
     let proposer = Address::generate(&e);
-    let (targets, functions, args, description) = simple_proposal(&e);
+    let (actions, description) = simple_proposal(&e);
     let desc_hash = e.crypto().keccak256(&description.to_bytes()).to_bytes();
 
     e.as_contract(&contract_address, || {
-        propose(
-            &e,
-            targets.clone(),
-            functions.clone(),
-            args.clone(),
-            description,
-            &proposer,
-            &stored_settings(&e),
-        );
-        cancel(&e, targets, functions, args, &desc_hash);
+        propose(&e, actions.clone(), description, &proposer, &stored_settings(&e));
+        cancel(&e, actions, &desc_hash);
     });
 
     // At least 2 events: ProposalCreated + ProposalCancelled
@@ -1099,11 +1040,9 @@ impl TargetContract {
 fn create_executable_proposal(
     e: &Env,
     contract_address: &Address,
-) -> (BytesN<32>, BytesN<32>, Vec<Address>, Vec<Symbol>, Vec<Vec<Val>>) {
+) -> (BytesN<32>, BytesN<32>, Vec<Action>) {
     let target = e.register(TargetContract, ());
-    let targets = vec![e, target];
-    let functions = vec![e, Symbol::new(e, "do_something")];
-    let args: Vec<Vec<Val>> = vec![e, vec![e, 42u32.into_val(e)]];
+    let actions = vec![e, action(e, &target, "do_something", vec![e, 42u32.into_val(e)])];
     let description = String::from_str(e, "Executable proposal");
     let desc_hash = e.crypto().keccak256(&description.to_bytes()).to_bytes();
 
@@ -1112,15 +1051,7 @@ fn create_executable_proposal(
 
     // Propose (at ledger 100 → vote_start=110, vote_end=210)
     let pid = e.as_contract(contract_address, || {
-        propose(
-            e,
-            targets.clone(),
-            functions.clone(),
-            args.clone(),
-            description,
-            &proposer,
-            &stored_settings(e),
-        )
+        propose(e, actions.clone(), description, &proposer, &stored_settings(e))
     });
 
     // Advance into the voting window and cast a passing vote
@@ -1132,7 +1063,7 @@ fn create_executable_proposal(
     // Advance past vote_end so the proposal derives as Succeeded
     e.ledger().set_sequence_number(211);
 
-    (pid, desc_hash, targets, functions, args)
+    (pid, desc_hash, actions)
 }
 
 #[test]
@@ -1141,65 +1072,46 @@ fn execute_succeeded_proposal() {
     setup_governor_config(&e, &contract_address);
     set_mock_voting_power(&e, &token_address, 1000);
 
-    let (pid, desc_hash, targets, functions, args) =
-        create_executable_proposal(&e, &contract_address);
+    let (pid, desc_hash, actions) = create_executable_proposal(&e, &contract_address);
 
     e.as_contract(&contract_address, || {
-        let executed_pid =
-            execute(&e, targets, functions, args, &desc_hash, false, default_state(&e, &pid));
+        let executed_pid = execute(&e, actions, &desc_hash, false, default_state(&e, &pid));
         assert_eq!(executed_pid, pid);
         assert_eq!(default_state(&e, &pid), ProposalState::Executed);
     });
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4206)")]
+#[should_panic(expected = "Error(Contract, #4205)")]
 fn execute_fails_when_not_succeeded() {
     let (e, contract_address, token_address) = setup_env_with_token();
     setup_governor_config(&e, &contract_address);
     set_mock_voting_power(&e, &token_address, 1000);
 
     let proposer = Address::generate(&e);
-    let (targets, functions, args, description) = simple_proposal(&e);
+    let (actions, description) = simple_proposal(&e);
     let desc_hash = e.crypto().keccak256(&description.to_bytes()).to_bytes();
 
     e.as_contract(&contract_address, || {
-        let pid = propose(
-            &e,
-            targets.clone(),
-            functions.clone(),
-            args.clone(),
-            description,
-            &proposer,
-            &stored_settings(&e),
-        );
+        let pid = propose(&e, actions.clone(), description, &proposer, &stored_settings(&e));
         // Proposal is Pending, not Succeeded
-        execute(&e, targets, functions, args, &desc_hash, false, default_state(&e, &pid));
+        execute(&e, actions, &desc_hash, false, default_state(&e, &pid));
     });
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4208)")]
+#[should_panic(expected = "Error(Contract, #4207)")]
 fn execute_fails_when_already_executed() {
     let (e, contract_address, token_address) = setup_env_with_token();
     setup_governor_config(&e, &contract_address);
     set_mock_voting_power(&e, &token_address, 1000);
 
-    let (pid, desc_hash, targets, functions, args) =
-        create_executable_proposal(&e, &contract_address);
+    let (pid, desc_hash, actions) = create_executable_proposal(&e, &contract_address);
 
     e.as_contract(&contract_address, || {
-        execute(
-            &e,
-            targets.clone(),
-            functions.clone(),
-            args.clone(),
-            &desc_hash,
-            false,
-            default_state(&e, &pid),
-        );
+        execute(&e, actions.clone(), &desc_hash, false, default_state(&e, &pid));
         // Second execution should fail
-        execute(&e, targets, functions, args, &desc_hash, false, default_state(&e, &pid));
+        execute(&e, actions, &desc_hash, false, default_state(&e, &pid));
     });
 }
 
@@ -1209,11 +1121,10 @@ fn execute_emits_event() {
     setup_governor_config(&e, &contract_address);
     set_mock_voting_power(&e, &token_address, 1000);
 
-    let (pid, desc_hash, targets, functions, args) =
-        create_executable_proposal(&e, &contract_address);
+    let (pid, desc_hash, actions) = create_executable_proposal(&e, &contract_address);
 
     e.as_contract(&contract_address, || {
-        execute(&e, targets, functions, args, &desc_hash, false, default_state(&e, &pid));
+        execute(&e, actions, &desc_hash, false, default_state(&e, &pid));
     });
 
     // Verify that a ProposalExecuted event was emitted for our proposal.
@@ -1230,27 +1141,18 @@ fn execute_emits_event() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4209)")]
+#[should_panic(expected = "Error(Contract, #4208)")]
 fn cancel_fails_when_already_executed() {
     let (e, contract_address, token_address) = setup_env_with_token();
     setup_governor_config(&e, &contract_address);
     set_mock_voting_power(&e, &token_address, 1000);
 
-    let (pid, desc_hash, targets, functions, args) =
-        create_executable_proposal(&e, &contract_address);
+    let (pid, desc_hash, actions) = create_executable_proposal(&e, &contract_address);
 
     e.as_contract(&contract_address, || {
-        execute(
-            &e,
-            targets.clone(),
-            functions.clone(),
-            args.clone(),
-            &desc_hash,
-            false,
-            default_state(&e, &pid),
-        );
+        execute(&e, actions.clone(), &desc_hash, false, default_state(&e, &pid));
         // Cancel after execution should fail
-        cancel(&e, targets, functions, args, &desc_hash);
+        cancel(&e, actions, &desc_hash);
     });
 }
 
@@ -1259,12 +1161,10 @@ fn cancel_fails_when_already_executed() {
 fn execute_fails_for_nonexistent_proposal() {
     let (e, contract_address) = setup_env();
     let desc_hash = BytesN::from_array(&e, &[0u8; 32]);
-    let targets: Vec<Address> = vec![&e, Address::generate(&e)];
-    let functions: Vec<Symbol> = vec![&e, Symbol::new(&e, "foo")];
-    let args: Vec<Vec<Val>> = vec![&e, vec![&e]];
+    let actions = vec![&e, action(&e, &Address::generate(&e), "foo", vec![&e])];
 
     e.as_contract(&contract_address, || {
-        execute(&e, targets, functions, args, &desc_hash, false, ProposalState::Succeeded);
+        execute(&e, actions, &desc_hash, false, ProposalState::Succeeded);
     });
 }
 
@@ -1277,10 +1177,10 @@ fn full_proposal_lifecycle_pending_to_active_to_defeated() {
     set_mock_voting_power(&e, &token_address, 1000);
 
     let proposer = Address::generate(&e);
-    let (targets, functions, args, description) = simple_proposal(&e);
+    let (actions, description) = simple_proposal(&e);
 
     let pid = e.as_contract(&contract_address, || {
-        propose(&e, targets, functions, args, description, &proposer, &stored_settings(&e))
+        propose(&e, actions, description, &proposer, &stored_settings(&e))
     });
 
     // Phase 1: Pending
@@ -1309,8 +1209,7 @@ fn full_proposal_lifecycle_to_executed() {
     setup_governor_config(&e, &contract_address);
     set_mock_voting_power(&e, &token_address, 1000);
 
-    let (pid, desc_hash, targets, functions, args) =
-        create_executable_proposal(&e, &contract_address);
+    let (pid, desc_hash, actions) = create_executable_proposal(&e, &contract_address);
 
     // Should be Succeeded
     e.as_contract(&contract_address, || {
@@ -1319,7 +1218,7 @@ fn full_proposal_lifecycle_to_executed() {
 
     // Execute
     e.as_contract(&contract_address, || {
-        execute(&e, targets, functions, args, &desc_hash, false, default_state(&e, &pid));
+        execute(&e, actions, &desc_hash, false, default_state(&e, &pid));
         assert_eq!(default_state(&e, &pid), ProposalState::Executed);
     });
 }
@@ -1331,24 +1230,16 @@ fn full_proposal_lifecycle_to_canceled() {
     set_mock_voting_power(&e, &token_address, 1000);
 
     let proposer = Address::generate(&e);
-    let (targets, functions, args, description) = simple_proposal(&e);
+    let (actions, description) = simple_proposal(&e);
     let desc_hash = e.crypto().keccak256(&description.to_bytes()).to_bytes();
 
     let pid = e.as_contract(&contract_address, || {
-        propose(
-            &e,
-            targets.clone(),
-            functions.clone(),
-            args.clone(),
-            description,
-            &proposer,
-            &stored_settings(&e),
-        )
+        propose(&e, actions.clone(), description, &proposer, &stored_settings(&e))
     });
 
     // Cancel while pending
     e.as_contract(&contract_address, || {
-        cancel(&e, targets, functions, args, &desc_hash);
+        cancel(&e, actions, &desc_hash);
         assert_eq!(default_state(&e, &pid), ProposalState::Canceled);
     });
 }
@@ -1361,8 +1252,7 @@ fn queue_succeeded_proposal() {
     setup_governor_config(&e, &contract_address);
     set_mock_voting_power(&e, &token_address, 1000);
 
-    let (pid, desc_hash, targets, functions, args) =
-        create_executable_proposal(&e, &contract_address);
+    let (pid, desc_hash, actions) = create_executable_proposal(&e, &contract_address);
 
     // Verify it's Succeeded first
     e.as_contract(&contract_address, || {
@@ -1371,8 +1261,7 @@ fn queue_succeeded_proposal() {
 
     // Queue with queue_enabled = true
     e.as_contract(&contract_address, || {
-        let queued_pid =
-            queue(&e, targets, functions, args, &desc_hash, 500, default_state(&e, &pid));
+        let queued_pid = queue(&e, actions, &desc_hash, 500, default_state(&e, &pid));
         assert_eq!(queued_pid, pid);
         assert_eq!(default_state(&e, &pid), ProposalState::Queued);
     });
@@ -1384,12 +1273,11 @@ fn queue_emits_current_ledger_plus_delay_as_eta() {
     setup_governor_config(&e, &contract_address);
     set_mock_voting_power(&e, &token_address, 1000);
 
-    let (pid, desc_hash, targets, functions, args) =
-        create_executable_proposal(&e, &contract_address);
+    let (pid, desc_hash, actions) = create_executable_proposal(&e, &contract_address);
 
     e.as_contract(&contract_address, || {
         let eta = e.ledger().sequence() + 500;
-        queue(&e, targets, functions, args, &desc_hash, 500, default_state(&e, &pid));
+        queue(&e, actions, &desc_hash, 500, default_state(&e, &pid));
 
         let events = e.events().all();
         assert_eq!(events.events().len(), 1);
@@ -1406,11 +1294,10 @@ fn queue_eta_saturates_at_max_ledger() {
     setup_governor_config(&e, &contract_address);
     set_mock_voting_power(&e, &token_address, 1000);
 
-    let (pid, desc_hash, targets, functions, args) =
-        create_executable_proposal(&e, &contract_address);
+    let (pid, desc_hash, actions) = create_executable_proposal(&e, &contract_address);
 
     e.as_contract(&contract_address, || {
-        queue(&e, targets, functions, args, &desc_hash, u32::MAX, default_state(&e, &pid));
+        queue(&e, actions, &desc_hash, u32::MAX, default_state(&e, &pid));
 
         let events = e.events().all();
         assert_eq!(
@@ -1426,32 +1313,24 @@ fn queue_eta_saturates_at_max_ledger() {
 // at the integration level in the example contracts.
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4206)")]
+#[should_panic(expected = "Error(Contract, #4205)")]
 fn queue_fails_when_not_succeeded() {
     let (e, contract_address, token_address) = setup_env_with_token();
     setup_governor_config(&e, &contract_address);
     set_mock_voting_power(&e, &token_address, 1000);
 
     let proposer = Address::generate(&e);
-    let (targets, functions, args, description) = simple_proposal(&e);
+    let (actions, description) = simple_proposal(&e);
     let desc_hash = e.crypto().keccak256(&description.clone().to_bytes()).to_bytes();
 
     // Create proposal (stays Pending)
     let pid = e.as_contract(&contract_address, || {
-        propose(
-            &e,
-            targets.clone(),
-            functions.clone(),
-            args.clone(),
-            description,
-            &proposer,
-            &stored_settings(&e),
-        )
+        propose(&e, actions.clone(), description, &proposer, &stored_settings(&e))
     });
 
     // Trying to queue a Pending proposal should fail with ProposalNotSuccessful
     e.as_contract(&contract_address, || {
-        queue(&e, targets, functions, args, &desc_hash, 500, default_state(&e, &pid));
+        queue(&e, actions, &desc_hash, 500, default_state(&e, &pid));
     });
 }
 
@@ -1461,26 +1340,17 @@ fn full_proposal_lifecycle_with_queue() {
     setup_governor_config(&e, &contract_address);
     set_mock_voting_power(&e, &token_address, 1000);
 
-    let (pid, desc_hash, targets, functions, args) =
-        create_executable_proposal(&e, &contract_address);
+    let (pid, desc_hash, actions) = create_executable_proposal(&e, &contract_address);
 
     // Queue
     e.as_contract(&contract_address, || {
-        queue(
-            &e,
-            targets.clone(),
-            functions.clone(),
-            args.clone(),
-            &desc_hash,
-            500,
-            default_state(&e, &pid),
-        );
+        queue(&e, actions.clone(), &desc_hash, 500, default_state(&e, &pid));
         assert_eq!(default_state(&e, &pid), ProposalState::Queued);
     });
 
     // Execute with queue_enabled = true (requires Queued state)
     e.as_contract(&contract_address, || {
-        execute(&e, targets, functions, args, &desc_hash, true, default_state(&e, &pid));
+        execute(&e, actions, &desc_hash, true, default_state(&e, &pid));
         assert_eq!(default_state(&e, &pid), ProposalState::Executed);
     });
 }
@@ -1491,26 +1361,17 @@ fn cancel_queued_proposal() {
     setup_governor_config(&e, &contract_address);
     set_mock_voting_power(&e, &token_address, 1000);
 
-    let (pid, desc_hash, targets, functions, args) =
-        create_executable_proposal(&e, &contract_address);
+    let (pid, desc_hash, actions) = create_executable_proposal(&e, &contract_address);
 
     // Queue
     e.as_contract(&contract_address, || {
-        queue(
-            &e,
-            targets.clone(),
-            functions.clone(),
-            args.clone(),
-            &desc_hash,
-            500,
-            default_state(&e, &pid),
-        );
+        queue(&e, actions.clone(), &desc_hash, 500, default_state(&e, &pid));
         assert_eq!(default_state(&e, &pid), ProposalState::Queued);
     });
 
     // Cancel a queued proposal should work
     e.as_contract(&contract_address, || {
-        cancel(&e, targets, functions, args, &desc_hash);
+        cancel(&e, actions, &desc_hash);
         assert_eq!(default_state(&e, &pid), ProposalState::Canceled);
     });
 }
@@ -1548,9 +1409,7 @@ impl GovernorQueries for OverrideGovernor {}
 impl Governor for OverrideGovernor {
     fn execute(
         _e: &Env,
-        _targets: Vec<Address>,
-        _functions: Vec<Symbol>,
-        _args: Vec<Vec<Val>>,
+        _actions: Vec<Action>,
         _description_hash: BytesN<32>,
         _executor: Address,
     ) -> BytesN<32> {
@@ -1559,9 +1418,7 @@ impl Governor for OverrideGovernor {
 
     fn cancel(
         _e: &Env,
-        _targets: Vec<Address>,
-        _functions: Vec<Symbol>,
-        _args: Vec<Vec<Val>>,
+        _actions: Vec<Action>,
         _description_hash: BytesN<32>,
         _operator: Address,
     ) -> BytesN<32> {
@@ -1597,9 +1454,9 @@ fn setup_override_governor(
 fn propose_enforces_overridden_voting_schedule() {
     let (e, governor) = setup_override_governor(1000, true);
     let proposer = Address::generate(&e);
-    let (targets, functions, args, description) = simple_proposal(&e);
+    let (actions, description) = simple_proposal(&e);
 
-    let pid = governor.propose(&targets, &functions, &args, &description, &proposer);
+    let pid = governor.propose(&actions, &description, &proposer);
 
     let snapshot = governor.proposal_snapshot(&pid);
     assert_eq!(snapshot, 100 + OVERRIDDEN_VOTING_DELAY);
@@ -1612,18 +1469,18 @@ fn propose_enforces_overridden_threshold() {
     // 200 clears the stored threshold (100) but not the overridden one (500).
     let (e, governor) = setup_override_governor(200, true);
     let proposer = Address::generate(&e);
-    let (targets, functions, args, description) = simple_proposal(&e);
+    let (actions, description) = simple_proposal(&e);
 
-    governor.propose(&targets, &functions, &args, &description, &proposer);
+    governor.propose(&actions, &description, &proposer);
 }
 
 #[test]
 fn propose_with_overrides_needs_no_stored_config() {
     let (e, governor) = setup_override_governor(OVERRIDDEN_THRESHOLD, false);
     let proposer = Address::generate(&e);
-    let (targets, functions, args, description) = simple_proposal(&e);
+    let (actions, description) = simple_proposal(&e);
 
-    let pid = governor.propose(&targets, &functions, &args, &description, &proposer);
+    let pid = governor.propose(&actions, &description, &proposer);
 
     assert_eq!(governor.proposal_proposer(&pid), proposer);
     assert_eq!(governor.proposal_snapshot(&pid), 100 + OVERRIDDEN_VOTING_DELAY);
@@ -1644,14 +1501,12 @@ fn two_thirds_in_favor(e: &Env, proposal_id: &BytesN<32>) -> bool {
 /// `GovernorQueries::proposal_state`, as the `Governor::execute` docs advise.
 fn execute_with_reported_state<G: Governor>(
     e: &Env,
-    targets: Vec<Address>,
-    functions: Vec<Symbol>,
-    args: Vec<Vec<Val>>,
+    actions: Vec<Action>,
     description_hash: BytesN<32>,
 ) -> BytesN<32> {
-    let proposal_id = hash_proposal(e, &targets, &functions, &args, &description_hash);
+    let proposal_id = hash_proposal(e, &actions, &description_hash);
     let state = G::proposal_state(e, proposal_id);
-    execute(e, targets, functions, args, &description_hash, G::proposals_need_queuing(e), state)
+    execute(e, actions, &description_hash, G::proposals_need_queuing(e), state)
 }
 
 /// A governor with a two-thirds rule set through the `proposal_succeeded`
@@ -1678,20 +1533,16 @@ impl GovernorQueries for SucceededHookGovernor {
 impl Governor for SucceededHookGovernor {
     fn execute(
         e: &Env,
-        targets: Vec<Address>,
-        functions: Vec<Symbol>,
-        args: Vec<Vec<Val>>,
+        actions: Vec<Action>,
         description_hash: BytesN<32>,
         _executor: Address,
     ) -> BytesN<32> {
-        execute_with_reported_state::<Self>(e, targets, functions, args, description_hash)
+        execute_with_reported_state::<Self>(e, actions, description_hash)
     }
 
     fn cancel(
         _e: &Env,
-        _targets: Vec<Address>,
-        _functions: Vec<Symbol>,
-        _args: Vec<Vec<Val>>,
+        _actions: Vec<Action>,
         _description_hash: BytesN<32>,
         _operator: Address,
     ) -> BytesN<32> {
@@ -1721,20 +1572,16 @@ impl GovernorQueries for StateOverrideGovernor {
 impl Governor for StateOverrideGovernor {
     fn execute(
         e: &Env,
-        targets: Vec<Address>,
-        functions: Vec<Symbol>,
-        args: Vec<Vec<Val>>,
+        actions: Vec<Action>,
         description_hash: BytesN<32>,
         _executor: Address,
     ) -> BytesN<32> {
-        execute_with_reported_state::<Self>(e, targets, functions, args, description_hash)
+        execute_with_reported_state::<Self>(e, actions, description_hash)
     }
 
     fn cancel(
         _e: &Env,
-        _targets: Vec<Address>,
-        _functions: Vec<Symbol>,
-        _args: Vec<Vec<Val>>,
+        _actions: Vec<Action>,
         _description_hash: BytesN<32>,
         _operator: Address,
     ) -> BytesN<32> {
@@ -1746,9 +1593,7 @@ struct OutcomeSetup {
     e: Env,
     governor: Address,
     pid: BytesN<32>,
-    targets: Vec<Address>,
-    functions: Vec<Symbol>,
-    args: Vec<Vec<Val>>,
+    actions: Vec<Action>,
     desc_hash: BytesN<32>,
 }
 
@@ -1770,23 +1615,13 @@ fn setup_outcome(
     set_mock_voting_power(&e, &token_address, 1000);
 
     let target = e.register(TargetContract, ());
-    let targets = vec![&e, target];
-    let functions = vec![&e, Symbol::new(&e, "do_something")];
-    let args: Vec<Vec<Val>> = vec![&e, vec![&e, 42u32.into_val(&e)]];
+    let actions = vec![&e, action(&e, &target, "do_something", vec![&e, 42u32.into_val(&e)])];
     let description = String::from_str(&e, "Two-thirds proposal");
     let desc_hash = e.crypto().keccak256(&description.to_bytes()).to_bytes();
 
     let proposer = Address::generate(&e);
     let pid = e.as_contract(&governor, || {
-        propose(
-            &e,
-            targets.clone(),
-            functions.clone(),
-            args.clone(),
-            description,
-            &proposer,
-            &stored_settings(&e),
-        )
+        propose(&e, actions.clone(), description, &proposer, &stored_settings(&e))
     });
 
     let snapshot = e.as_contract(&governor, || get_proposal_snapshot(&e, &pid));
@@ -1798,11 +1633,11 @@ fn setup_outcome(
     let deadline = e.as_contract(&governor, || get_proposal_deadline(&e, &pid));
     e.ledger().set_sequence_number(deadline + 1);
 
-    OutcomeSetup { e, governor, pid, targets, functions, args, desc_hash }
+    OutcomeSetup { e, governor, pid, actions, desc_hash }
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4206)")]
+#[should_panic(expected = "Error(Contract, #4205)")]
 fn succeeded_hook_defeated_proposal_cannot_be_queued() {
     // 60 / 100 is a simple majority, but below two thirds.
     let s = setup_outcome(|e| e.register(SucceededHookGovernor, ()), 60, 40);
@@ -1810,7 +1645,7 @@ fn succeeded_hook_defeated_proposal_cannot_be_queued() {
 
     assert_eq!(governor.proposal_state(&s.pid), ProposalState::Defeated);
     let operator = Address::generate(&s.e);
-    governor.queue(&s.targets, &s.functions, &s.args, &s.desc_hash, &500, &operator);
+    governor.queue(&s.actions, &s.desc_hash, &500, &operator);
 }
 
 /// With only `abstain` votes, `for` and `against` are both 0, so the
@@ -1835,21 +1670,21 @@ fn succeeded_hook_succeeded_proposal_is_queued_and_executed() {
     let operator = Address::generate(&s.e);
 
     assert_eq!(governor.proposal_state(&s.pid), ProposalState::Succeeded);
-    governor.queue(&s.targets, &s.functions, &s.args, &s.desc_hash, &500, &operator);
+    governor.queue(&s.actions, &s.desc_hash, &500, &operator);
     assert_eq!(governor.proposal_state(&s.pid), ProposalState::Queued);
-    governor.execute(&s.targets, &s.functions, &s.args, &s.desc_hash, &operator);
+    governor.execute(&s.actions, &s.desc_hash, &operator);
     assert_eq!(governor.proposal_state(&s.pid), ProposalState::Executed);
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4206)")]
+#[should_panic(expected = "Error(Contract, #4205)")]
 fn proposal_state_override_defeated_proposal_cannot_be_executed() {
     let s = setup_outcome(|e| e.register(StateOverrideGovernor, ()), 60, 40);
     let governor = StateOverrideGovernorClient::new(&s.e, &s.governor);
 
     assert_eq!(governor.proposal_state(&s.pid), ProposalState::Defeated);
     let executor = Address::generate(&s.e);
-    governor.execute(&s.targets, &s.functions, &s.args, &s.desc_hash, &executor);
+    governor.execute(&s.actions, &s.desc_hash, &executor);
 }
 
 #[test]
@@ -1859,7 +1694,7 @@ fn proposal_state_override_succeeded_proposal_is_executed() {
 
     assert_eq!(governor.proposal_state(&s.pid), ProposalState::Succeeded);
     let executor = Address::generate(&s.e);
-    governor.execute(&s.targets, &s.functions, &s.args, &s.desc_hash, &executor);
+    governor.execute(&s.actions, &s.desc_hash, &executor);
     assert_eq!(governor.proposal_state(&s.pid), ProposalState::Executed);
 }
 
@@ -1878,9 +1713,7 @@ impl GovernorQueries for DefaultGovernor {}
 impl Governor for DefaultGovernor {
     fn execute(
         _e: &Env,
-        _targets: Vec<Address>,
-        _functions: Vec<Symbol>,
-        _args: Vec<Vec<Val>>,
+        _actions: Vec<Action>,
         _description_hash: BytesN<32>,
         _executor: Address,
     ) -> BytesN<32> {
@@ -1889,9 +1722,7 @@ impl Governor for DefaultGovernor {
 
     fn cancel(
         _e: &Env,
-        _targets: Vec<Address>,
-        _functions: Vec<Symbol>,
-        _args: Vec<Vec<Val>>,
+        _actions: Vec<Action>,
         _description_hash: BytesN<32>,
         _operator: Address,
     ) -> BytesN<32> {
@@ -1920,9 +1751,7 @@ impl GovernorQueries for QuorumOverrideGovernor {}
 impl Governor for QuorumOverrideGovernor {
     fn execute(
         _e: &Env,
-        _targets: Vec<Address>,
-        _functions: Vec<Symbol>,
-        _args: Vec<Vec<Val>>,
+        _actions: Vec<Action>,
         _description_hash: BytesN<32>,
         _executor: Address,
     ) -> BytesN<32> {
@@ -1931,9 +1760,7 @@ impl Governor for QuorumOverrideGovernor {
 
     fn cancel(
         _e: &Env,
-        _targets: Vec<Address>,
-        _functions: Vec<Symbol>,
-        _args: Vec<Vec<Val>>,
+        _actions: Vec<Action>,
         _description_hash: BytesN<32>,
         _operator: Address,
     ) -> BytesN<32> {
@@ -2003,9 +1830,7 @@ impl GovernorQueries for ForcedStateGovernor {
 impl Governor for ForcedStateGovernor {
     fn execute(
         _e: &Env,
-        _targets: Vec<Address>,
-        _functions: Vec<Symbol>,
-        _args: Vec<Vec<Val>>,
+        _actions: Vec<Action>,
         _description_hash: BytesN<32>,
         _executor: Address,
     ) -> BytesN<32> {
@@ -2014,9 +1839,7 @@ impl Governor for ForcedStateGovernor {
 
     fn cancel(
         _e: &Env,
-        _targets: Vec<Address>,
-        _functions: Vec<Symbol>,
-        _args: Vec<Vec<Val>>,
+        _actions: Vec<Action>,
         _description_hash: BytesN<32>,
         _operator: Address,
     ) -> BytesN<32> {
@@ -2031,7 +1854,7 @@ fn force_state(s: &OutcomeSetup, state: ProposalState) {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4205)")]
+#[should_panic(expected = "Error(Contract, #4204)")]
 fn cast_vote_rejected_when_reported_state_is_not_active() {
     let s = setup_outcome(|e| e.register(ForcedStateGovernor, ()), 0, 0);
     let governor = ForcedStateGovernorClient::new(&s.e, &s.governor);
@@ -2081,9 +1904,7 @@ impl GovernorQueries for FailingOutcomeGovernor {
 impl Governor for FailingOutcomeGovernor {
     fn execute(
         _e: &Env,
-        _targets: Vec<Address>,
-        _functions: Vec<Symbol>,
-        _args: Vec<Vec<Val>>,
+        _actions: Vec<Action>,
         _description_hash: BytesN<32>,
         _executor: Address,
     ) -> BytesN<32> {
@@ -2092,9 +1913,7 @@ impl Governor for FailingOutcomeGovernor {
 
     fn cancel(
         _e: &Env,
-        _targets: Vec<Address>,
-        _functions: Vec<Symbol>,
-        _args: Vec<Vec<Val>>,
+        _actions: Vec<Action>,
         _description_hash: BytesN<32>,
         _operator: Address,
     ) -> BytesN<32> {
@@ -2123,14 +1942,12 @@ fn failing_outcome_check_does_not_block_recorded_state() {
     let governor = FailingOutcomeGovernorClient::new(&s.e, &s.governor);
 
     // Voting has ended, but the recorded state takes precedence.
-    s.e.as_contract(&s.governor, || {
-        cancel(&s.e, s.targets.clone(), s.functions.clone(), s.args.clone(), &s.desc_hash)
-    });
+    s.e.as_contract(&s.governor, || cancel(&s.e, s.actions.clone(), &s.desc_hash));
     assert_eq!(governor.proposal_state(&s.pid), ProposalState::Canceled);
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4218)")]
+#[should_panic(expected = "Error(Contract, #4217)")]
 fn failing_outcome_check_fails_once_outcome_is_needed() {
     let s = setup_outcome(|e| e.register(FailingOutcomeGovernor, ()), 0, 0);
     let governor = FailingOutcomeGovernorClient::new(&s.e, &s.governor);
@@ -2161,20 +1978,16 @@ impl GovernorQueries for AllVotesQuorumGovernor {
 impl Governor for AllVotesQuorumGovernor {
     fn execute(
         e: &Env,
-        targets: Vec<Address>,
-        functions: Vec<Symbol>,
-        args: Vec<Vec<Val>>,
+        actions: Vec<Action>,
         description_hash: BytesN<32>,
         _executor: Address,
     ) -> BytesN<32> {
-        execute_with_reported_state::<Self>(e, targets, functions, args, description_hash)
+        execute_with_reported_state::<Self>(e, actions, description_hash)
     }
 
     fn cancel(
         _e: &Env,
-        _targets: Vec<Address>,
-        _functions: Vec<Symbol>,
-        _args: Vec<Vec<Val>>,
+        _actions: Vec<Action>,
         _description_hash: BytesN<32>,
         _operator: Address,
     ) -> BytesN<32> {
@@ -2191,7 +2004,7 @@ fn succeeded_hook_can_count_against_votes_toward_quorum() {
 
     assert_eq!(governor.proposal_state(&s.pid), ProposalState::Succeeded);
     let executor = Address::generate(&s.e);
-    governor.execute(&s.targets, &s.functions, &s.args, &s.desc_hash, &executor);
+    governor.execute(&s.actions, &s.desc_hash, &executor);
     assert_eq!(governor.proposal_state(&s.pid), ProposalState::Executed);
 
     // The same votes are `Defeated` under the default rule.
@@ -2199,6 +2012,657 @@ fn succeeded_hook_can_count_against_votes_toward_quorum() {
         let quorum = get_quorum(&s.e, get_proposal_snapshot(&s.e, &s.pid));
         assert!(!quorum_reached(&s.e, &s.pid, quorum));
     });
+}
+
+// ################## AUTH ENTRIES TESTS ##################
+
+/// A token stand-in: `transfer` requires the authorization of `from` and
+/// records what each recipient received.
+#[contract]
+struct MockAsset;
+
+#[contractimpl]
+impl MockAsset {
+    pub fn transfer(e: &Env, from: Address, to: Address, amount: i128) {
+        from.require_auth();
+        let received: i128 = e.storage().instance().get(&to).unwrap_or(0);
+        e.storage().instance().set(&to, &(received + amount));
+    }
+
+    pub fn received(e: &Env, account: Address) -> i128 {
+        e.storage().instance().get(&account).unwrap_or(0)
+    }
+}
+
+/// A vault stand-in: `pull` moves `amount` of `asset` from `from` to itself,
+/// `times` times. The transfer needs the authorization of `from` one level
+/// below the call to `pull`.
+#[contract]
+struct MockVault;
+
+#[contractimpl]
+impl MockVault {
+    pub fn pull(e: &Env, asset: Address, from: Address, amount: i128, times: u32) {
+        let client = MockAssetClient::new(e, &asset);
+        for _ in 0..times {
+            client.transfer(&from, &e.current_contract_address(), &amount);
+        }
+    }
+}
+
+/// A governor with open execution and no other customization.
+#[contract]
+struct OpenGovernor;
+
+#[contractimpl(contracttrait)]
+impl GovernorSettings for OpenGovernor {}
+
+#[contractimpl(contracttrait)]
+impl GovernorQueries for OpenGovernor {}
+
+#[contractimpl(contracttrait)]
+impl Governor for OpenGovernor {
+    fn execute(
+        e: &Env,
+        actions: Vec<Action>,
+        description_hash: BytesN<32>,
+        _executor: Address,
+    ) -> BytesN<32> {
+        let proposal_id = hash_proposal(e, &actions, &description_hash);
+        let state = Self::proposal_state(e, proposal_id);
+        execute(e, actions, &description_hash, false, state)
+    }
+
+    fn cancel(
+        _e: &Env,
+        _actions: Vec<Action>,
+        _description_hash: BytesN<32>,
+        _operator: Address,
+    ) -> BytesN<32> {
+        unimplemented!("not used in these tests")
+    }
+}
+
+struct AuthSetup<'a> {
+    e: Env,
+    governor: OpenGovernorClient<'a>,
+    asset: MockAssetClient<'a>,
+    vault: Address,
+}
+
+/// Registers an `OpenGovernor`, a `MockAsset` and a `MockVault`. No
+/// authorization is mocked: the governor's authorization comes only from its
+/// direct calls and its auth entries.
+fn setup_auth() -> AuthSetup<'static> {
+    let e = Env::default();
+    e.ledger().set_sequence_number(100);
+    let governor = e.register(OpenGovernor, ());
+    let votes = e.register(MockTokenContract, ());
+    e.as_contract(&governor, || set_token_contract(&e, &votes));
+    setup_governor_config(&e, &governor);
+    set_mock_voting_power(&e, &votes, 1000);
+    let asset = e.register(MockAsset, ());
+    let vault = e.register(MockVault, ());
+    AuthSetup {
+        governor: OpenGovernorClient::new(&e, &governor),
+        asset: MockAssetClient::new(&e, &asset),
+        vault,
+        e,
+    }
+}
+
+/// Proposes `actions`, votes them through and returns the proposal ID and the
+/// description hash, with the proposal in the `Succeeded` state.
+fn pass_proposal(s: &AuthSetup, actions: &Vec<Action>) -> (BytesN<32>, BytesN<32>) {
+    let e = &s.e;
+    let description = String::from_str(e, "Auth entries proposal");
+    let desc_hash = e.crypto().keccak256(&description.to_bytes()).to_bytes();
+    let proposer = Address::generate(e);
+    let pid = e.as_contract(&s.governor.address, || {
+        propose(e, actions.clone(), description, &proposer, &stored_settings(e))
+    });
+    e.ledger().set_sequence_number(111);
+    e.as_contract(&s.governor.address, || {
+        let voter = Address::generate(e);
+        cast_vote(e, &pid, VOTE_FOR, &String::from_str(e, ""), &voter, default_state(e, &pid));
+    });
+    e.ledger().set_sequence_number(211);
+    (pid, desc_hash)
+}
+
+/// The entry authorizing `asset.transfer(from, to, amount)` one level down.
+fn transfer_entry(
+    e: &Env,
+    asset: &Address,
+    from: &Address,
+    to: &Address,
+    amount: i128,
+) -> InvokerContractAuthEntry {
+    InvokerContractAuthEntry::Contract(SubContractInvocation {
+        context: ContractContext {
+            contract: asset.clone(),
+            fn_name: Symbol::new(e, "transfer"),
+            args: (from.clone(), to.clone(), amount).into_val(e),
+        },
+        sub_invocations: vec![e],
+    })
+}
+
+/// An action calling `vault.pull(asset, governor, amount, times)`.
+fn pull_action(
+    s: &AuthSetup,
+    amount: i128,
+    times: u32,
+    auth_entries: Vec<InvokerContractAuthEntry>,
+) -> Action {
+    let e = &s.e;
+    Action {
+        target: s.vault.clone(),
+        function: Symbol::new(e, "pull"),
+        args: (s.asset.address.clone(), s.governor.address.clone(), amount, times).into_val(e),
+        auth_entries,
+    }
+}
+
+/// The entry for one pull of `amount` from the governor into the vault.
+fn pull_entry(s: &AuthSetup, amount: i128) -> InvokerContractAuthEntry {
+    transfer_entry(&s.e, &s.asset.address, &s.governor.address, &s.vault, amount)
+}
+
+/// The error a client's `try_*` call returns when a nested call fails on
+/// authorization. The host reports `Error(Auth, InvalidAction)` where the
+/// check fails, but turns errors that are not contract errors into
+/// `Error(Context, InvalidAction)` when they leave a contract call. Tests that
+/// pin the authorization cause use `should_panic` instead.
+fn failed_call() -> soroban_sdk::Error {
+    soroban_sdk::Error::from_type_and_code(ScErrorType::Context, ScErrorCode::InvalidAction)
+}
+
+#[test]
+#[should_panic(expected = "Error(Auth, InvalidAction)")]
+fn execute_fails_for_deeper_call_without_auth_entries() {
+    let s = setup_auth();
+    let actions = vec![&s.e, pull_action(&s, 100, 1, vec![&s.e])];
+    let (_, desc_hash) = pass_proposal(&s, &actions);
+
+    s.governor.execute(&actions, &desc_hash, &Address::generate(&s.e));
+}
+
+#[test]
+fn failed_deeper_call_leaves_proposal_succeeded() {
+    let s = setup_auth();
+    let actions = vec![&s.e, pull_action(&s, 100, 1, vec![&s.e])];
+    let (pid, desc_hash) = pass_proposal(&s, &actions);
+
+    let result = s.governor.try_execute(&actions, &desc_hash, &Address::generate(&s.e));
+
+    assert_eq!(result.err().unwrap().unwrap(), failed_call());
+    assert_eq!(s.governor.proposal_state(&pid), ProposalState::Succeeded);
+    assert_eq!(s.asset.received(&s.vault), 0);
+}
+
+#[test]
+fn execute_authorizes_deeper_call_listed_in_auth_entries() {
+    let s = setup_auth();
+    let actions = vec![&s.e, pull_action(&s, 100, 1, vec![&s.e, pull_entry(&s, 100)])];
+    let (pid, desc_hash) = pass_proposal(&s, &actions);
+
+    s.governor.execute(&actions, &desc_hash, &Address::generate(&s.e));
+
+    assert_eq!(s.governor.proposal_state(&pid), ProposalState::Executed);
+    assert_eq!(s.asset.received(&s.vault), 100);
+}
+
+#[test]
+#[should_panic(expected = "Error(Auth, InvalidAction)")]
+fn execute_fails_when_deeper_call_amount_differs_from_entry() {
+    let s = setup_auth();
+    // Authorizes a pull of 99, but the vault pulls 100.
+    let actions = vec![&s.e, pull_action(&s, 100, 1, vec![&s.e, pull_entry(&s, 99)])];
+    let (_, desc_hash) = pass_proposal(&s, &actions);
+
+    s.governor.execute(&actions, &desc_hash, &Address::generate(&s.e));
+}
+
+#[test]
+#[should_panic(expected = "Error(Auth, InvalidAction)")]
+fn execute_fails_when_deeper_call_recipient_differs_from_entry() {
+    let s = setup_auth();
+    let other = Address::generate(&s.e);
+    let entry = transfer_entry(&s.e, &s.asset.address, &s.governor.address, &other, 100);
+    let actions = vec![&s.e, pull_action(&s, 100, 1, vec![&s.e, entry])];
+    let (_, desc_hash) = pass_proposal(&s, &actions);
+
+    s.governor.execute(&actions, &desc_hash, &Address::generate(&s.e));
+}
+
+#[test]
+#[should_panic(expected = "Error(Auth, InvalidAction)")]
+fn auth_entry_authorizes_only_one_call() {
+    let s = setup_auth();
+    // Two identical pulls, one entry: the second pull is not authorized.
+    let actions = vec![&s.e, pull_action(&s, 100, 2, vec![&s.e, pull_entry(&s, 100)])];
+    let (_, desc_hash) = pass_proposal(&s, &actions);
+
+    s.governor.execute(&actions, &desc_hash, &Address::generate(&s.e));
+}
+
+#[test]
+fn repeated_deeper_call_needs_entry_listed_per_call() {
+    let s = setup_auth();
+    let twice =
+        vec![&s.e, pull_action(&s, 100, 2, vec![&s.e, pull_entry(&s, 100), pull_entry(&s, 100)])];
+    let (pid, desc_hash) = pass_proposal(&s, &twice);
+    s.governor.execute(&twice, &desc_hash, &Address::generate(&s.e));
+    assert_eq!(s.governor.proposal_state(&pid), ProposalState::Executed);
+    assert_eq!(s.asset.received(&s.vault), 200);
+}
+
+#[test]
+fn unused_auth_entries_are_ignored() {
+    let s = setup_auth();
+    let target = s.e.register(TargetContract, ());
+    let mut unused = action(&s.e, &target, "do_something", vec![&s.e, 42u32.into_val(&s.e)]);
+    unused.auth_entries = vec![&s.e, pull_entry(&s, 100)];
+    let actions = vec![
+        &s.e,
+        // An action that makes no deeper call, with an entry.
+        unused,
+        // An action that uses one of its two entries.
+        pull_action(&s, 100, 1, vec![&s.e, pull_entry(&s, 100), pull_entry(&s, 7)]),
+    ];
+    let (pid, desc_hash) = pass_proposal(&s, &actions);
+
+    s.governor.execute(&actions, &desc_hash, &Address::generate(&s.e));
+
+    assert_eq!(s.governor.proposal_state(&pid), ProposalState::Executed);
+    assert_eq!(s.asset.received(&s.vault), 100);
+}
+
+#[test]
+#[should_panic(expected = "Error(Auth, InvalidAction)")]
+fn auth_entries_apply_only_to_their_action() {
+    let s = setup_auth();
+    let target = s.e.register(TargetContract, ());
+    let mut first = action(&s.e, &target, "do_something", vec![&s.e, 42u32.into_val(&s.e)]);
+    // Listed on the first action, which never uses it.
+    first.auth_entries = vec![&s.e, pull_entry(&s, 100)];
+    let actions = vec![&s.e, first, pull_action(&s, 100, 1, vec![&s.e])];
+    let (_, desc_hash) = pass_proposal(&s, &actions);
+
+    s.governor.execute(&actions, &desc_hash, &Address::generate(&s.e));
+}
+
+#[test]
+fn each_action_applies_its_own_auth_entries() {
+    let s = setup_auth();
+    let actions = vec![
+        &s.e,
+        pull_action(&s, 100, 1, vec![&s.e, pull_entry(&s, 100)]),
+        pull_action(&s, 30, 1, vec![&s.e, pull_entry(&s, 30)]),
+    ];
+    let (pid, desc_hash) = pass_proposal(&s, &actions);
+
+    s.governor.execute(&actions, &desc_hash, &Address::generate(&s.e));
+
+    assert_eq!(s.governor.proposal_state(&pid), ProposalState::Executed);
+    assert_eq!(s.asset.received(&s.vault), 130);
+}
+
+#[test]
+fn execute_failure_in_later_action_reverts_earlier_actions() {
+    let s = setup_auth();
+    let recipient = Address::generate(&s.e);
+    let direct_transfer = Action {
+        target: s.asset.address.clone(),
+        function: Symbol::new(&s.e, "transfer"),
+        args: (s.governor.address.clone(), recipient.clone(), 5_i128).into_val(&s.e),
+        auth_entries: vec![&s.e],
+    };
+    let actions = vec![&s.e, direct_transfer, pull_action(&s, 100, 1, vec![&s.e])];
+    let (pid, desc_hash) = pass_proposal(&s, &actions);
+
+    for _ in 0..2 {
+        let result = s.governor.try_execute(&actions, &desc_hash, &Address::generate(&s.e));
+        assert_eq!(result.err().unwrap().unwrap(), failed_call());
+        assert_eq!(s.asset.received(&recipient), 0);
+        assert_eq!(s.governor.proposal_state(&pid), ProposalState::Succeeded);
+    }
+}
+
+#[test]
+fn execute_fails_when_auth_entry_removed() {
+    let s = setup_auth();
+    let proposed = vec![&s.e, pull_action(&s, 100, 1, vec![&s.e, pull_entry(&s, 100)])];
+    let (_, desc_hash) = pass_proposal(&s, &proposed);
+
+    let without_entry = vec![&s.e, pull_action(&s, 100, 1, vec![&s.e])];
+    let result = s.governor.try_execute(&without_entry, &desc_hash, &Address::generate(&s.e));
+
+    assert_eq!(result, Err(Ok(GovernorError::ProposalNotFound.into())));
+}
+
+#[test]
+fn execute_fails_when_auth_entry_changed() {
+    let s = setup_auth();
+    let proposed = vec![&s.e, pull_action(&s, 100, 1, vec![&s.e, pull_entry(&s, 100)])];
+    let (_, desc_hash) = pass_proposal(&s, &proposed);
+
+    // Same call, but the entry lets the vault take more.
+    let changed = vec![&s.e, pull_action(&s, 100, 1, vec![&s.e, pull_entry(&s, 1_000)])];
+    let result = s.governor.try_execute(&changed, &desc_hash, &Address::generate(&s.e));
+    assert_eq!(result, Err(Ok(GovernorError::ProposalNotFound.into())));
+
+    // Same call, with an extra entry appended.
+    let extra =
+        vec![&s.e, pull_action(&s, 100, 1, vec![&s.e, pull_entry(&s, 100), pull_entry(&s, 100)])];
+    let result = s.governor.try_execute(&extra, &desc_hash, &Address::generate(&s.e));
+    assert_eq!(result, Err(Ok(GovernorError::ProposalNotFound.into())));
+}
+
+#[test]
+fn propose_emits_actions_with_auth_entries() {
+    let s = setup_auth();
+    let actions = vec![&s.e, pull_action(&s, 100, 1, vec![&s.e, pull_entry(&s, 100)])];
+    let description = String::from_str(&s.e, "Auth entries proposal");
+    let proposer = Address::generate(&s.e);
+
+    let pid = s.e.as_contract(&s.governor.address, || {
+        propose(&s.e, actions.clone(), description.clone(), &proposer, &stored_settings(&s.e))
+    });
+
+    let events = s.e.events().all();
+    assert_eq!(events.events().len(), 1);
+    let expected = ProposalCreated {
+        proposal_id: pid.clone(),
+        proposer,
+        actions: actions.clone(),
+        vote_snapshot: 110,
+        vote_end: 210,
+        description: description.clone(),
+    };
+    assert_eq!(events.events()[0], expected.to_xdr(&s.e, &s.governor.address));
+
+    // The ID can be recomputed from the event's fields alone.
+    let desc_hash = s.e.crypto().keccak256(&description.to_bytes()).to_bytes();
+    assert_eq!(hash_proposal(&s.e, &actions, &desc_hash), pid);
+}
+
+#[test]
+fn error_codes_are_contiguous() {
+    let codes = [
+        (GovernorError::ProposalNotFound, 4200),
+        (GovernorError::ProposalAlreadyExists, 4201),
+        (GovernorError::InsufficientProposerVotes, 4202),
+        (GovernorError::EmptyProposal, 4203),
+        (GovernorError::ProposalNotActive, 4204),
+        (GovernorError::ProposalNotSuccessful, 4205),
+        (GovernorError::ProposalNotQueued, 4206),
+        (GovernorError::ProposalAlreadyExecuted, 4207),
+        (GovernorError::ProposalNotCancellable, 4208),
+        (GovernorError::VotingDelayNotSet, 4209),
+        (GovernorError::VotingPeriodNotSet, 4210),
+        (GovernorError::ProposalThresholdNotSet, 4211),
+        (GovernorError::NameNotSet, 4212),
+        (GovernorError::VersionNotSet, 4213),
+        (GovernorError::MathOverflow, 4214),
+        (GovernorError::AlreadyVoted, 4215),
+        (GovernorError::InvalidVoteType, 4216),
+        (GovernorError::QuorumNotSet, 4217),
+        (GovernorError::TokenContractAlreadySet, 4218),
+        (GovernorError::TokenContractNotSet, 4219),
+        (GovernorError::DescriptionTooLong, 4220),
+        (GovernorError::QueueNotEnabled, 4221),
+        (GovernorError::InvalidVotingPeriod, 4222),
+        (GovernorError::TimelockNotSet, 4223),
+        (GovernorError::TimelockAlreadySet, 4224),
+        (GovernorError::UnauthorizedExecutor, 4225),
+        (GovernorError::UnauthorizedCanceller, 4226),
+    ];
+    for (error, code) in codes {
+        assert_eq!(error as u32, code);
+    }
+}
+
+#[test]
+fn action_debug_shows_auth_entry_count() {
+    let s = setup_auth();
+    let action = pull_action(&s, 100, 1, vec![&s.e, pull_entry(&s, 100), pull_entry(&s, 1)]);
+    let debug = std::format!("{action:?}");
+    assert!(debug.starts_with("Action { target: "));
+    assert!(debug.ends_with("auth_entries: 2 }"));
+}
+
+/// Calls `vault.pull(asset, from, amount, 1)`, so the transfer that needs
+/// `from`'s authorization happens two levels below the call to `route`.
+#[contract]
+struct MockRouter;
+
+#[contractimpl]
+impl MockRouter {
+    pub fn route(e: &Env, vault: Address, asset: Address, from: Address, amount: i128) {
+        MockVaultClient::new(e, &vault).pull(&asset, &from, &amount, &1);
+    }
+}
+
+/// A vault whose `pull_guarded` needs `from`'s authorization itself, and then
+/// transfers from `from`, which needs it again one level further down.
+#[contract]
+struct MockGuardedVault;
+
+#[contractimpl]
+impl MockGuardedVault {
+    pub fn pull_guarded(e: &Env, asset: Address, from: Address, amount: i128) {
+        from.require_auth();
+        MockAssetClient::new(e, &asset).transfer(&from, &e.current_contract_address(), &amount);
+    }
+}
+
+/// Calls `guarded_vault.pull_guarded(asset, from, amount)`, so both of the
+/// guarded vault's authorization checks happen below the call to `route`.
+#[contract]
+struct MockGuardedRouter;
+
+#[contractimpl]
+impl MockGuardedRouter {
+    pub fn route(e: &Env, guarded_vault: Address, asset: Address, from: Address, amount: i128) {
+        MockGuardedVaultClient::new(e, &guarded_vault).pull_guarded(&asset, &from, &amount);
+    }
+}
+
+#[test]
+fn get_proposal_id_matches_proposed_id() {
+    let s = setup_auth();
+    let actions = vec![&s.e, pull_action(&s, 100, 1, vec![&s.e, pull_entry(&s, 100)])];
+    let (pid, desc_hash) = pass_proposal(&s, &actions);
+
+    assert_eq!(s.governor.get_proposal_id(&actions, &desc_hash), pid);
+}
+
+#[test]
+fn deeper_call_two_levels_down_uses_top_level_entry() {
+    let s = setup_auth();
+    let router = s.e.register(MockRouter, ());
+    let route = Action {
+        target: router,
+        function: Symbol::new(&s.e, "route"),
+        args: (s.vault.clone(), s.asset.address.clone(), s.governor.address.clone(), 100_i128)
+            .into_val(&s.e),
+        // Only the transfer needs the governor's authorization, so it is the
+        // only entry, even though the router and the vault sit in between.
+        auth_entries: vec![&s.e, pull_entry(&s, 100)],
+    };
+    let actions = vec![&s.e, route];
+    let (pid, desc_hash) = pass_proposal(&s, &actions);
+
+    s.governor.execute(&actions, &desc_hash, &Address::generate(&s.e));
+
+    assert_eq!(s.governor.proposal_state(&pid), ProposalState::Executed);
+    assert_eq!(s.asset.received(&s.vault), 100);
+}
+
+/// The entry for `guarded_vault.pull_guarded(asset, governor, 100)`, with the
+/// transfer it makes nested inside when `nested` is `true`.
+fn pull_guarded_entry(
+    s: &AuthSetup,
+    guarded_vault: &Address,
+    nested: bool,
+) -> InvokerContractAuthEntry {
+    let e = &s.e;
+    let sub_invocations = if nested {
+        vec![e, transfer_entry(e, &s.asset.address, &s.governor.address, guarded_vault, 100)]
+    } else {
+        vec![e]
+    };
+    InvokerContractAuthEntry::Contract(SubContractInvocation {
+        context: ContractContext {
+            contract: guarded_vault.clone(),
+            fn_name: Symbol::new(e, "pull_guarded"),
+            args: (s.asset.address.clone(), s.governor.address.clone(), 100_i128).into_val(e),
+        },
+        sub_invocations,
+    })
+}
+
+/// An action calling `router.route(guarded_vault, asset, governor, 100)`.
+fn guarded_route_action(
+    s: &AuthSetup,
+    router: &Address,
+    guarded_vault: &Address,
+    auth_entries: Vec<InvokerContractAuthEntry>,
+) -> Action {
+    Action {
+        target: router.clone(),
+        function: Symbol::new(&s.e, "route"),
+        args: (
+            guarded_vault.clone(),
+            s.asset.address.clone(),
+            s.governor.address.clone(),
+            100_i128,
+        )
+            .into_val(&s.e),
+        auth_entries,
+    }
+}
+
+#[test]
+fn nested_auth_entry_authorizes_sub_invocation() {
+    let s = setup_auth();
+    let router = s.e.register(MockGuardedRouter, ());
+    let guarded_vault = s.e.register(MockGuardedVault, ());
+    let entry = pull_guarded_entry(&s, &guarded_vault, true);
+    let actions = vec![&s.e, guarded_route_action(&s, &router, &guarded_vault, vec![&s.e, entry])];
+    let (pid, desc_hash) = pass_proposal(&s, &actions);
+
+    s.governor.execute(&actions, &desc_hash, &Address::generate(&s.e));
+
+    assert_eq!(s.governor.proposal_state(&pid), ProposalState::Executed);
+    assert_eq!(s.asset.received(&guarded_vault), 100);
+}
+
+#[test]
+#[should_panic(expected = "Error(Auth, InvalidAction)")]
+fn auth_entry_without_nested_entry_fails_sub_invocation() {
+    let s = setup_auth();
+    let router = s.e.register(MockGuardedRouter, ());
+    let guarded_vault = s.e.register(MockGuardedVault, ());
+    // The entry covers `pull_guarded` but not the transfer inside it.
+    let entry = pull_guarded_entry(&s, &guarded_vault, false);
+    let actions = vec![&s.e, guarded_route_action(&s, &router, &guarded_vault, vec![&s.e, entry])];
+    let (_, desc_hash) = pass_proposal(&s, &actions);
+
+    s.governor.execute(&actions, &desc_hash, &Address::generate(&s.e));
+}
+
+#[test]
+#[should_panic(expected = "Error(Auth, InvalidAction)")]
+fn auth_entry_for_the_action_call_itself_is_not_used() {
+    let s = setup_auth();
+    let guarded_vault = s.e.register(MockGuardedVault, ());
+    // The governor calls `pull_guarded` directly, so that call is authorized
+    // without an entry and the entry naming it is never matched. The transfer
+    // nested inside the entry is then not authorized either; it would need its
+    // own top-level entry.
+    let args: Vec<Val> =
+        (s.asset.address.clone(), s.governor.address.clone(), 100_i128).into_val(&s.e);
+    let direct = Action {
+        target: guarded_vault.clone(),
+        function: Symbol::new(&s.e, "pull_guarded"),
+        args,
+        auth_entries: vec![&s.e, pull_guarded_entry(&s, &guarded_vault, true)],
+    };
+    let actions = vec![&s.e, direct];
+    let (_, desc_hash) = pass_proposal(&s, &actions);
+
+    s.governor.execute(&actions, &desc_hash, &Address::generate(&s.e));
+}
+
+#[test]
+fn action_call_needs_entries_only_for_deeper_calls() {
+    let s = setup_auth();
+    let guarded_vault = s.e.register(MockGuardedVault, ());
+    // Same direct call as above, listing only the transfer below it.
+    let entry = transfer_entry(&s.e, &s.asset.address, &s.governor.address, &guarded_vault, 100);
+    let direct = Action {
+        target: guarded_vault.clone(),
+        function: Symbol::new(&s.e, "pull_guarded"),
+        args: (s.asset.address.clone(), s.governor.address.clone(), 100_i128).into_val(&s.e),
+        auth_entries: vec![&s.e, entry],
+    };
+    let actions = vec![&s.e, direct];
+    let (pid, desc_hash) = pass_proposal(&s, &actions);
+
+    s.governor.execute(&actions, &desc_hash, &Address::generate(&s.e));
+
+    assert_eq!(s.governor.proposal_state(&pid), ProposalState::Executed);
+    assert_eq!(s.asset.received(&guarded_vault), 100);
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #4200)")] // GovernorError::ProposalNotFound
+fn queue_fails_when_auth_entry_changed() {
+    let s = setup_auth();
+    let proposed = vec![&s.e, pull_action(&s, 100, 1, vec![&s.e, pull_entry(&s, 100)])];
+    let (pid, desc_hash) = pass_proposal(&s, &proposed);
+    let changed = vec![&s.e, pull_action(&s, 100, 1, vec![&s.e, pull_entry(&s, 1_000)])];
+
+    s.e.as_contract(&s.governor.address, || {
+        queue(&s.e, changed, &desc_hash, 10, default_state(&s.e, &pid));
+    });
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #4200)")] // GovernorError::ProposalNotFound
+fn cancel_fails_when_auth_entry_changed() {
+    let s = setup_auth();
+    let proposed = vec![&s.e, pull_action(&s, 100, 1, vec![&s.e, pull_entry(&s, 100)])];
+    let (_, desc_hash) = pass_proposal(&s, &proposed);
+    let changed = vec![&s.e, pull_action(&s, 100, 1, vec![&s.e, pull_entry(&s, 1_000)])];
+
+    s.e.as_contract(&s.governor.address, || {
+        cancel(&s.e, changed, &desc_hash);
+    });
+}
+
+#[test]
+fn propose_allows_same_calls_with_different_auth_entries() {
+    let s = setup_auth();
+    let description = String::from_str(&s.e, "Same calls");
+    let small = vec![&s.e, pull_action(&s, 100, 1, vec![&s.e, pull_entry(&s, 100)])];
+    let large = vec![&s.e, pull_action(&s, 100, 1, vec![&s.e, pull_entry(&s, 1_000)])];
+
+    let (small_id, large_id) = s.e.as_contract(&s.governor.address, || {
+        let settings = stored_settings(&s.e);
+        let proposer = Address::generate(&s.e);
+        (
+            propose(&s.e, small, description.clone(), &proposer, &settings),
+            propose(&s.e, large, description.clone(), &proposer, &settings),
+        )
+    });
+
+    assert_ne!(small_id, large_id);
+    assert_eq!(s.governor.proposal_state(&small_id), ProposalState::Pending);
+    assert_eq!(s.governor.proposal_state(&large_id), ProposalState::Pending);
 }
 
 // ################## STORAGE KEY COMPATIBILITY TESTS ##################

@@ -5,7 +5,7 @@
 //! defined in [`crate::governor::queries::storage`], and the configuration
 //! under the keys in [`crate::governor::settings::storage`].
 
-use soroban_sdk::{panic_with_error, Address, BytesN, Env, String, Symbol, Val, Vec};
+use soroban_sdk::{panic_with_error, Address, BytesN, Env, String, Val, Vec};
 
 use crate::{
     governor::{
@@ -16,7 +16,7 @@ use crate::{
             ProposalCore, ProposalStorageKey, VOTE_ABSTAIN, VOTE_AGAINST, VOTE_FOR,
         },
         settings::storage::get_token_contract,
-        GovernorError, ProposalState, MAX_DESCRIPTION_LENGTH,
+        Action, GovernorError, ProposalState, MAX_DESCRIPTION_LENGTH,
     },
     votes::VotesClient,
 };
@@ -53,9 +53,8 @@ pub struct ProposalSettings {
 /// # Arguments
 ///
 /// * `e` - Access to the Soroban environment.
-/// * `targets` - The addresses of contracts to call.
-/// * `functions` - The function names to invoke on each target.
-/// * `args` - The arguments for each function call.
+/// * `actions` - The calls to make, with the deeper calls each may authorize
+///   (see [`Action`]).
 /// * `description` - A description of the proposal.
 /// * `proposer` - The address creating the proposal.
 /// * `settings` - The proposal threshold, voting delay and voting period to
@@ -65,8 +64,6 @@ pub struct ProposalSettings {
 ///
 /// * [`GovernorError::EmptyProposal`] - Occurs if the proposal contains no
 ///   actions.
-/// * [`GovernorError::InvalidProposalLength`] - Occurs if targets, functions,
-///   and args vectors have different lengths.
 /// * [`GovernorError::ProposalAlreadyExists`] - Occurs if a proposal with the
 ///   same parameters already exists.
 /// * [`GovernorError::InsufficientProposerVotes`] - Occurs if the proposer
@@ -82,20 +79,13 @@ pub struct ProposalSettings {
 /// function.
 pub fn propose(
     e: &Env,
-    targets: Vec<Address>,
-    functions: Vec<Symbol>,
-    args: Vec<Vec<Val>>,
+    actions: Vec<Action>,
     description: String,
     proposer: &Address,
     settings: &ProposalSettings,
 ) -> BytesN<32> {
-    // Validate proposal length
-    let targets_len = targets.len();
-    if targets_len == 0 {
+    if actions.is_empty() {
         panic_with_error!(e, GovernorError::EmptyProposal);
-    }
-    if targets_len != functions.len() || targets_len != args.len() {
-        panic_with_error!(e, GovernorError::InvalidProposalLength);
     }
 
     // Validate description length to prevent oversized events.
@@ -116,7 +106,7 @@ pub fn propose(
 
     // Compute proposal ID
     let description_hash = e.crypto().keccak256(&description.to_bytes()).to_bytes();
-    let proposal_id = hash_proposal(e, &targets, &functions, &args, &description_hash);
+    let proposal_id = hash_proposal(e, &actions, &description_hash);
 
     // Check proposal doesn't already exist
     if e.storage().persistent().has(&ProposalStorageKey::Proposal(proposal_id.clone())) {
@@ -145,9 +135,7 @@ pub fn propose(
         e,
         &proposal_id,
         proposer,
-        &targets,
-        &functions,
-        &args,
+        &actions,
         vote_snapshot,
         vote_end,
         &description,
@@ -293,9 +281,8 @@ pub fn count_vote(
 /// # Arguments
 ///
 /// * `e` - Access to the Soroban environment.
-/// * `targets` - The addresses of contracts to call.
-/// * `functions` - The function names to invoke on each target.
-/// * `args` - The arguments for each function call.
+/// * `actions` - The calls to make, with the deeper calls each may authorize
+///   (see [`Action`]).
 /// * `description_hash` - The hash of the proposal description.
 /// * `delay` - The number of ledgers to wait before execution, counted from the
 ///   current ledger. Only used to compute the emitted `eta`; not stored or
@@ -326,14 +313,12 @@ pub fn count_vote(
 /// outcome of the vote.
 pub fn queue(
     e: &Env,
-    targets: Vec<Address>,
-    functions: Vec<Symbol>,
-    args: Vec<Vec<Val>>,
+    actions: Vec<Action>,
     description_hash: &BytesN<32>,
     delay: u32,
     state: ProposalState,
 ) -> BytesN<32> {
-    let proposal_id = hash_proposal(e, &targets, &functions, &args, description_hash);
+    let proposal_id = hash_proposal(e, &actions, description_hash);
     let mut proposal = get_proposal_core(e, &proposal_id);
     if state != ProposalState::Succeeded {
         panic_with_error!(e, GovernorError::ProposalNotSuccessful);
@@ -352,12 +337,16 @@ pub fn queue(
 /// Executes a successful proposal and returns its unique identifier (proposal
 /// ID).
 ///
+/// The actions run in order. For each one, the governor first passes its
+/// [`Action::auth_entries`] to `Env::authorize_as_current_contract` (when
+/// there are any) and then calls its target. If any call fails, the whole
+/// execution fails and the proposal keeps its state.
+///
 /// # Arguments
 ///
 /// * `e` - Access to the Soroban environment.
-/// * `targets` - The addresses of contracts to call.
-/// * `functions` - The function names to invoke on each target.
-/// * `args` - The arguments for each function call.
+/// * `actions` - The calls to make, with the deeper calls each may authorize
+///   (see [`Action`]).
 /// * `description_hash` - The hash of the proposal description.
 /// * `queue_enabled` - Whether queueing is enabled (i.e., whether the proposal
 ///   must be in the `Queued` state to execute).
@@ -386,14 +375,12 @@ pub fn queue(
 /// outcome of the vote.
 pub fn execute(
     e: &Env,
-    targets: Vec<Address>,
-    functions: Vec<Symbol>,
-    args: Vec<Vec<Val>>,
+    actions: Vec<Action>,
     description_hash: &BytesN<32>,
     queue_enabled: bool,
     state: ProposalState,
 ) -> BytesN<32> {
-    let proposal_id = hash_proposal(e, &targets, &functions, &args, description_hash);
+    let proposal_id = hash_proposal(e, &actions, description_hash);
 
     // Get proposal and verify it exists
     let mut proposal = get_proposal_core(e, &proposal_id);
@@ -410,16 +397,14 @@ pub fn execute(
         panic_with_error!(e, GovernorError::ProposalNotSuccessful);
     }
 
-    // Execute each action
-    //
-    // `propose()` ensures the proposals in the storage are in the
-    // correct state, no further checks on the proposal integrity are needed.
-    // It should be safe to use `get_unchecked` here.
-    for i in 0..targets.len() {
-        let target = targets.get_unchecked(i);
-        let function = functions.get_unchecked(i);
-        let func_args = args.get_unchecked(i);
-        e.invoke_contract::<Val>(&target, &function, func_args);
+    // Execute each action. The host applies the auth entries only to the next
+    // contract call the governor makes, so nothing else may be called between
+    // authorizing them and calling the action's target.
+    for action in actions.iter() {
+        if !action.auth_entries.is_empty() {
+            e.authorize_as_current_contract(action.auth_entries);
+        }
+        e.invoke_contract::<Val>(&action.target, &action.function, action.args);
     }
 
     // Mark as executed
@@ -437,9 +422,8 @@ pub fn execute(
 /// # Arguments
 ///
 /// * `e` - Access to the Soroban environment.
-/// * `targets` - The addresses of contracts to call.
-/// * `functions` - The function names to invoke on each target.
-/// * `args` - The arguments for each function call.
+/// * `actions` - The calls to make, with the deeper calls each may authorize
+///   (see [`Action`]).
 /// * `description_hash` - The hash of the proposal description.
 ///
 /// # Errors
@@ -463,14 +447,8 @@ pub fn execute(
 /// [`crate::timelock::cancel_operation`] cannot be used for this: it acts on
 /// the storage of the contract that calls it, which is the governor, not the
 /// timelock.
-pub fn cancel(
-    e: &Env,
-    targets: Vec<Address>,
-    functions: Vec<Symbol>,
-    args: Vec<Vec<Val>>,
-    description_hash: &BytesN<32>,
-) -> BytesN<32> {
-    let proposal_id = hash_proposal(e, &targets, &functions, &args, description_hash);
+pub fn cancel(e: &Env, actions: Vec<Action>, description_hash: &BytesN<32>) -> BytesN<32> {
+    let proposal_id = hash_proposal(e, &actions, description_hash);
 
     // Get proposal and verify it exists
     let mut proposal = get_proposal_core(e, &proposal_id);

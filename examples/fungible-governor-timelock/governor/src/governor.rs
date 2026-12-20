@@ -1,11 +1,11 @@
 use soroban_sdk::{
     contract, contractimpl, panic_with_error, symbol_short, Address, BytesN, Env, String, Symbol,
-    Val, Vec,
+    Vec,
 };
 use stellar_access::access_control::{grant_role_no_auth, set_admin, AccessControl};
 use stellar_governance::governor::{
-    self as governor, timelock_control, Governor, GovernorError, GovernorQueries, GovernorSettings,
-    GovernorTimelockControl, ProposalState,
+    self as governor, timelock_control, Action, Governor, GovernorError, GovernorQueries,
+    GovernorSettings, GovernorTimelockControl, ProposalState,
 };
 use stellar_macros::only_role;
 
@@ -79,17 +79,14 @@ impl Governor for GovernorTimelockContract {
     #[only_role(operator, "queuer")]
     fn queue(
         e: &Env,
-        targets: Vec<Address>,
-        functions: Vec<Symbol>,
-        args: Vec<Vec<Val>>,
+        actions: Vec<Action>,
         description_hash: BytesN<32>,
         delay: u32,
         operator: Address,
     ) -> BytesN<32> {
-        let proposal_id =
-            governor::hash_proposal(e, &targets, &functions, &args, &description_hash);
+        let proposal_id = governor::hash_proposal(e, &actions, &description_hash);
         let state = Self::proposal_state(e, proposal_id);
-        timelock_control::queue(e, targets, functions, args, &description_hash, delay, state)
+        timelock_control::queue(e, actions, &description_hash, delay, state)
     }
 
     /// Executes a queued proposal by invoking the real target contracts.
@@ -97,36 +94,30 @@ impl Governor for GovernorTimelockContract {
     /// Only the timelock can execute, after the delay has elapsed.
     fn execute(
         e: &Env,
-        targets: Vec<Address>,
-        functions: Vec<Symbol>,
-        args: Vec<Vec<Val>>,
+        actions: Vec<Action>,
         description_hash: BytesN<32>,
         executor: Address,
     ) -> BytesN<32> {
-        let proposal_id =
-            governor::hash_proposal(e, &targets, &functions, &args, &description_hash);
+        let proposal_id = governor::hash_proposal(e, &actions, &description_hash);
         let state = Self::proposal_state(e, proposal_id);
-        timelock_control::execute(e, targets, functions, args, &description_hash, &executor, state)
+        timelock_control::execute(e, actions, &description_hash, &executor, state)
     }
 
     /// Restricted cancellation: only the original proposer can cancel. If the
     /// proposal is queued, its timelock operation is cancelled as well.
     fn cancel(
         e: &Env,
-        targets: Vec<Address>,
-        functions: Vec<Symbol>,
-        args: Vec<Vec<Val>>,
+        actions: Vec<Action>,
         description_hash: BytesN<32>,
         operator: Address,
     ) -> BytesN<32> {
-        let proposal_id =
-            governor::hash_proposal(e, &targets, &functions, &args, &description_hash);
+        let proposal_id = governor::hash_proposal(e, &actions, &description_hash);
         let proposer = governor::get_proposal_proposer(e, &proposal_id);
         if operator != proposer {
             panic_with_error!(e, GovernorError::UnauthorizedCanceller);
         }
         operator.require_auth();
 
-        timelock_control::cancel(e, targets, functions, args, &description_hash)
+        timelock_control::cancel(e, actions, &description_hash)
     }
 }

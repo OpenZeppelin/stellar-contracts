@@ -2,11 +2,21 @@ extern crate std;
 
 use fungible_governor_contract::{GovernorContract, GovernorContractClient};
 use soroban_sdk::{
+    auth::{
+        ContractContext, CreateContractWithConstructorHostFnContext, InvokerContractAuthEntry,
+        SubContractInvocation,
+    },
     contract, contractimpl, symbol_short,
     testutils::{Address as _, Ledger},
-    vec, Address, BytesN, Env, IntoVal, String, Symbol, Val, Vec,
+    vec,
+    xdr::{
+        InvokeContractArgs, ScAddress, ScErrorCode, ScErrorType, ScSymbol, ScVal,
+        SorobanAddressCredentials, SorobanAuthorizationEntry, SorobanAuthorizedFunction,
+        SorobanAuthorizedInvocation, SorobanCredentials, VecM,
+    },
+    Address, BytesN, ContractExecutable, Env, IntoVal, String, Symbol, Val, Vec,
 };
-use stellar_governance::governor::ProposalState;
+use stellar_governance::governor::{Action, ProposalState};
 
 use crate::{TokenContract, TokenContractClient};
 
@@ -74,17 +84,17 @@ fn mint_and_delegate(setup: &TestSetup, account: &Address, amount: i128) {
     setup.token.delegate(account, account);
 }
 
+/// Builds an action without auth entries.
+fn action(e: &Env, target: &Address, function: Symbol, args: Vec<Val>) -> Action {
+    Action { target: target.clone(), function, args, auth_entries: vec![e] }
+}
+
 /// Builds a proposal that calls `TargetContract::set_value(value)`.
-fn build_proposal(
-    e: &Env,
-    target: &Address,
-    value: u32,
-) -> (Vec<Address>, Vec<Symbol>, Vec<Vec<Val>>, String) {
-    let targets = vec![e, target.clone()];
-    let functions = vec![e, symbol_short!("set_value")];
-    let args: Vec<Vec<Val>> = vec![e, vec![e, value.into_val(e)]];
+fn build_proposal(e: &Env, target: &Address, value: u32) -> (Vec<Action>, String) {
+    let actions =
+        vec![e, action(e, target, symbol_short!("set_value"), vec![e, value.into_val(e)])];
     let description = String::from_str(e, "Set value proposal");
-    (targets, functions, args, description)
+    (actions, description)
 }
 
 /// Hashes the description to produce the description_hash used for
@@ -133,8 +143,8 @@ fn propose_and_query_state() {
     // Advance ledger so the checkpoint at ledger 100 is in the past
     s.e.ledger().set_sequence_number(200);
 
-    let (targets, functions, args, description) = build_proposal(&s.e, &s.target.address, 42);
-    let proposal_id = s.governor.propose(&targets, &functions, &args, &description, &proposer);
+    let (actions, description) = build_proposal(&s.e, &s.target.address, 42);
+    let proposal_id = s.governor.propose(&actions, &description, &proposer);
 
     // Proposal should be Pending
     assert_eq!(s.governor.proposal_state(&proposal_id), ProposalState::Pending);
@@ -162,9 +172,9 @@ fn full_governance_lifecycle() {
     // Advance to ledger 200 to propose
     s.e.ledger().set_sequence_number(200);
 
-    let (targets, functions, args, description) = build_proposal(&s.e, &s.target.address, 42);
+    let (actions, description) = build_proposal(&s.e, &s.target.address, 42);
     let desc_hash = description_hash(&s.e, &description);
-    let proposal_id = s.governor.propose(&targets, &functions, &args, &description, &proposer);
+    let proposal_id = s.governor.propose(&actions, &description, &proposer);
 
     // State: Pending
     assert_eq!(s.governor.proposal_state(&proposal_id), ProposalState::Pending);
@@ -188,7 +198,7 @@ fn full_governance_lifecycle() {
     assert_eq!(s.governor.proposal_state(&proposal_id), ProposalState::Succeeded);
 
     // Execute the proposal
-    s.governor.execute(&targets, &functions, &args, &desc_hash, &proposer);
+    s.governor.execute(&actions, &desc_hash, &proposer);
 
     // Verify target contract was updated
     assert_eq!(s.target.get_value(), 42);
@@ -208,8 +218,8 @@ fn proposal_defeated_when_quorum_not_reached() {
 
     s.e.ledger().set_sequence_number(200);
 
-    let (targets, functions, args, description) = build_proposal(&s.e, &s.target.address, 42);
-    let proposal_id = s.governor.propose(&targets, &functions, &args, &description, &proposer);
+    let (actions, description) = build_proposal(&s.e, &s.target.address, 42);
+    let proposal_id = s.governor.propose(&actions, &description, &proposer);
 
     // Advance to Active
     s.e.ledger().set_sequence_number(211);
@@ -235,8 +245,8 @@ fn proposal_defeated_when_against_votes_win() {
 
     s.e.ledger().set_sequence_number(200);
 
-    let (targets, functions, args, description) = build_proposal(&s.e, &s.target.address, 42);
-    let proposal_id = s.governor.propose(&targets, &functions, &args, &description, &proposer);
+    let (actions, description) = build_proposal(&s.e, &s.target.address, 42);
+    let proposal_id = s.governor.propose(&actions, &description, &proposer);
 
     s.e.ledger().set_sequence_number(211);
 
@@ -258,19 +268,19 @@ fn cancel_proposal() {
 
     s.e.ledger().set_sequence_number(200);
 
-    let (targets, functions, args, description) = build_proposal(&s.e, &s.target.address, 42);
+    let (actions, description) = build_proposal(&s.e, &s.target.address, 42);
     let desc_hash = description_hash(&s.e, &description);
-    let proposal_id = s.governor.propose(&targets, &functions, &args, &description, &proposer);
+    let proposal_id = s.governor.propose(&actions, &description, &proposer);
 
     // Cancel while Pending
-    s.governor.cancel(&targets, &functions, &args, &desc_hash, &proposer);
+    s.governor.cancel(&actions, &desc_hash, &proposer);
 
     // State: Canceled
     assert_eq!(s.governor.proposal_state(&proposal_id), ProposalState::Canceled);
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4227)")] // GovernorError::UnauthorizedCanceller
+#[should_panic(expected = "Error(Contract, #4226)")] // GovernorError::UnauthorizedCanceller
 fn cancel_fails_when_operator_is_not_proposer() {
     let s = setup();
     let proposer = Address::generate(&s.e);
@@ -280,15 +290,15 @@ fn cancel_fails_when_operator_is_not_proposer() {
 
     s.e.ledger().set_sequence_number(200);
 
-    let (targets, functions, args, description) = build_proposal(&s.e, &s.target.address, 42);
+    let (actions, description) = build_proposal(&s.e, &s.target.address, 42);
     let desc_hash = description_hash(&s.e, &description);
-    s.governor.propose(&targets, &functions, &args, &description, &proposer);
+    s.governor.propose(&actions, &description, &proposer);
 
-    s.governor.cancel(&targets, &functions, &args, &desc_hash, &other);
+    s.governor.cancel(&actions, &desc_hash, &other);
 }
 
 #[test]
-#[should_panic(expected = "#4206")]
+#[should_panic(expected = "#4205")]
 fn execute_fails_when_defeated() {
     let s = setup();
     let proposer = Address::generate(&s.e);
@@ -297,15 +307,15 @@ fn execute_fails_when_defeated() {
 
     s.e.ledger().set_sequence_number(200);
 
-    let (targets, functions, args, description) = build_proposal(&s.e, &s.target.address, 42);
+    let (actions, description) = build_proposal(&s.e, &s.target.address, 42);
     let desc_hash = description_hash(&s.e, &description);
-    s.governor.propose(&targets, &functions, &args, &description, &proposer);
+    s.governor.propose(&actions, &description, &proposer);
 
     // Advance past voting with no votes -> Defeated
     s.e.ledger().set_sequence_number(311);
 
     // Should panic with ProposalNotSuccessful = 4206
-    s.governor.execute(&targets, &functions, &args, &desc_hash, &proposer);
+    s.governor.execute(&actions, &desc_hash, &proposer);
 }
 
 #[test]
@@ -319,9 +329,9 @@ fn propose_fails_with_insufficient_voting_power() {
 
     s.e.ledger().set_sequence_number(200);
 
-    let (targets, functions, args, description) = build_proposal(&s.e, &s.target.address, 42);
+    let (actions, description) = build_proposal(&s.e, &s.target.address, 42);
     // Should panic with InsufficientProposerVotes = 4202
-    s.governor.propose(&targets, &functions, &args, &description, &proposer);
+    s.governor.propose(&actions, &description, &proposer);
 }
 
 #[test]
@@ -337,9 +347,9 @@ fn abstain_votes_count_toward_quorum() {
 
     s.e.ledger().set_sequence_number(200);
 
-    let (targets, functions, args, description) = build_proposal(&s.e, &s.target.address, 42);
+    let (actions, description) = build_proposal(&s.e, &s.target.address, 42);
     let desc_hash = description_hash(&s.e, &description);
-    let proposal_id = s.governor.propose(&targets, &functions, &args, &description, &proposer);
+    let proposal_id = s.governor.propose(&actions, &description, &proposer);
 
     s.e.ledger().set_sequence_number(211);
 
@@ -353,7 +363,7 @@ fn abstain_votes_count_toward_quorum() {
     assert_eq!(s.governor.proposal_state(&proposal_id), ProposalState::Succeeded);
 
     // Execute
-    s.governor.execute(&targets, &functions, &args, &desc_hash, &proposer);
+    s.governor.execute(&actions, &desc_hash, &proposer);
     assert_eq!(s.target.get_value(), 42);
 }
 
@@ -369,20 +379,17 @@ fn multiple_proposals() {
     s.e.ledger().set_sequence_number(200);
 
     // Create two different proposals
-    let (targets1, functions1, args1, desc1) = build_proposal(&s.e, &s.target.address, 42);
-    let (targets2, functions2, args2, desc2) = {
-        let targets = vec![&s.e, s.target.address.clone()];
-        let functions = vec![&s.e, symbol_short!("set_value")];
-        let args: Vec<Vec<Val>> = vec![&s.e, vec![&s.e, 99u32.into_val(&s.e)]];
-        let description = String::from_str(&s.e, "Set value to 99");
-        (targets, functions, args, description)
+    let (actions1, desc1) = build_proposal(&s.e, &s.target.address, 42);
+    let (actions2, desc2) = {
+        let (actions, _) = build_proposal(&s.e, &s.target.address, 99);
+        (actions, String::from_str(&s.e, "Set value to 99"))
     };
 
     let desc_hash1 = description_hash(&s.e, &desc1);
     let desc_hash2 = description_hash(&s.e, &desc2);
 
-    let proposal1 = s.governor.propose(&targets1, &functions1, &args1, &desc1, &proposer);
-    let proposal2 = s.governor.propose(&targets2, &functions2, &args2, &desc2, &proposer);
+    let proposal1 = s.governor.propose(&actions1, &desc1, &proposer);
+    let proposal2 = s.governor.propose(&actions2, &desc2, &proposer);
 
     assert_ne!(proposal1, proposal2);
 
@@ -402,11 +409,11 @@ fn multiple_proposals() {
     assert_eq!(s.governor.proposal_state(&proposal2), ProposalState::Defeated);
 
     // Execute proposal 1
-    s.governor.execute(&targets1, &functions1, &args1, &desc_hash1, &proposer);
+    s.governor.execute(&actions1, &desc_hash1, &proposer);
     assert_eq!(s.target.get_value(), 42);
 
     // Executing proposal 2 should fail
-    let result = s.governor.try_execute(&targets2, &functions2, &args2, &desc_hash2, &proposer);
+    let result = s.governor.try_execute(&actions2, &desc_hash2, &proposer);
     assert!(result.is_err());
 }
 
@@ -429,9 +436,9 @@ fn delegation_to_another_account() {
 
     s.e.ledger().set_sequence_number(200);
 
-    let (targets, functions, args, description) = build_proposal(&s.e, &s.target.address, 42);
+    let (actions, description) = build_proposal(&s.e, &s.target.address, 42);
     let desc_hash = description_hash(&s.e, &description);
-    let proposal_id = s.governor.propose(&targets, &functions, &args, &description, &proposer);
+    let proposal_id = s.governor.propose(&actions, &description, &proposer);
 
     s.e.ledger().set_sequence_number(211);
 
@@ -446,7 +453,7 @@ fn delegation_to_another_account() {
     s.e.ledger().set_sequence_number(311);
     assert_eq!(s.governor.proposal_state(&proposal_id), ProposalState::Succeeded);
 
-    s.governor.execute(&targets, &functions, &args, &desc_hash, &proposer);
+    s.governor.execute(&actions, &desc_hash, &proposer);
     assert_eq!(s.target.get_value(), 42);
 }
 
@@ -462,8 +469,8 @@ fn voting_power_snapshot_at_proposal_creation() {
     // Advance and propose at ledger 200
     s.e.ledger().set_sequence_number(200);
 
-    let (targets, functions, args, description) = build_proposal(&s.e, &s.target.address, 42);
-    let proposal_id = s.governor.propose(&targets, &functions, &args, &description, &proposer);
+    let (actions, description) = build_proposal(&s.e, &s.target.address, 42);
+    let proposal_id = s.governor.propose(&actions, &description, &proposer);
 
     // Advance to Active (past vote_snapshot 210)
     s.e.ledger().set_sequence_number(211);
@@ -480,7 +487,7 @@ fn voting_power_snapshot_at_proposal_creation() {
 }
 
 #[test]
-#[should_panic(expected = "#4205")]
+#[should_panic(expected = "#4204")]
 fn cannot_vote_before_voting_starts() {
     let s = setup();
     let proposer = Address::generate(&s.e);
@@ -491,8 +498,8 @@ fn cannot_vote_before_voting_starts() {
 
     s.e.ledger().set_sequence_number(200);
 
-    let (targets, functions, args, description) = build_proposal(&s.e, &s.target.address, 42);
-    let proposal_id = s.governor.propose(&targets, &functions, &args, &description, &proposer);
+    let (actions, description) = build_proposal(&s.e, &s.target.address, 42);
+    let proposal_id = s.governor.propose(&actions, &description, &proposer);
 
     // Try to vote while still Pending (ledger 200 <= vote_snapshot 210)
     // Should panic with ProposalNotActive = 4205
@@ -500,7 +507,7 @@ fn cannot_vote_before_voting_starts() {
 }
 
 #[test]
-#[should_panic(expected = "#4205")]
+#[should_panic(expected = "#4204")]
 fn cannot_vote_after_voting_ends() {
     let s = setup();
     let proposer = Address::generate(&s.e);
@@ -511,12 +518,228 @@ fn cannot_vote_after_voting_ends() {
 
     s.e.ledger().set_sequence_number(200);
 
-    let (targets, functions, args, description) = build_proposal(&s.e, &s.target.address, 42);
-    let proposal_id = s.governor.propose(&targets, &functions, &args, &description, &proposer);
+    let (actions, description) = build_proposal(&s.e, &s.target.address, 42);
+    let proposal_id = s.governor.propose(&actions, &description, &proposer);
 
     // Advance past voting end
     s.e.ledger().set_sequence_number(311);
 
     // Should panic with ProposalNotActive = 4205
     s.governor.cast_vote(&proposal_id, &1, &String::from_str(&s.e, ""), &voter);
+}
+
+// ==================== Auth Entries ====================
+
+/// A vault stand-in: `deposit` pulls `amount` of `token` from `from` into the
+/// vault. The pull is a transfer the vault makes, so `from` must authorize it
+/// one level below the call to `deposit`.
+#[contract]
+pub struct VaultContract;
+
+#[contractimpl]
+impl VaultContract {
+    pub fn deposit(e: &Env, token: Address, from: Address, amount: i128) {
+        TokenContractClient::new(e, &token).transfer(&from, e.current_contract_address(), &amount);
+    }
+}
+
+/// A factory stand-in: `deploy` deploys `wasm_hash` at the address derived
+/// from `deployer` and `salt`, so `deployer` must authorize the deployment.
+#[contract]
+pub struct FactoryContract;
+
+#[contractimpl]
+impl FactoryContract {
+    pub fn deploy(
+        e: &Env,
+        deployer: Address,
+        wasm_hash: BytesN<32>,
+        salt: BytesN<32>,
+        admin: Address,
+    ) -> Address {
+        e.deployer()
+            .with_address(deployer, salt)
+            .deploy_contract(ContractExecutable::Wasm(wasm_hash), (admin, DEPLOYED_SUPPLY))
+    }
+}
+
+/// The contract the factory deploys: a fungible token minting
+/// `initial_supply` to `admin` in its constructor.
+mod deployed {
+    soroban_sdk::contractimport!(file = "../../upgradeable/testdata/upgradeable_v1_example.wasm");
+}
+
+const DEPLOYED_SUPPLY: i128 = 1000;
+
+/// The error a client's `try_*` call returns when an authorization check fails
+/// inside the call. The host raises `Error(Auth, InvalidAction)` and reports
+/// it as `Error(Context, InvalidAction)` once it leaves the contract call.
+fn failed_auth() -> soroban_sdk::Error {
+    soroban_sdk::Error::from_type_and_code(ScErrorType::Context, ScErrorCode::InvalidAction)
+}
+
+/// Proposes `actions`, votes them through and returns the description hash,
+/// with the proposal in the `Succeeded` state.
+fn pass_proposal(s: &TestSetup, actions: &Vec<Action>) -> BytesN<32> {
+    let proposer = Address::generate(&s.e);
+    let voter = Address::generate(&s.e);
+    mint_and_delegate(s, &proposer, 200);
+    mint_and_delegate(s, &voter, 600);
+
+    s.e.ledger().set_sequence_number(200);
+    let description = String::from_str(&s.e, "Auth entries proposal");
+    let proposal_id = s.governor.propose(actions, &description, &proposer);
+    s.e.ledger().set_sequence_number(211);
+    s.governor.cast_vote(&proposal_id, &1, &String::from_str(&s.e, ""), &voter);
+    s.e.ledger().set_sequence_number(311);
+    assert_eq!(s.governor.proposal_state(&proposal_id), ProposalState::Succeeded);
+
+    description_hash(&s.e, &description)
+}
+
+/// An action calling `vault.deposit(token, governor, amount)`.
+fn deposit_action(
+    s: &TestSetup,
+    vault: &Address,
+    amount: i128,
+    auth_entries: Vec<InvokerContractAuthEntry>,
+) -> Action {
+    let args = (s.token.address.clone(), s.governor.address.clone(), amount).into_val(&s.e);
+    Action { auth_entries, ..action(&s.e, vault, Symbol::new(&s.e, "deposit"), args) }
+}
+
+/// The entry authorizing `token.transfer(governor, vault, amount)`.
+fn transfer_entry(s: &TestSetup, vault: &Address, amount: i128) -> InvokerContractAuthEntry {
+    InvokerContractAuthEntry::Contract(SubContractInvocation {
+        context: ContractContext {
+            contract: s.token.address.clone(),
+            fn_name: Symbol::new(&s.e, "transfer"),
+            args: (s.governor.address.clone(), vault.clone(), amount).into_val(&s.e),
+        },
+        sub_invocations: vec![&s.e],
+    })
+}
+
+#[test]
+fn vault_deposit_fails_without_auth_entries() {
+    let s = setup();
+    let vault = s.e.register(VaultContract, ());
+    s.token.mint(&s.governor.address, &1000);
+    let actions = vec![&s.e, deposit_action(&s, &vault, 400, vec![&s.e])];
+    let desc_hash = pass_proposal(&s, &actions);
+
+    // `mock_all_auths` is on, but it only covers authorization the governor
+    // gives as the direct caller, not the transfer the vault makes.
+    let result = s.governor.try_execute(&actions, &desc_hash, &Address::generate(&s.e));
+
+    assert_eq!(result.err().unwrap().unwrap(), failed_auth());
+    assert_eq!(s.token.balance(&s.governor.address), 1000);
+    assert_eq!(s.token.balance(&vault), 0);
+}
+
+#[test]
+fn vault_deposit_with_auth_entries_moves_exact_amount() {
+    let s = setup();
+    let vault = s.e.register(VaultContract, ());
+    s.token.mint(&s.governor.address, &1000);
+    let entry = transfer_entry(&s, &vault, 400);
+    let actions = vec![&s.e, deposit_action(&s, &vault, 400, vec![&s.e, entry])];
+    let desc_hash = pass_proposal(&s, &actions);
+
+    let proposal_id = s.governor.execute(&actions, &desc_hash, &Address::generate(&s.e));
+
+    assert_eq!(s.governor.proposal_state(&proposal_id), ProposalState::Executed);
+    assert_eq!(s.token.balance(&s.governor.address), 600);
+    assert_eq!(s.token.balance(&vault), 400);
+}
+
+#[test]
+fn governor_cannot_be_authorized_by_signature() {
+    let s = setup();
+    s.token.mint(&s.governor.address, &1000);
+    let attacker = Address::generate(&s.e);
+
+    // A transaction moving the governor's tokens directly, with an auth entry
+    // signed "for" the governor. The governor has no `__check_auth`, so no
+    // signature can stand in for it.
+    let args: std::vec::Vec<ScVal> =
+        std::vec![(&s.governor.address).into(), (&attacker).into(), ScVal::from(1000_i128),];
+    s.e.set_auths(&[SorobanAuthorizationEntry {
+        credentials: SorobanCredentials::Address(SorobanAddressCredentials {
+            address: ScAddress::from(&s.governor.address),
+            nonce: 1,
+            signature_expiration_ledger: s.e.ledger().sequence() + 100,
+            signature: ScVal::Void,
+        }),
+        root_invocation: SorobanAuthorizedInvocation {
+            function: SorobanAuthorizedFunction::ContractFn(InvokeContractArgs {
+                contract_address: ScAddress::from(&s.token.address),
+                function_name: ScSymbol("transfer".try_into().unwrap()),
+                args: VecM::try_from(args).unwrap(),
+            }),
+            sub_invocations: VecM::default(),
+        },
+    }]);
+
+    let result = s.token.try_transfer(&s.governor.address, &attacker, &1000);
+
+    assert_eq!(result.err().unwrap().unwrap(), failed_auth());
+    assert_eq!(s.token.balance(&s.governor.address), 1000);
+    assert_eq!(s.token.balance(&attacker), 0);
+}
+
+/// Builds the factory proposal deploying at the governor-derived address, and
+/// returns it with the address the deployment lands at.
+fn factory_proposal(
+    s: &TestSetup,
+    factory: &Address,
+    with_entry: bool,
+) -> (Vec<Action>, Address, Address) {
+    let wasm_hash = s.e.deployer().upload_contract_wasm(deployed::WASM);
+    let salt = BytesN::from_array(&s.e, &[7; 32]);
+    let admin = Address::generate(&s.e);
+    let args =
+        (s.governor.address.clone(), wasm_hash.clone(), salt.clone(), admin.clone()).into_val(&s.e);
+    let mut deploy = action(&s.e, factory, Symbol::new(&s.e, "deploy"), args);
+    if with_entry {
+        deploy.auth_entries = vec![
+            &s.e,
+            InvokerContractAuthEntry::CreateContractWithCtorHostFn(
+                CreateContractWithConstructorHostFnContext {
+                    executable: ContractExecutable::Wasm(wasm_hash),
+                    salt: salt.clone(),
+                    constructor_args: (admin.clone(), DEPLOYED_SUPPLY).into_val(&s.e),
+                },
+            ),
+        ];
+    }
+    let expected = s.e.deployer().with_address(s.governor.address.clone(), salt).deployed_address();
+    (vec![&s.e, deploy], expected, admin)
+}
+
+#[test]
+fn factory_deploy_fails_without_create_auth_entry() {
+    let s = setup();
+    let factory = s.e.register(FactoryContract, ());
+    let (actions, _, _) = factory_proposal(&s, &factory, false);
+    let desc_hash = pass_proposal(&s, &actions);
+
+    let result = s.governor.try_execute(&actions, &desc_hash, &Address::generate(&s.e));
+
+    assert_eq!(result.err().unwrap().unwrap(), failed_auth());
+}
+
+#[test]
+fn factory_deploy_with_create_auth_entry() {
+    let s = setup();
+    let factory = s.e.register(FactoryContract, ());
+    let (actions, expected, admin) = factory_proposal(&s, &factory, true);
+    let desc_hash = pass_proposal(&s, &actions);
+
+    let proposal_id = s.governor.execute(&actions, &desc_hash, &Address::generate(&s.e));
+
+    assert_eq!(s.governor.proposal_state(&proposal_id), ProposalState::Executed);
+    // The contract exists at the governor-derived address, constructed with
+    // the approved arguments.
+    assert_eq!(deployed::Client::new(&s.e, &expected).balance(&admin), DEPLOYED_SUPPLY);
 }

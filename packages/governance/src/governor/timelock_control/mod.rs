@@ -25,6 +25,9 @@
 //! targets see as the caller. Assets moved by proposals, and roles on target
 //! contracts, belong to the governor, not to the timelock. This differs from
 //! Solidity's `GovernorTimelockControl`, where the timelock calls the targets.
+//! For the same reason, the governor applies the actions'
+//! [`Action::auth_entries`](crate::governor::Action::auth_entries). The
+//! timelock only passes them on, as part of the arguments of the operation.
 //!
 //! The timelock operation ID is not stored. [`cancel`] computes it again from
 //! the proposal's parameters and the timelock address, which is set once with
