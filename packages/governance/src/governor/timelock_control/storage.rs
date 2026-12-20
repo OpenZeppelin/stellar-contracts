@@ -104,8 +104,7 @@ pub fn set_timelock(e: &Env, timelock: &Address) {
 ///
 /// # Errors
 ///
-/// * [`GovernorError::TimelockNotSet`] - Occurs if the timelock contract has
-///   not been set.
+/// * refer to [`get_timelock`] errors.
 /// * refer to [`crate::governor::queue`] errors.
 /// * refer to the timelock's `schedule` errors (e.g.
 ///   [`crate::timelock::TimelockError::InsufficientDelay`] or

@@ -914,7 +914,7 @@ fn cancelled_proposal_cannot_be_revived() {
             &s.p.functions,
             &s.p.args,
             &s.p.description_hash,
-            &(s.now() + MIN_DELAY),
+            &MIN_DELAY,
             &Address::generate(&s.e),
         )
         .is_err());

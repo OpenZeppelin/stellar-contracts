@@ -154,8 +154,8 @@ pub trait GovernorTimelockControl: Governor {
     ///   `OperationCancelled` event, confirmed with the timelock's
     ///   `get_operation_state` returning `Waiting` or `Ready`.
     ///
-    /// RPC nodes keep events only for a limited time, so an indexer is
-    /// needed for a complete history.
+    /// Many RPC nodes keep events only for a limited time, so a complete
+    /// history may need an indexer or an RPC node that keeps full history.
     ///
     /// # Arguments
     ///
