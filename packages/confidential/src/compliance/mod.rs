@@ -13,9 +13,9 @@
 //!    [`ConfidentialToken`].
 //! 2. [`ConfidentialCompliance`] — the admin-facing trait: freeze, unfreeze,
 //!    and configuration rotation.
-//! 3. [`ConfidentialClawback`] — the opt-in seizure trait. A deployment that
-//!    does not implement it keeps freeze and policy checks but has no seizure
-//!    capability.
+//! 3. [`ConfidentialClawback`] — the seizure trait, opt-in outside the
+//!    permissioned profile. A deployment that does not implement it keeps
+//!    freeze and policy checks but has no seizure capability.
 //! 4. [`Policy`] — the cross-contract interface for an external allowlist /
 //!    denylist / KYC / sanctions registry.
 //! 5. Storage helpers in [`storage`].
@@ -23,11 +23,12 @@
 //! ## Permissioned profile
 //!
 //! A regulated deployment wires [`PermissionedHooks`] instead of
-//! [`ComplianceHooks`] and implements [`ConfidentialPermissioned`]. The profile
-//! adds a designated auditor every account must bind to, an optional approver
-//! whose authorization deposits and transfers additionally require, and the
-//! recovery of a frozen account's whole balance into another account without
-//! revealing it. See `docs/compliance.md#permissioned-profile`.
+//! [`ComplianceHooks`] and implements [`ConfidentialClawback`] and
+//! [`ConfidentialPermissioned`]. The profile adds a designated auditor every
+//! account must bind to, an optional approver whose authorization deposits and
+//! transfers additionally require, and the recovery of a frozen account's whole
+//! balance into another account without revealing it. See
+//! `docs/compliance.md#permissioned-profile`.
 //!
 //! Deployments that never write a configuration pay one instance-storage read
 //! per operation: [`ComplianceHooks`] returns early when
@@ -188,7 +189,8 @@ pub trait ConfidentialCompliance: ConfidentialToken {
 // ################## CLAWBACK TRAIT ##################
 
 /// Opt-in seizure interface. A deployment that wants freeze and policy checks
-/// but no seizure capability does not implement this trait.
+/// but no seizure capability does not implement this trait;
+/// [`ConfidentialPermissioned`] requires it.
 ///
 /// Both methods follow the [`ConfidentialCompliance`] pattern: no default
 /// body, so the contract author supplies the access-control check. Both
@@ -309,7 +311,8 @@ pub trait ConfidentialClawback: ConfidentialCompliance {
     fn force_revoke_spender(e: &Env, account: Address, spender: Address, operator: Address);
 
     /// Returns the number of seizures and recoveries executed against
-    /// `account`, which the auditor binds into the next clawback proof.
+    /// `account`, which the auditor binds into the next clawback proof and
+    /// which the approval of the next recovery from it carries.
     ///
     /// # Arguments
     ///
@@ -329,11 +332,15 @@ pub trait ConfidentialClawback: ConfidentialCompliance {
 /// the contract's [`ConfidentialToken::Hooks`] must implement
 /// [`PermissionedHooksType`].
 ///
+/// The trait requires the clawback extension, [`ConfidentialClawback`]: every
+/// recovery approval carries the source's
+/// [`ConfidentialClawback::clawback_nonce`].
+///
 /// The implementor supplies the body of the admin entry point and thereby
 /// the access-control model, as for [`ConfidentialCompliance`].
 #[contracttrait]
 pub trait ConfidentialPermissioned:
-    ConfidentialCompliance + ConfidentialToken<Hooks: PermissionedHooksType>
+    ConfidentialClawback + ConfidentialToken<Hooks: PermissionedHooksType>
 {
     /// Sets the designated auditor and the approver. The designated auditor is
     /// fixed by the first call.
