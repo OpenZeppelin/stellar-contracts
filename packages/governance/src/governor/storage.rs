@@ -284,12 +284,11 @@ pub fn count_vote(
 /// (proposal ID).
 ///
 /// Transitions the proposal from [`ProposalState::Succeeded`] to
-/// [`ProposalState::Queued`]. The `eta` (estimated time of arrival) is
-/// emitted in the event for off-chain consumers but is **not enforced** by
-/// this function or by [`execute`]. Enforcement of the execution delay is
-/// the responsibility of the integration layer (e.g., a timelock contract).
-/// The `eta` is typically computed by the caller as
-/// `current_ledger + timelock_delay`.
+/// [`ProposalState::Queued`]. The resulting `eta` (the current ledger plus
+/// `delay`, saturating at `u32::MAX`) is emitted in the event for off-chain
+/// consumers but is **not enforced** by this function or by [`execute`].
+/// Enforcement of the execution delay is the responsibility of the
+/// integration layer (e.g., a timelock contract).
 ///
 /// # Arguments
 ///
@@ -298,8 +297,9 @@ pub fn count_vote(
 /// * `functions` - The function names to invoke on each target.
 /// * `args` - The arguments for each function call.
 /// * `description_hash` - The hash of the proposal description.
-/// * `eta` - The estimated ledger sequence for execution. Emitted in the event
-///   only; not stored or enforced by the governor.
+/// * `delay` - The number of ledgers to wait before execution, counted from the
+///   current ledger. Only used to compute the emitted `eta`; not stored or
+///   enforced by the governor.
 /// * `state` - The proposal's current state, as returned by
 ///   [`GovernorQueries::proposal_state`](crate::governor::GovernorQueries::proposal_state).
 ///
@@ -330,7 +330,7 @@ pub fn queue(
     functions: Vec<Symbol>,
     args: Vec<Vec<Val>>,
     description_hash: &BytesN<32>,
-    eta: u32,
+    delay: u32,
     state: ProposalState,
 ) -> BytesN<32> {
     let proposal_id = hash_proposal(e, &targets, &functions, &args, description_hash);
@@ -342,6 +342,8 @@ pub fn queue(
     proposal.state = ProposalState::Queued;
     e.storage().persistent().set(&ProposalStorageKey::Proposal(proposal_id.clone()), &proposal);
 
+    // The timelock computes its ready ledger the same way (saturating).
+    let eta = e.ledger().sequence().saturating_add(delay);
     emit_proposal_queued(e, &proposal_id, eta);
 
     proposal_id
@@ -452,13 +454,15 @@ pub fn execute(
 /// access controls to ensure that only authorized accounts can call this
 /// function.
 ///
-/// # Note
+/// # Notes
 ///
 /// This function only updates the governor-level proposal state. If the
-/// proposal has already been queued in an external timelock, the
-/// corresponding timelock operation must be cancelled separately (e.g. via
-/// [`crate::timelock::cancel_operation`])
-/// to prevent it from remaining executable through the timelock directly.
+/// proposal has already been queued in a timelock contract, the
+/// corresponding timelock operation must be cancelled in that contract as
+/// well. [`crate::governor::timelock_control::cancel`] does both. Note that
+/// [`crate::timelock::cancel_operation`] cannot be used for this: it acts on
+/// the storage of the contract that calls it, which is the governor, not the
+/// timelock.
 pub fn cancel(
     e: &Env,
     targets: Vec<Address>,
