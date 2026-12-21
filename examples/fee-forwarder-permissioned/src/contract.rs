@@ -115,8 +115,14 @@ impl FeeForwarder {
     }
 
     #[only_role(operator, "manager")]
-    pub fn sweep_tokens(e: &Env, token: Address, recipient: Address, operator: Address) -> i128 {
-        sweep_token(e, &token, &recipient)
+    pub fn sweep_tokens(
+        e: &Env,
+        token: Address,
+        recipient: Address,
+        amount: i128,
+        operator: Address,
+    ) {
+        sweep_token(e, &token, &recipient, amount);
     }
 }
 

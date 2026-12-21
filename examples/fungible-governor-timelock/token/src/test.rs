@@ -2,12 +2,13 @@ extern crate std;
 
 use governor_timelock_contract::{GovernorTimelockContract, GovernorTimelockContractClient};
 use soroban_sdk::{
+    auth::{Context, ContractContext},
     contract, contractimpl, symbol_short,
     testutils::{Address as _, Ledger},
     vec, Address, BytesN, Env, IntoVal, String, Symbol, Val, Vec,
 };
-use stellar_governance::governor::ProposalState;
-use timelock_controller_example::{TimelockController, TimelockControllerClient};
+use stellar_governance::{governor::ProposalState, timelock::TimelockError};
+use timelock_controller_example::{OperationMeta, TimelockController, TimelockControllerClient};
 
 use crate::{TokenContract, TokenContractClient};
 
@@ -45,6 +46,8 @@ struct TestSetup<'a> {
     governor: GovernorTimelockContractClient<'a>,
     timelock: TimelockControllerClient<'a>,
     target: TargetContractClient<'a>,
+    admin: Address,
+    queuer: Address,
 }
 
 fn setup() -> TestSetup<'static> {
@@ -56,6 +59,7 @@ fn setup() -> TestSetup<'static> {
 
     let owner = Address::generate(&e);
     let admin = Address::generate(&e);
+    let queuer = Address::generate(&e);
 
     // Token
     let token_address = e.register(TokenContract, (owner.clone(),));
@@ -80,6 +84,8 @@ fn setup() -> TestSetup<'static> {
             VOTING_PERIOD,
             PROPOSAL_THRESHOLD,
             QUORUM,
+            admin.clone(),
+            vec![&e, queuer.clone()],
         ),
     );
     let governor = GovernorTimelockContractClient::new(&e, &governor_address);
@@ -92,7 +98,7 @@ fn setup() -> TestSetup<'static> {
     let target_address = e.register(TargetContract, ());
     let target = TargetContractClient::new(&e, &target_address);
 
-    TestSetup { e, token, governor, timelock, target }
+    TestSetup { e, token, governor, timelock, target, admin, queuer }
 }
 
 /// Mints tokens to `account` and self-delegates so voting power is recorded.
@@ -166,9 +172,9 @@ fn full_governance_lifecycle_with_timelock() {
 
     // Queue: transitions governor to Queued, schedules governor.execute()
     // in the timelock.
-    let operator = Address::generate(&s.e);
+    let operator = s.queuer.clone();
     let eta = s.e.ledger().sequence() + TIMELOCK_MIN_DELAY;
-    s.governor.queue(&targets, &functions, &args, &desc_hash, &eta, &operator);
+    s.governor.queue(&targets, &functions, &args, &desc_hash, &TIMELOCK_MIN_DELAY, &operator);
     assert_eq!(s.governor.proposal_state(&proposal_id), ProposalState::Queued);
 
     // Target hasn't been called yet.
@@ -203,16 +209,15 @@ fn full_governance_lifecycle_with_timelock() {
 
 /// Executing before the timelock delay has elapsed should fail.
 #[test]
-#[should_panic]
+#[should_panic(expected = "Error(Contract, #4002)")] // TimelockError::InvalidOperationState
 fn execute_fails_before_timelock_delay() {
     let s = setup();
 
     let (_, desc_hash, targets, functions, args, _) = create_succeeded_proposal(&s);
 
     // Queue at ledger 311.
-    let operator = Address::generate(&s.e);
-    let eta = s.e.ledger().sequence() + TIMELOCK_MIN_DELAY;
-    s.governor.queue(&targets, &functions, &args, &desc_hash, &eta, &operator);
+    let operator = s.queuer.clone();
+    s.governor.queue(&targets, &functions, &args, &desc_hash, &TIMELOCK_MIN_DELAY, &operator);
 
     // Try to execute immediately (311 < eta 361) — timelock rejects.
     let execute_args: Vec<Val> =
@@ -242,21 +247,33 @@ fn execute_fails_without_queue() {
 
 /// Only the timelock can call execute.
 #[test]
-#[should_panic]
+#[should_panic(expected = "Error(Contract, #4226)")]
 fn execute_fails_when_caller_is_not_timelock() {
     let s = setup();
 
     let (_, desc_hash, targets, functions, args, _) = create_succeeded_proposal(&s);
 
-    let operator = Address::generate(&s.e);
+    let operator = s.queuer.clone();
     let eta = s.e.ledger().sequence() + TIMELOCK_MIN_DELAY;
-    s.governor.queue(&targets, &functions, &args, &desc_hash, &eta, &operator);
+    s.governor.queue(&targets, &functions, &args, &desc_hash, &TIMELOCK_MIN_DELAY, &operator);
 
     s.e.ledger().set_sequence_number(eta);
 
     // Try to execute as a random address, not the timelock.
     let random = Address::generate(&s.e);
     s.governor.execute(&targets, &functions, &args, &desc_hash, &random);
+}
+
+/// Only accounts with the `queuer` role can queue.
+#[test]
+#[should_panic(expected = "Error(Contract, #2000)")]
+fn queue_fails_when_operator_is_not_queuer() {
+    let s = setup();
+
+    let (_, desc_hash, targets, functions, args, _) = create_succeeded_proposal(&s);
+
+    let random = Address::generate(&s.e);
+    s.governor.queue(&targets, &functions, &args, &desc_hash, &TIMELOCK_MIN_DELAY, &random);
 }
 
 /// Queueing a non-Succeeded proposal should fail.
@@ -275,7 +292,7 @@ fn queue_fails_when_not_succeeded() {
     s.governor.propose(&targets, &functions, &args, &description, &proposer);
 
     // Try to queue while still Pending.
-    let operator = Address::generate(&s.e);
+    let operator = s.queuer.clone();
     s.governor.queue(&targets, &functions, &args, &desc_hash, &250, &operator);
 }
 
@@ -288,12 +305,216 @@ fn cancel_queued_proposal() {
         create_succeeded_proposal(&s);
 
     // Queue.
-    let operator = Address::generate(&s.e);
-    let eta = s.e.ledger().sequence() + TIMELOCK_MIN_DELAY;
-    s.governor.queue(&targets, &functions, &args, &desc_hash, &eta, &operator);
+    let operator = s.queuer.clone();
+    s.governor.queue(&targets, &functions, &args, &desc_hash, &TIMELOCK_MIN_DELAY, &operator);
     assert_eq!(s.governor.proposal_state(&proposal_id), ProposalState::Queued);
 
     // Cancel at governor level.
     s.governor.cancel(&targets, &functions, &args, &desc_hash, &proposer);
     assert_eq!(s.governor.proposal_state(&proposal_id), ProposalState::Canceled);
+}
+
+/// The `execute` arguments of the timelock operation scheduled for a proposal.
+fn callback_args(
+    s: &TestSetup,
+    targets: &Vec<Address>,
+    functions: &Vec<Symbol>,
+    args: &Vec<Vec<Val>>,
+    desc_hash: &BytesN<32>,
+) -> Vec<Val> {
+    (
+        targets.clone(),
+        functions.clone(),
+        args.clone(),
+        desc_hash.clone(),
+        s.timelock.address.clone(),
+    )
+        .into_val(&s.e)
+}
+
+/// Calling the governor's `execute` directly with the timelock as `executor`
+/// fails: the timelock did not make the call, so its authorization is missing.
+#[test]
+#[should_panic(expected = "Error(Auth, InvalidAction)")]
+fn execute_fails_when_called_directly_with_timelock_executor() {
+    let s = setup();
+
+    let (_, desc_hash, targets, functions, args, _) = create_succeeded_proposal(&s);
+    let eta = s.e.ledger().sequence() + TIMELOCK_MIN_DELAY;
+    s.governor.queue(&targets, &functions, &args, &desc_hash, &TIMELOCK_MIN_DELAY, &s.queuer);
+    s.e.ledger().set_sequence_number(eta);
+
+    s.e.set_auths(&[]);
+    s.governor.execute(&targets, &functions, &args, &desc_hash, &s.timelock.address);
+}
+
+/// Queueing fails, and changes nothing, when the governor is not a proposer
+/// on the timelock.
+#[test]
+fn queue_fails_when_governor_is_not_proposer() {
+    let s = setup();
+    s.timelock.revoke_role(&s.governor.address, &Symbol::new(&s.e, "proposer"), &s.admin);
+
+    let (proposal_id, desc_hash, targets, functions, args, _) = create_succeeded_proposal(&s);
+    let result = s.governor.try_queue(
+        &targets,
+        &functions,
+        &args,
+        &desc_hash,
+        &TIMELOCK_MIN_DELAY,
+        &s.queuer,
+    );
+
+    // AccessControlError::Unauthorized, raised by the timelock.
+    assert_eq!(result.err().unwrap().unwrap(), soroban_sdk::Error::from_contract_error(2000));
+    assert_eq!(s.governor.proposal_state(&proposal_id), ProposalState::Succeeded);
+}
+
+/// Cancelling a queued proposal fails, and changes nothing, when the governor
+/// is not a canceller on the timelock.
+#[test]
+fn cancel_fails_when_governor_is_not_canceller() {
+    let s = setup();
+
+    let (proposal_id, desc_hash, targets, functions, args, proposer) =
+        create_succeeded_proposal(&s);
+    s.governor.queue(&targets, &functions, &args, &desc_hash, &TIMELOCK_MIN_DELAY, &s.queuer);
+    s.timelock.revoke_role(&s.governor.address, &Symbol::new(&s.e, "canceller"), &s.admin);
+
+    let result = s.governor.try_cancel(&targets, &functions, &args, &desc_hash, &proposer);
+
+    // AccessControlError::Unauthorized, raised by the timelock.
+    assert_eq!(result.err().unwrap().unwrap(), soroban_sdk::Error::from_contract_error(2000));
+    assert_eq!(s.governor.proposal_state(&proposal_id), ProposalState::Queued);
+}
+
+/// The queuer must sign the call.
+#[test]
+#[should_panic(expected = "Error(Auth, InvalidAction)")]
+fn queue_fails_without_queuer_signature() {
+    let s = setup();
+
+    let (_, desc_hash, targets, functions, args, _) = create_succeeded_proposal(&s);
+
+    s.e.set_auths(&[]);
+    s.governor.queue(&targets, &functions, &args, &desc_hash, &TIMELOCK_MIN_DELAY, &s.queuer);
+}
+
+/// Queueing needs only the queuer's signature: the governor is the direct
+/// caller of the timelock's `schedule`, so it needs no signature.
+#[test]
+fn queue_requires_only_queuer_auth() {
+    let s = setup();
+
+    let (_, desc_hash, targets, functions, args, _) = create_succeeded_proposal(&s);
+    let eta = s.e.ledger().sequence() + TIMELOCK_MIN_DELAY;
+    s.governor.queue(&targets, &functions, &args, &desc_hash, &TIMELOCK_MIN_DELAY, &s.queuer);
+
+    let auths = s.e.auths();
+    assert_eq!(auths.len(), 1);
+    assert_eq!(auths[0].0, s.queuer);
+
+    // The callback operation is scheduled and becomes ready at `eta`.
+    let operation_id = s.timelock.hash_operation(
+        &s.governor.address,
+        &Symbol::new(&s.e, "execute"),
+        &callback_args(&s, &targets, &functions, &args, &desc_hash),
+        &BytesN::<32>::from_array(&s.e, &[0u8; 32]),
+        &desc_hash,
+    );
+    assert_eq!(s.timelock.get_operation_ledger(&operation_id), eta);
+}
+
+/// The timelock's `__check_auth` refuses to authorize a call to the
+/// governor's `execute`: it only authorizes calls to the timelock itself. So
+/// nobody can obtain the timelock's authorization for a direct call.
+#[test]
+fn timelock_does_not_authorize_governor_execute() {
+    let s = setup();
+
+    let (_, desc_hash, targets, functions, args, _) = create_succeeded_proposal(&s);
+    let context = Context::Contract(ContractContext {
+        contract: s.governor.address.clone(),
+        fn_name: Symbol::new(&s.e, "execute"),
+        args: callback_args(&s, &targets, &functions, &args, &desc_hash),
+    });
+    let signature = vec![
+        &s.e,
+        OperationMeta {
+            predecessor: BytesN::<32>::from_array(&s.e, &[0u8; 32]),
+            salt: desc_hash.clone(),
+            executor: None,
+        },
+    ];
+
+    let result = s.e.try_invoke_contract_check_auth::<TimelockError>(
+        &s.timelock.address,
+        &BytesN::<32>::from_array(&s.e, &[1u8; 32]),
+        signature.into_val(&s.e),
+        &vec![&s.e, context],
+    );
+
+    assert_eq!(result, Err(Ok(TimelockError::Unauthorized)));
+}
+
+/// A proposal can't call the timelock: the timelock is still running when the
+/// governor calls the targets, and the host rejects the re-entry. The proposal
+/// stays `Queued` and the timelock's delay is unchanged.
+#[test]
+fn execute_fails_when_proposal_targets_timelock() {
+    let s = setup();
+    let proposer = Address::generate(&s.e);
+    let voter = Address::generate(&s.e);
+    mint_and_delegate(&s, &proposer, 200);
+    mint_and_delegate(&s, &voter, 700);
+
+    s.e.ledger().set_sequence_number(200);
+    let targets = vec![&s.e, s.timelock.address.clone()];
+    let functions = vec![&s.e, Symbol::new(&s.e, "update_delay")];
+    let args: Vec<Vec<Val>> =
+        vec![&s.e, vec![&s.e, 100u32.into_val(&s.e), s.admin.clone().into_val(&s.e)]];
+    let description = String::from_str(&s.e, "Update the timelock delay");
+    let desc_hash = description_hash(&s.e, &description);
+    let proposal_id = s.governor.propose(&targets, &functions, &args, &description, &proposer);
+
+    s.e.ledger().set_sequence_number(211);
+    s.governor.cast_vote(&proposal_id, &1, &String::from_str(&s.e, "yes"), &voter);
+    s.e.ledger().set_sequence_number(311);
+
+    let eta = s.e.ledger().sequence() + TIMELOCK_MIN_DELAY;
+    s.governor.queue(&targets, &functions, &args, &desc_hash, &TIMELOCK_MIN_DELAY, &s.queuer);
+    s.e.ledger().set_sequence_number(eta);
+
+    let result = s.timelock.try_execute(
+        &s.governor.address,
+        &Symbol::new(&s.e, "execute"),
+        &callback_args(&s, &targets, &functions, &args, &desc_hash),
+        &BytesN::<32>::from_array(&s.e, &[0u8; 32]),
+        &desc_hash,
+        &None::<Address>,
+    );
+    // Host error "Contract re-entry is not allowed".
+    assert_eq!(
+        result.err().unwrap().unwrap(),
+        soroban_sdk::Error::from_type_and_code(
+            soroban_sdk::xdr::ScErrorType::Context,
+            soroban_sdk::xdr::ScErrorCode::InvalidAction,
+        )
+    );
+    assert_eq!(s.governor.proposal_state(&proposal_id), ProposalState::Queued);
+    assert_eq!(s.timelock.get_min_delay(), TIMELOCK_MIN_DELAY);
+}
+
+/// Only the proposer can cancel; anyone else is rejected before the timelock is
+/// touched.
+#[test]
+#[should_panic(expected = "Error(Contract, #4227)")] // GovernorError::UnauthorizedCanceller
+fn cancel_fails_when_operator_is_not_proposer() {
+    let s = setup();
+
+    let (_, desc_hash, targets, functions, args, _) = create_succeeded_proposal(&s);
+    s.governor.queue(&targets, &functions, &args, &desc_hash, &TIMELOCK_MIN_DELAY, &s.queuer);
+
+    let other = Address::generate(&s.e);
+    s.governor.cancel(&targets, &functions, &args, &desc_hash, &other);
 }

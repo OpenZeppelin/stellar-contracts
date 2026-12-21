@@ -348,7 +348,8 @@ pub fn hash_proposal(
 /// * [`ProposalState::Canceled`] — set by [`crate::governor::cancel`].
 /// * [`ProposalState::Executed`] — set by [`crate::governor::execute`].
 /// * [`ProposalState::Queued`]   — set by [`crate::governor::queue`].
-/// * [`ProposalState::Expired`]  — set by extensions (e.g. `TimelockControl`).
+/// * [`ProposalState::Expired`]  — reserved for extensions that put an
+///   execution deadline on queued proposals.
 ///
 /// ## Derived states
 ///

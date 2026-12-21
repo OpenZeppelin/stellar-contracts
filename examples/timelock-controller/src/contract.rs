@@ -102,6 +102,18 @@
 //! delay. However, this role should be subsequently renounced in favor of
 //! administration through timelocked proposals to ensure all administrative
 //! actions have proper oversight and transparency.
+//!
+//! When this timelock is used with a governor through
+//! `stellar_governance::governor::timelock_control`, the governor must be the
+//! only proposer: it keeps the governor's and the timelock's states in sync,
+//! and any other proposer (e.g. one added to make self-administration work)
+//! can run a queued proposal without waiting for the delay (see "Timelock
+//! Roles" in the `governor::timelock_control` module docs). In that setup the
+//! timelock cannot administer itself: every change would have to go through the
+//! governor, which runs proposals from inside the timelock's own `execute`, so
+//! the call back into the timelock is rejected as re-entry. If the timelock's
+//! configuration may need to change later, the external admin is better kept
+//! than renounced.
 
 use soroban_sdk::{
     auth::{Context, ContractContext, CustomAccountInterface},

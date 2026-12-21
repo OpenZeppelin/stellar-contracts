@@ -1055,6 +1055,20 @@ fn approval_is_suspended_while_the_approver_is_replaced() {
     deposit_with(&f, 100, Some(stale));
 }
 
+#[test]
+fn approval_revives_when_the_approver_is_reinstated() {
+    let f = approval_flow();
+    let stale = current_deposit_args(&f, 100);
+    let client = ConfidentialPermissionedClient::new(&f.h.e, &f.h.host);
+    client.set_permissioned_config(&AUDITOR, &Some(Address::generate(&f.h.e)), &f.h.admin);
+    client.set_permissioned_config(&AUDITOR, &Some(f.approver.clone()), &f.h.admin);
+    deposit_with(&f, 100, Some(stale));
+
+    f.h.e.as_contract(&f.h.host, || {
+        assert_eq!(get_account(&f.h.e, &f.bob).receiving_commitment, g_times(&f.h.e, 100));
+    });
+}
+
 fn transfer_with(f: &Flow, approver_args: Option<Vec<Val>>) {
     let e = &f.h.e;
     let data = transfer_data(e);

@@ -1,6 +1,6 @@
 use soroban_sdk::{
-    contract, contractimpl,
-    testutils::{storage::Persistent as _, Address as _, Events, Ledger},
+    contract, contractimpl, contracttype, map,
+    testutils::{storage::Persistent as _, Address as _, Events, Ledger, MuxedAddress as _},
     token::TokenClient,
     vec, Address, Env, Event, FromVal, IntoVal, MuxedAddress, String, Symbol, Val, Vec,
 };
@@ -28,6 +28,17 @@ impl MockTarget {
 
 #[contract]
 struct MockToken;
+
+#[contracttype]
+pub struct MockTransfer {
+    pub from: Address,
+    pub amount: i128,
+}
+
+#[contracttype]
+pub enum MockSource {
+    Account(Address),
+}
 
 #[contractimpl]
 impl MockToken {
@@ -738,10 +749,142 @@ fn validate_target_args_current_contract_panics() {
     e.as_contract(&contract_address, || validate_target_args(&e, &target_args));
 }
 
+#[test]
+fn validate_target_args_other_addresses_at_any_depth_success() {
+    let e = Env::default();
+    let contract_address = e.register(MockContract, ());
+    let other_contract = e.register(MockContract, ());
+    let other = Address::generate(&e);
+    let target_args: Vec<Val> = vec![
+        &e,
+        MuxedAddress::generate(&e).into_val(&e),
+        MuxedAddress::new(other_contract.clone(), 7).into_val(&e),
+        vec![&e, other.clone(), other_contract.clone()].into_val(&e),
+        vec![&e, MuxedAddress::new(other.clone(), 7)].into_val(&e),
+        map![&e, (other.clone(), other_contract.clone())].into_val(&e),
+        MockTransfer { from: other.clone(), amount: 1 }.into_val(&e),
+        MockSource::Account(other_contract).into_val(&e),
+    ];
+
+    e.as_contract(&contract_address, || validate_target_args(&e, &target_args));
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #5007)")]
+fn validate_target_args_current_contract_in_vec_panics() {
+    let e = Env::default();
+    let contract_address = e.register(MockContract, ());
+    let recipients = vec![&e, Address::generate(&e), contract_address.clone()];
+    let target_args: Vec<Val> = vec![&e, recipients.into_val(&e), 1i128.into_val(&e)];
+
+    e.as_contract(&contract_address, || validate_target_args(&e, &target_args));
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #5007)")]
+fn validate_target_args_current_contract_as_map_key_panics() {
+    let e = Env::default();
+    let contract_address = e.register(MockContract, ());
+    let debits = map![&e, (contract_address.clone(), 1i128)];
+    let target_args: Vec<Val> = vec![&e, debits.into_val(&e)];
+
+    e.as_contract(&contract_address, || validate_target_args(&e, &target_args));
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #5007)")]
+fn validate_target_args_current_contract_as_map_value_panics() {
+    let e = Env::default();
+    let contract_address = e.register(MockContract, ());
+    let accounts = map![&e, (1u32, contract_address.clone())];
+    let target_args: Vec<Val> = vec![&e, accounts.into_val(&e)];
+
+    e.as_contract(&contract_address, || validate_target_args(&e, &target_args));
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #5007)")]
+fn validate_target_args_current_contract_in_struct_panics() {
+    let e = Env::default();
+    let contract_address = e.register(MockContract, ());
+    let transfer = MockTransfer { from: contract_address.clone(), amount: 1 };
+    let target_args: Vec<Val> = vec![&e, transfer.into_val(&e)];
+
+    e.as_contract(&contract_address, || validate_target_args(&e, &target_args));
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #5007)")]
+fn validate_target_args_current_contract_in_enum_panics() {
+    let e = Env::default();
+    let contract_address = e.register(MockContract, ());
+    let source = MockSource::Account(contract_address.clone());
+    let target_args: Vec<Val> = vec![&e, source.into_val(&e)];
+
+    e.as_contract(&contract_address, || validate_target_args(&e, &target_args));
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #5007)")]
+fn validate_target_args_muxed_current_contract_panics() {
+    let e = Env::default();
+    let contract_address = e.register(MockContract, ());
+    let muxed = MuxedAddress::new(contract_address.clone(), 7);
+    let target_args: Vec<Val> = vec![&e, muxed.into_val(&e)];
+
+    e.as_contract(&contract_address, || validate_target_args(&e, &target_args));
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #5007)")]
+fn validate_target_args_nested_muxed_current_contract_panics() {
+    let e = Env::default();
+    let contract_address = e.register(MockContract, ());
+    let muxed = MuxedAddress::new(contract_address.clone(), 7);
+    let batch = vec![&e, map![&e, (Symbol::new(&e, "from"), muxed)]];
+    let target_args: Vec<Val> = vec![&e, batch.into_val(&e)];
+
+    e.as_contract(&contract_address, || validate_target_args(&e, &target_args));
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #5007)")]
+fn validate_target_args_muxed_current_contract_as_map_key_panics() {
+    let e = Env::default();
+    let contract_address = e.register(MockContract, ());
+    let muxed = MuxedAddress::new(contract_address.clone(), 7);
+    let debits = map![&e, (muxed, 1i128)];
+    let target_args: Vec<Val> = vec![&e, debits.into_val(&e)];
+
+    e.as_contract(&contract_address, || validate_target_args(&e, &target_args));
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #5007)")]
+fn validate_target_args_current_contract_in_tuple_panics() {
+    let e = Env::default();
+    let contract_address = e.register(MockContract, ());
+    let debit = (contract_address.clone(), 1i128);
+    let target_args: Vec<Val> = vec![&e, debit.into_val(&e)];
+
+    e.as_contract(&contract_address, || validate_target_args(&e, &target_args));
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #5007)")]
+fn validate_target_args_current_contract_in_option_panics() {
+    let e = Env::default();
+    let contract_address = e.register(MockContract, ());
+    let spenders: Vec<Option<Address>> = vec![&e, None, Some(contract_address.clone())];
+    let target_args: Vec<Val> = vec![&e, spenders.into_val(&e)];
+
+    e.as_contract(&contract_address, || validate_target_args(&e, &target_args));
+}
+
 // ################## TOKEN SWEEPING TESTS ##################
 
 #[test]
-fn sweep_token_success() {
+fn sweep_token_full_balance() {
     let e = Env::default();
     e.mock_all_auths_allowing_non_root_auth();
 
@@ -753,9 +896,7 @@ fn sweep_token_success() {
 
     let balance = token_client.balance(&contract_address);
 
-    e.as_contract(&contract_address, || {
-        sweep_token(&e, &token_address, &recipient);
-    });
+    e.as_contract(&contract_address, || sweep_token(&e, &token_address, &recipient, balance));
 
     // transfer + token swept
     let events = e.events().all();
@@ -766,14 +907,64 @@ fn sweep_token_success() {
 }
 
 #[test]
+fn sweep_token_partial_amount() {
+    let e = Env::default();
+    e.mock_all_auths_allowing_non_root_auth();
+
+    let contract_address = e.register(MockContract, ());
+    let recipient = Address::generate(&e);
+
+    let token_address = e.register(MockToken, (contract_address.clone(),));
+    let token_client = TokenClient::new(&e, &token_address);
+
+    let balance = token_client.balance(&contract_address);
+    let amount = 300;
+
+    e.as_contract(&contract_address, || sweep_token(&e, &token_address, &recipient, amount));
+
+    assert_eq!(token_client.balance(&recipient), amount);
+    assert_eq!(token_client.balance(&contract_address), balance - amount);
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #100)")]
+fn sweep_token_amount_above_balance_panics() {
+    let e = Env::default();
+    e.mock_all_auths_allowing_non_root_auth();
+
+    let contract_address = e.register(MockContract, ());
+    let token_address = e.register(MockToken, (contract_address.clone(),));
+    let recipient = Address::generate(&e);
+
+    let balance = TokenClient::new(&e, &token_address).balance(&contract_address);
+
+    e.as_contract(&contract_address, || {
+        sweep_token(&e, &token_address, &recipient, balance + 1);
+    });
+}
+
+#[test]
 #[should_panic(expected = "Error(Contract, #5004)")]
-fn sweep_token_no_balance() {
+fn sweep_token_zero_amount_panics() {
     let e = Env::default();
     let contract_address = e.register(MockContract, ());
-    let token_address = e.register(MockToken, (Address::generate(&e),));
+    let token_address = e.register(MockToken, (contract_address.clone(),));
     let recipient = Address::generate(&e);
 
     e.as_contract(&contract_address, || {
-        sweep_token(&e, &token_address, &recipient);
+        sweep_token(&e, &token_address, &recipient, 0);
+    });
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #5004)")]
+fn sweep_token_negative_amount_panics() {
+    let e = Env::default();
+    let contract_address = e.register(MockContract, ());
+    let token_address = e.register(MockToken, (contract_address.clone(),));
+    let recipient = Address::generate(&e);
+
+    e.as_contract(&contract_address, || {
+        sweep_token(&e, &token_address, &recipient, -1);
     });
 }

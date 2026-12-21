@@ -1,6 +1,6 @@
 use soroban_sdk::{
-    contracttype, panic_with_error, token::TokenClient, Address, Env, IntoVal, Symbol, TryFromVal,
-    Val, Vec,
+    contracttype, panic_with_error, token::TokenClient, Address, Env, IntoVal, Map, MuxedAddress,
+    Symbol, TryFromVal, Val, Vec,
 };
 
 use crate::{
@@ -13,7 +13,9 @@ use crate::{
 #[derive(Clone)]
 #[contracttype]
 pub enum FeeAbstractionStorageKey {
-    /// Number of allowed fee tokens
+    /// Number of allowed fee tokens. Shares its instance entry with
+    /// `SmartAccountStorageKey::Count`, see the Security Warning on
+    /// [`collect_fee_and_invoke`].
     Count,
     /// Index of allowed fee token mapping to the token address
     Token(u32),
@@ -32,7 +34,9 @@ pub enum FeeAbstractionApproval {
     /// consume the whole approval within the same collection so that no
     /// allowance remains afterwards. Requires a fee token whose transfers
     /// credit the receiver exactly the amount debited from the sender; use
-    /// `Lazy` for fee-on-transfer and other non-conserving tokens.
+    /// `Lazy` for fee-on-transfer and other non-conserving tokens. Fee tokens
+    /// that enforce per-sender compliance need `Lazy` too, as the [crate
+    /// docs](crate#compliance-restricted-fee-tokens) explain.
     Eager,
 }
 
@@ -86,11 +90,20 @@ pub enum FeeAbstractionApproval {
 ///
 /// The current contract is the direct invoker of the target call, so the
 /// target passes any `require_auth()` on the current contract's address.
-/// [`validate_target_args`] keeps the call away from the current contract's
-/// tokens and the allowances granted to it, but not from an address the target
-/// reads from its own storage. The current contract therefore **MUST NOT**
-/// hold a stored privileged role in another contract, such as an `Ownable`
-/// owner or a Stellar Asset Contract admin.
+/// [`validate_target_args`] rejects the current contract's address, plain or
+/// muxed, at any depth of the target arguments, which keeps the call away from
+/// the current contract's tokens and the allowances granted to it. An address
+/// encoded in `Bytes` or `String`, or read by the target from its own storage,
+/// is out of its reach. The current contract therefore **MUST NOT** hold a
+/// stored privileged role in another contract, such as an `Ownable` owner or a
+/// Stellar Asset Contract admin.
+///
+/// For the same reason, a smart account **MUST NOT** be a fee forwarder: a
+/// target passes `require_auth()` on the account's address without the
+/// account's `__check_auth` running, so a forwarded call acts with the
+/// account's authority wherever the account is a stored owner or admin. The two
+/// modules also share storage, as [`FeeAbstractionStorageKey::Count`] and
+/// `SmartAccountStorageKey::Count` address the same instance entry.
 #[allow(clippy::too_many_arguments)]
 pub fn collect_fee_and_invoke(
     e: &Env,
@@ -391,25 +404,25 @@ pub fn is_allowed_fee_token(e: &Env, token: &Address) -> bool {
 
 // ################## TOKEN SWEEPING ##################
 
-/// Sweep accumulated tokens from the contract to a recipient.
+/// Sweep `amount` of accumulated tokens from the contract to a recipient.
 ///
 /// This is useful when fees are accumulated in this contract with the intention
-/// to be transferred occasionally to the intended recipient.
+/// to be transferred occasionally to the intended recipient. A full sweep
+/// passes the contract's current balance as `amount`, and a partial sweep moves
+/// the part of the balance that a fee token restricting transfers lets through,
+/// as the [crate docs](crate#compliance-restricted-fee-tokens) explain.
 ///
 /// # Arguments
 ///
 /// * `e` - Access to Soroban environment.
 /// * `token` - The token contract address to sweep.
 /// * `recipient` - The address to receive the swept tokens.
-///
-/// # Returns
-///
-/// The amount of tokens swept.
+/// * `amount` - The amount of tokens to sweep. The token rejects an amount
+///   above the contract's balance.
 ///
 /// # Errors
 ///
-/// * [`FeeAbstractionError::NoTokensToSweep`] - If the contract has no balance
-///   of the token.
+/// * [`FeeAbstractionError::InvalidSweepAmount`] - If `amount` is not positive.
 ///
 /// # Events
 ///
@@ -420,19 +433,13 @@ pub fn is_allowed_fee_token(e: &Env, token: &Address) -> bool {
 ///
 /// **IMPORTANT**: This function does not perform authorization checks.
 /// The caller must ensure proper authorization before calling this function.
-pub fn sweep_token(e: &Env, token: &Address, recipient: &Address) -> i128 {
-    let token_client = TokenClient::new(e, token);
-    let contract_address = e.current_contract_address();
-    let balance = token_client.balance(&contract_address);
-
-    if balance == 0 {
-        panic_with_error!(e, FeeAbstractionError::NoTokensToSweep);
+pub fn sweep_token(e: &Env, token: &Address, recipient: &Address, amount: i128) {
+    if amount <= 0 {
+        panic_with_error!(e, FeeAbstractionError::InvalidSweepAmount);
     }
 
-    token_client.transfer(&contract_address, recipient, &balance);
-    emit_tokens_swept(e, token, recipient, balance);
-
-    balance
+    TokenClient::new(e, token).transfer(&e.current_contract_address(), recipient, &amount);
+    emit_tokens_swept(e, token, recipient, amount);
 }
 
 // ################## VALIDATION HELPERS ##################
@@ -472,14 +479,19 @@ pub fn validate_expiration_ledger(e: &Env, expiration_ledger: u32) {
     }
 }
 
-/// Validate that no top-level argument of the target call is the current
-/// contract's address.
+/// Validate that the current contract's address, plain or muxed, appears
+/// nowhere in the target arguments.
 ///
-/// Every SEP-41 function that moves an account's tokens or spends an allowance
-/// granted to it names that account as a top-level argument (`from` or
-/// `spender`). Rejecting the current contract's address there keeps a target
-/// call, which the current contract invokes directly, from moving the current
-/// contract's tokens or spending the allowances granted to it.
+/// The current contract invokes the target directly, so the target passes any
+/// `require_auth()` on the current contract's address. Rejecting that address
+/// keeps the target call from moving the current contract's tokens or spending
+/// the allowances granted to it, whether the token names the account as a
+/// top-level argument, as SEP-41 does with `from` and `spender`, as a
+/// `MuxedAddress`, or inside a `Vec`, a `Map` or a `#[contracttype]` struct,
+/// tuple or enum. The check walks the elements of every `Vec` and both the keys
+/// and the values of every `Map`, and compares each plain or muxed address by
+/// its base address. An address encoded in `Bytes` or `String` is out of its
+/// reach.
 ///
 /// # Arguments
 ///
@@ -488,13 +500,29 @@ pub fn validate_expiration_ledger(e: &Env, expiration_ledger: u32) {
 ///
 /// # Errors
 ///
-/// * [`FeeAbstractionError::InvalidTargetArgs`] - If an argument is the current
-///   contract's address.
+/// * [`FeeAbstractionError::InvalidTargetArgs`] - If an argument is or contains
+///   the current contract's address, plain or muxed.
 pub fn validate_target_args(e: &Env, target_args: &Vec<Val>) {
     let contract_address = e.current_contract_address();
-    for arg in target_args.iter() {
-        if Address::try_from_val(e, &arg).is_ok_and(|address| address == contract_address) {
-            panic_with_error!(e, FeeAbstractionError::InvalidTargetArgs)
-        }
+    if target_args.iter().any(|arg| contains_address(e, &arg, &contract_address)) {
+        panic_with_error!(e, FeeAbstractionError::InvalidTargetArgs)
+    }
+}
+
+// ################## LOW-LEVEL HELPERS ##################
+
+/// Return whether `val` is `address`, plain or muxed, or contains it in a
+/// `Vec` element or a `Map` key or value at any depth.
+fn contains_address(e: &Env, val: &Val, address: &Address) -> bool {
+    if let Ok(muxed) = MuxedAddress::try_from_val(e, val) {
+        muxed.address() == *address
+    } else if let Ok(items) = Vec::<Val>::try_from_val(e, val) {
+        items.iter().any(|item| contains_address(e, &item, address))
+    } else if let Ok(entries) = Map::<Val, Val>::try_from_val(e, val) {
+        entries.iter().any(|(key, value)| {
+            contains_address(e, &key, address) || contains_address(e, &value, address)
+        })
+    } else {
+        false
     }
 }

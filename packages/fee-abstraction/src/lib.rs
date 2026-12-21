@@ -20,6 +20,21 @@
 //!   - [`FeeAbstractionApproval::Lazy`]: only approve if the current allowance
 //!     is less than `max_fee_amount`
 //!
+//! # Compliance-Restricted Fee Tokens
+//!
+//! A fee token that enforces compliance rules per sender, such as an RWA token
+//! with a partial freeze or a time-window transfer limit, applies them to every
+//! transfer the forwarder sends. With [`FeeAbstractionApproval::Eager`], the
+//! forwarder becomes the sender of up to `max_fee_amount` on every forward, as
+//! it pays out the remainder and, unless it is the fee recipient, the fee
+//! itself, so all users' forwards draw on the forwarder's quota, which a single
+//! forward with a large `max_fee_amount` can exhaust. Such a token needs a
+//! forwarder that uses [`FeeAbstractionApproval::Lazy`], which moves the fee
+//! straight from the user to the fee recipient. Fees that accumulate on the
+//! forwarder leave it through [`sweep_token`], whose `amount` lets a sweep move
+//! the part of the balance that the token's rules allow, such as the unfrozen
+//! portion or what fits in the current window.
+//!
 //! # Usage
 //!
 //! This module provides storage functions and event helpers that can be
@@ -66,13 +81,13 @@ pub enum FeeAbstractionError {
     TokenCountOverflow = 5002,
     /// The fee amount exceeds the maximum allowed
     InvalidFeeBounds = 5003,
-    /// No tokens available to sweep
-    NoTokensToSweep = 5004,
+    /// The sweep amount is not positive
+    InvalidSweepAmount = 5004,
     /// User address is current contract
     InvalidUser = 5005,
     /// Expiration ledger is passed
     InvalidExpirationLedger = 5006,
-    /// A target argument is the current contract
+    /// A target argument contains the current contract's address
     InvalidTargetArgs = 5007,
 }
 

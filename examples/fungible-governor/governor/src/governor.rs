@@ -1,6 +1,8 @@
-use soroban_sdk::{contract, contractimpl, Address, BytesN, Env, String, Symbol, Val, Vec};
+use soroban_sdk::{
+    contract, contractimpl, panic_with_error, Address, BytesN, Env, String, Symbol, Val, Vec,
+};
 use stellar_governance::governor::{
-    self as governor, Governor, GovernorQueries, GovernorSettings, ProposalState,
+    self as governor, Governor, GovernorError, GovernorQueries, GovernorSettings, ProposalState,
 };
 
 #[contract]
@@ -76,7 +78,9 @@ impl Governor for GovernorContract {
         let proposal_id =
             governor::hash_proposal(e, &targets, &functions, &args, &description_hash);
         let proposer = governor::get_proposal_proposer(e, &proposal_id);
-        assert!(operator == proposer);
+        if operator != proposer {
+            panic_with_error!(e, GovernorError::UnauthorizedCanceller);
+        }
         operator.require_auth();
         governor::cancel(e, targets, functions, args, &description_hash)
     }
