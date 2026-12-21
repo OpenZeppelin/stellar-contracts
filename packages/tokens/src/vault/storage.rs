@@ -973,6 +973,12 @@ impl Vault {
     /// depositors. A constructor that mints initial ("dead") shares therefore
     /// has to call this function before minting them.
     ///
+    /// The shares are counted through the total supply. On a vault upgraded
+    /// in place from `stellar-tokens` v0.7.x, that supply leaves out the
+    /// pre-upgrade shares until
+    /// [`crate::fungible::total_supply::migrate_total_supply`] runs, so the
+    /// migration has to call that function before this one.
+    ///
     /// To enforce a reasonable value that maximizes security and UX at the
     /// same time, this value is bounded to a maximum of 10.
     ///
