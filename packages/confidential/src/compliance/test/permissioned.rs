@@ -2275,15 +2275,18 @@ fn hold_clawback_proof(h: &Harness, account: &Address, amount: i128) {
 
 #[test]
 fn recover_invalidates_a_held_clawback_proof() {
-    // The auditor builds a clawback proof against `lost` at (O, 300G), which
-    // is never submitted; `lost` is recovered instead. An approved public
-    // deposit then restores (O, 300G), `lost` is refrozen, and the held proof
-    // is submitted.
+    // The auditor builds a clawback proof against `lost` at (300G, O), which
+    // is never submitted; `lost` is recovered instead. A forced revocation of
+    // an allowance committed as 300G then restores (300G, O) while `lost`
+    // stays frozen, and the held proof is submitted.
     let h = setup_with(|e| e.register(HeldClawbackProofVerifier, ()));
     let approver = Address::generate(&h.e);
     let r = recovery_with(h, Some(approver));
     let e = &r.h.e;
-    store_account(&r.h, &r.lost, AUDITOR, 0, 300);
+    let spender = Address::generate(e);
+    store_account(&r.h, &r.lost, AUDITOR, 300, 0);
+    store_delegation(&r.h, &r.lost, &spender, 300);
+    let before = e.as_contract(&r.h.host, || get_account(e, &r.lost));
     hold_clawback_proof(&r.h, &r.lost, 300);
     let clawback = || storage::clawback(e, &r.lost, 300, &None, &Bytes::new(e));
 
@@ -2294,16 +2297,11 @@ fn recover_invalidates_a_held_clawback_proof() {
         &r.h.admin,
     );
 
-    let compliance = ConfidentialComplianceClient::new(e, &r.h.host);
-    let depositor = account(&r.h, AUDITOR);
-    r.h.sac.mint(&depositor, &300);
-    compliance.unfreeze(&r.lost, &r.h.admin);
-    ConfidentialTokenClient::new(e, &r.h.host).deposit(&depositor, &r.lost, &300);
-    compliance.freeze(&r.lost, &r.h.admin);
+    e.as_contract(&r.h.host, || storage::force_revoke_spender(e, &r.lost, &spender));
     e.as_contract(&r.h.host, || {
         let lost = get_account(e, &r.lost);
-        assert_eq!(lost.spendable_commitment, Grumpkin::identity(e));
-        assert_eq!(lost.receiving_commitment, g_times(e, 300));
+        assert_eq!(lost.spendable_commitment, before.spendable_commitment);
+        assert_eq!(lost.receiving_commitment, before.receiving_commitment);
     });
 
     assert_eq!(try_in_host(&r.h, clawback), token_err(ConfidentialTokenError::InvalidProof));
@@ -2311,6 +2309,46 @@ fn recover_invalidates_a_held_clawback_proof() {
     // A proof the auditor builds now verifies.
     hold_clawback_proof(&r.h, &r.lost, 300);
     assert_eq!(try_in_host(&r.h, clawback), Ok(()));
+}
+
+#[test]
+fn recovered_account_cannot_be_unfrozen() {
+    let r = recovery();
+    let e = &r.h.e;
+    assert_eq!(try_recover(&r), Ok(()));
+
+    let compliance = ConfidentialComplianceClient::new(e, &r.h.host);
+    assert_eq!(
+        compliance.try_unfreeze(&r.lost, &r.h.admin).unwrap_err().unwrap(),
+        Error::from_contract_error(ComplianceError::AccountRecovered as u32)
+    );
+    assert!(compliance.is_frozen(&r.lost));
+}
+
+#[test]
+fn recover_runs_again_on_a_recovered_account() {
+    // An allowance left in escrow by the first recovery is folded back by a
+    // forced revocation and moved by a second recovery, under an approval
+    // of the advanced nonce and sequence.
+    let r = recovery();
+    let e = &r.h.e;
+    let spender = Address::generate(e);
+    store_delegation(&r.h, &r.lost, &spender, 40);
+    assert_eq!(try_recover(&r), Ok(()));
+
+    e.as_contract(&r.h.host, || storage::force_revoke_spender(e, &r.lost, &spender));
+    let args = e.as_contract(&r.h.host, || {
+        recover_approval_args(e, &r.lost, &r.fresh, &recover_payload(e))
+    });
+    recover_with(&r, Some(args));
+
+    e.as_contract(&r.h.host, || {
+        assert_eq!(storage::clawback_nonce(e, &r.lost), 2);
+        assert_eq!(storage::credit_sequence(e, &r.fresh), 2);
+        let lost = get_account(e, &r.lost);
+        assert_eq!(lost.spendable_commitment, Grumpkin::identity(e));
+        assert_eq!(lost.receiving_commitment, Grumpkin::identity(e));
+    });
 }
 
 #[test]

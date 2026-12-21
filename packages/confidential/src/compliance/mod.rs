@@ -112,7 +112,8 @@ pub trait ConfidentialCompliance: ConfidentialToken {
     /// has no default body.
     fn freeze(e: &Env, account: Address, operator: Address);
 
-    /// Clears the frozen flag on `account`.
+    /// Clears the frozen flag on `account`. A recovered account stays frozen
+    /// for good (see [`ConfidentialPermissioned::recover`]).
     ///
     /// # Arguments
     ///
@@ -413,6 +414,10 @@ pub trait ConfidentialPermissioned:
     /// cannot recover.
     /// Escrowed allowances stay with `from`'s delegations: revoke them with
     /// [`ConfidentialClawback::force_revoke_spender`] first.
+    ///
+    /// `from` stays frozen for good, as [`ConfidentialCompliance::unfreeze`]
+    /// reverts for it, so a recovery of an account whose owner still holds
+    /// its key retires that address for this token.
     ///
     /// # Arguments
     ///
@@ -750,6 +755,8 @@ pub enum ComplianceError {
     EligibilityRequired = 3612,
     /// Indicates a recovery in a deployment that has no approver.
     RecoveryRequiresApprover = 3613,
+    /// Indicates an attempt to unfreeze a recovered account.
+    AccountRecovered = 3614,
 }
 
 // ################## CONSTANTS ##################

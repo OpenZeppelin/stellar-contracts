@@ -104,6 +104,9 @@ pub enum ComplianceStorageKey {
     /// Number of credits settled into the account while an approver was set.
     /// Persistent storage; absent until the first.
     CreditSequence(Address),
+    /// Per-account recovered flag. Persistent storage; set by the first
+    /// [`recover`] of the account and never removed.
+    Recovered(Address),
 }
 
 // ################## QUERY STATE ##################
@@ -269,7 +272,8 @@ pub fn freeze(e: &Env, account: &Address) {
     emit_frozen(e, account);
 }
 
-/// Clears the frozen flag on `account`.
+/// Clears the frozen flag on `account`. A recovered account stays frozen for
+/// good (see [`recover`]).
 ///
 /// # Arguments
 ///
@@ -280,6 +284,8 @@ pub fn freeze(e: &Env, account: &Address) {
 ///
 /// * [`ComplianceError::NotConfigured`] - When [`compliance_config`] returns
 ///   `None`.
+/// * [`ComplianceError::AccountRecovered`] - When [`recover`] has run against
+///   `account`.
 ///
 /// # Events
 ///
@@ -298,6 +304,9 @@ pub fn freeze(e: &Env, account: &Address) {
 pub fn unfreeze(e: &Env, account: &Address) {
     if compliance_config(e).is_none() {
         panic_with_error!(e, ComplianceError::NotConfigured);
+    }
+    if e.storage().persistent().has(&ComplianceStorageKey::Recovered(account.clone())) {
+        panic_with_error!(e, ComplianceError::AccountRecovered);
     }
     e.storage().persistent().remove(&ComplianceStorageKey::Frozen(account.clone()));
     emit_unfrozen(e, account);
@@ -543,12 +552,19 @@ pub fn set_permissioned_config(e: &Env, auditor_id: u32, approver: &Option<Addre
 }
 
 /// Moves the whole committed balance of the frozen `from` to `to` without
-/// revealing it, resets `from` to the identity on both sides, advances
-/// `from`'s clawback nonce and `to`'s credit sequence.
+/// revealing it, resets `from` to the identity on both sides, marks `from`
+/// recovered, and advances `from`'s clawback nonce and `to`'s credit sequence.
+///
+/// From the identity, public deposits and merges would rebuild a
+/// zero-blinding commitment of `from`, and a proof already executed against
+/// it would verify again. The mark keeps `from` frozen for good, as
+/// [`unfreeze`] reverts for it, so a recovery of an account whose owner still
+/// holds its key retires that address for this token
+/// (`docs/compliance.md#recovery`).
 ///
 /// The nonce advance voids every clawback proof built against `from` before
-/// the recovery, which a public deposit could otherwise bring back into
-/// validity (`docs/compliance.md#anti-replay-and-the-freeze`).
+/// the recovery, which a [`force_revoke_spender`] fold could otherwise bring
+/// back into validity (`docs/compliance.md#anti-replay-and-the-freeze`).
 ///
 /// `to` is credited with `C_transfer`, which the proof shows holds `from`'s
 /// committed total under a blinding `to` derives as for an incoming transfer
@@ -642,6 +658,7 @@ pub fn recover(
     e.storage()
         .persistent()
         .set(&ComplianceStorageKey::ClawbackNonce(from.clone()), &(clawback_nonce(e, from) + 1));
+    e.storage().persistent().set(&ComplianceStorageKey::Recovered(from.clone()), &true);
     set_commitments(
         e,
         to,

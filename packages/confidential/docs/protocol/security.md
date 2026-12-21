@@ -65,7 +65,7 @@ Because $$\sigma$$ is sampled fresh via CSPRNG for every operation, a retry afte
 
 **Proposition 5** (Proof non-replayability). *A valid proof cannot be replayed to execute the same operation twice.*
 
-*Proof.* Every spending proof includes the current on-chain commitment ($$C\_{\text{spend}}$$ or $$C\_a$$) as a public input. Upon successful verification, the contract replaces this commitment with the proof's output commitment ($$C\_{\text{spend}}'$$ or $$C\_a'$$). A replayed proof references the old commitment, which no longer matches the stored state, so verification fails. The same argument applies to spender transfers via $$C\_a$$. $$\square$$
+*Proof.* Every spending proof includes the current on-chain commitment ($$C\_{\text{spend}}$$ or $$C\_a$$) as a public input. Upon successful verification, the contract replaces this commitment with the proof's output commitment ($$C\_{\text{spend}}'$$ or $$C\_a'$$). A replayed proof references the old commitment, which no longer matches the stored state, so verification fails. The same argument applies to spender transfers via $$C\_a$$. A recovery (compliance extension) resets both commitments of an account to $$\mathcal{O}$$, from which an earlier commitment can recur, and the account no longer spends: it stays frozen for good ([Recovery](../compliance.md#recovery)). $$\square$$
 
 **Corollary.** No explicit nullifier or nonce is needed. State binding through commitment chaining provides replay protection as an inherent property of the protocol.
 
