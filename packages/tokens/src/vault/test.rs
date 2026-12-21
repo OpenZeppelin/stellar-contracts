@@ -596,6 +596,47 @@ fn decimals_offset_exceeded() {
 }
 
 #[test]
+#[should_panic(expected = "Error(Contract, #413)")]
+fn decimals_offset_rejected_with_outstanding_shares() {
+    let e = Env::default();
+    let admin = Address::generate(&e);
+    let asset_address = create_asset_contract(&e, 1_000_000, &admin);
+    let vault_address = e.register(MockVaultContract, ());
+
+    e.mock_all_auths();
+
+    e.as_contract(&vault_address, || {
+        // The offset is never set, so the vault runs with an offset of 0.
+        Vault::set_asset(&e, asset_address.clone());
+        Vault::deposit(&e, 1_000_000, admin.clone(), admin.clone(), admin.clone());
+        assert_eq!(Vault::convert_to_assets(&e, 1_000_000), 1_000_000);
+
+        // A late first write would reprice the outstanding shares.
+        Vault::set_decimals_offset(&e, MAX_DECIMALS_OFFSET);
+    });
+}
+
+#[test]
+fn decimals_offset_accepted_with_assets_but_no_shares() {
+    let e = Env::default();
+    let admin = Address::generate(&e);
+    let asset_address = create_asset_contract(&e, 1_000_000, &admin);
+    let vault_address = e.register(MockVaultContract, ());
+
+    // A direct transfer gives the vault assets without minting any shares.
+    MockAssetContractClient::new(&e, &asset_address).transfer(&admin, &vault_address, &1_000);
+
+    e.as_contract(&vault_address, || {
+        Vault::set_asset(&e, asset_address.clone());
+        assert_eq!(Vault::total_assets(&e), 1_000);
+        assert_eq!(total_supply(&e), 0);
+
+        Vault::set_decimals_offset(&e, MAX_DECIMALS_OFFSET);
+        assert_eq!(Vault::get_decimals_offset(&e), MAX_DECIMALS_OFFSET);
+    });
+}
+
+#[test]
 #[should_panic(expected = "Error(Contract, #400)")]
 fn query_asset_not_set() {
     let e = Env::default();
