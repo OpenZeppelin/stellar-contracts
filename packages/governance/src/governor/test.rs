@@ -1,7 +1,7 @@
 use soroban_sdk::{
     contract, contractimpl, panic_with_error,
     testutils::{Address as _, Events, Ledger},
-    vec, Address, BytesN, Env, IntoVal, String, Symbol, TryFromVal, Val, Vec,
+    vec, Address, BytesN, Env, Event, IntoVal, String, Symbol, TryFromVal, Val, Vec,
 };
 
 use crate::governor::{
@@ -10,8 +10,8 @@ use crate::governor::{
     get_quorum, get_voting_delay, get_voting_period, has_voted, hash_proposal, outcome_pending,
     propose, queue, quorum_reached, set_name, set_proposal_threshold, set_quorum,
     set_token_contract, set_version, set_voting_delay, set_voting_period, tally_succeeded,
-    Governor, GovernorError, GovernorQueries, GovernorSettings, ProposalCore, ProposalSettings,
-    ProposalState, ProposalStorageKey, VOTE_ABSTAIN, VOTE_AGAINST, VOTE_FOR,
+    Governor, GovernorError, GovernorQueries, GovernorSettings, ProposalCore, ProposalQueued,
+    ProposalSettings, ProposalState, ProposalStorageKey, VOTE_ABSTAIN, VOTE_AGAINST, VOTE_FOR,
 };
 
 #[contract]
@@ -1375,6 +1375,49 @@ fn queue_succeeded_proposal() {
             queue(&e, targets, functions, args, &desc_hash, 500, default_state(&e, &pid));
         assert_eq!(queued_pid, pid);
         assert_eq!(default_state(&e, &pid), ProposalState::Queued);
+    });
+}
+
+#[test]
+fn queue_emits_current_ledger_plus_delay_as_eta() {
+    let (e, contract_address, token_address) = setup_env_with_token();
+    setup_governor_config(&e, &contract_address);
+    set_mock_voting_power(&e, &token_address, 1000);
+
+    let (pid, desc_hash, targets, functions, args) =
+        create_executable_proposal(&e, &contract_address);
+
+    e.as_contract(&contract_address, || {
+        let eta = e.ledger().sequence() + 500;
+        queue(&e, targets, functions, args, &desc_hash, 500, default_state(&e, &pid));
+
+        let events = e.events().all();
+        assert_eq!(events.events().len(), 1);
+        assert_eq!(
+            events.events().first().unwrap(),
+            &ProposalQueued { proposal_id: pid.clone(), eta }.to_xdr(&e, &contract_address)
+        );
+    });
+}
+
+#[test]
+fn queue_eta_saturates_at_max_ledger() {
+    let (e, contract_address, token_address) = setup_env_with_token();
+    setup_governor_config(&e, &contract_address);
+    set_mock_voting_power(&e, &token_address, 1000);
+
+    let (pid, desc_hash, targets, functions, args) =
+        create_executable_proposal(&e, &contract_address);
+
+    e.as_contract(&contract_address, || {
+        queue(&e, targets, functions, args, &desc_hash, u32::MAX, default_state(&e, &pid));
+
+        let events = e.events().all();
+        assert_eq!(
+            events.events().first().unwrap(),
+            &ProposalQueued { proposal_id: pid.clone(), eta: u32::MAX }
+                .to_xdr(&e, &contract_address)
+        );
     });
 }
 

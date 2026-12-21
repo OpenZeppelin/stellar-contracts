@@ -1177,6 +1177,8 @@ pub fn add_signer(e: &Env, id: u32, signer: &Signer) -> u32 {
 ///   cause a denial of service if the remaining signers fall below the policy's
 ///   threshold. **Always update the policy threshold BEFORE removing signers**
 ///   to ensure the threshold remains achievable with the remaining signer set.
+///   With a weighted threshold policy, also set the removed signer's weight to
+///   0 so the policy drops its entry.
 ///
 /// * This function modifies storage without requiring authorization. Ensure
 ///   proper access control is implemented at the contract level.

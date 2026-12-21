@@ -27,6 +27,27 @@
 //! - Authorization checks (who can schedule/execute/cancel)
 //! - Initialization of minimum delay
 //!
+//! # Self-Administration
+//!
+//! A timelock can be its own admin, so that changes to its configuration
+//! (minimum delay, roles) are scheduled and delayed like any other operation.
+//! A proposer schedules an operation that targets the timelock itself, and
+//! once it is ready, the admin function is called directly. The contract's
+//! `__check_auth` accepts that call only for a ready operation (see
+//! [`set_execute_operation`] and `examples/timelock-controller`).
+//!
+//! This does not work when the timelock is used with a governor through
+//! [`crate::governor::timelock_control`]. There the governor must be the only
+//! proposer: it keeps the governor's and the timelock's states in sync, and
+//! any other proposer (e.g. one added to make self-administration work) can
+//! run a queued proposal without waiting for the delay (see the "Timelock
+//! Roles" section of [`crate::governor::timelock_control`]). Every change to
+//! the timelock then has to go through a governance proposal, and the governor
+//! executes proposals from inside the timelock's own `execute`, so the call
+//! back into the timelock is rejected as re-entry. In that setup, keeping an
+//! external admin (e.g. a multisig) is recommended if the timelock's
+//! configuration may need to change later.
+//!
 //! # Examples
 //!
 //! - `examples/timelock-controller`: A standalone role-based timelock

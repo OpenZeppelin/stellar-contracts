@@ -44,6 +44,27 @@
 //!
 //! **Failure to follow this process may result in permanent DoS or silent
 //! security degradation.**
+//!
+//! ## Unverified ContextRule Argument
+//!
+//! `set_threshold()` takes the ContextRule as an argument and does not check it
+//! against the rule stored on the smart account. A `context_rule` that still
+//! lists a signer already removed from the smart account counts that signer, so
+//! a threshold the remaining signers cannot reach passes validation. The
+//! `context_rule` must be read from the smart account when the call is built,
+//! and a call prepared earlier must be discarded once the signer set changes.
+//!
+//! # Security Warning: Rules on This Policy Contract
+//!
+//! `set_threshold()`, `install()` and `uninstall()` change the entry of the
+//! rule that the `context_rule` argument names, and require only the smart
+//! account's authorization, which any rule admitting calls on this policy
+//! contract (a `Default` rule, or a `CallContract` rule for this policy
+//! contract) can give. Such a rule controls the threshold of every rule of the
+//! smart account that uses this policy, including an admin rule that does: it
+//! can lower the threshold so that one signer acts alone, raise it above the
+//! rule's signer count, or remove the entry so that every authorization through
+//! that rule fails. It must be as strict as the admin rule.
 
 use soroban_sdk::{
     auth::Context, contracterror, contractevent, contracttype, panic_with_error, Address, Env, Vec,
@@ -221,11 +242,21 @@ pub fn enforce(
 /// the ContextRule to maintain the desired security level and avoid DoS or
 /// security degradation.
 ///
+/// `context_rule` is not checked against the rule stored on the smart account.
+/// See the module-level "Unverified ContextRule Argument" section for details.
+///
+/// A `Default` rule, or a `CallContract` rule for this policy contract, can set
+/// the threshold of every rule of the smart account that uses this policy. See
+/// the module-level "Security Warning: Rules on This Policy Contract" section
+/// for details.
+///
 /// # Arguments
 ///
 /// * `e` - Access to the Soroban environment.
 /// * `threshold` - The minimum number of signers required for authorization.
-/// * `context_rule` - The context rule for this policy.
+/// * `context_rule` - The context rule for this policy. The threshold is
+///   checked against its signers, so it must match the context rule stored on
+///   the smart account.
 /// * `smart_account` - The address of the smart account.
 ///
 /// # Errors
