@@ -43,6 +43,45 @@
 //! lookup can search through older chunks it did not read at simulation. Such
 //! a read can then fail, and can be simulated and submitted again.
 //!
+//! # Adding Votes to a Deployed Token
+//!
+//! Voting units are tracked only from the balance changes reported through
+//! [`transfer_voting_units`], so balances that existed before votes was added
+//! carry no voting units. Transfers and burns of those balances fail with
+//! [`VotesError::InsufficientVotingUnits`], and [`get_total_supply`] leaves
+//! them out. Votes therefore has to be part of the token from its first mint.
+//! A token that adds it by upgrade has to seed every existing balance in its
+//! migration, by calling [`transfer_voting_units`] with `from` set to `None`
+//! for each holder, before any transfer runs.
+//!
+//! # Upgrading from v0.8.x
+//!
+//! v0.8.x stored each checkpoint in its own entry. The current version stores
+//! them in chunks, and keeps the checkpoint counts under the same keys. After
+//! the upgrade, reading or extending a history fails with
+//! [`VotesError::CheckpointNotFound`] until its chunks are built with
+//! [`migrate_checkpoint_chunk`]. Nothing returns a wrong value in the
+//! meantime.
+//!
+//! A long history cannot be converted in one transaction, because a
+//! transaction can only read and write a limited number of entries. The
+//! migration is therefore done one chunk at a time, in this order:
+//!
+//! 1. The last chunk of the total supply history, in the same transaction as
+//!    the upgrade. Every mint and burn extends this history, so they fail until
+//!    it is migrated.
+//! 2. The last chunk of each delegate's history. Transfers, delegations and
+//!    [`get_votes`] only need the last chunk.
+//! 3. The older chunks. Historical lookups ([`get_votes_at_checkpoint`] and
+//!    [`get_total_supply_at_checkpoint`], which the governor uses for proposal
+//!    thresholds, quorum and votes) can read any chunk.
+//!
+//! A history with `n` checkpoints has chunks `0` to `last`, where `last` is
+//! `(n - 1) / CHECKPOINTS_PER_CHUNK`. A delegate's `n` is returned by
+//! [`num_checkpoints`]. The total supply's `n` is stored in instance storage
+//! under [`VotesStorageKey::NumTotalSupplyCheckpoints`]. The delegates are the
+//! addresses in past [`DelegateVotesChanged`] events.
+//!
 //! # Usage
 //!
 //! This module is to be integrated into a token contract and is responsible
@@ -79,8 +118,8 @@ use soroban_sdk::{contracterror, contractevent, contracttrait, Address, Env};
 
 pub use crate::votes::storage::{
     delegate, get_checkpoint, get_delegate, get_total_supply, get_total_supply_at_checkpoint,
-    get_votes, get_votes_at_checkpoint, get_voting_units, num_checkpoints, transfer_voting_units,
-    Checkpoint, CheckpointType, VotesStorageKey,
+    get_votes, get_votes_at_checkpoint, get_voting_units, migrate_checkpoint_chunk,
+    num_checkpoints, transfer_voting_units, Checkpoint, CheckpointType, VotesStorageKey,
 };
 
 /// Trait for contracts that support vote tracking with delegation.

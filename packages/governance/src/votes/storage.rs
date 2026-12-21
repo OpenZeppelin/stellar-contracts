@@ -333,6 +333,84 @@ pub fn transfer_voting_units(e: &Env, from: Option<&Address>, to: Option<&Addres
     move_delegate_votes(e, from_delegate.as_ref(), to_delegate.as_ref(), amount);
 }
 
+// ################## MIGRATION ##################
+
+/// Storage keys of the v0.8.x votes module, which stored each checkpoint in
+/// its own entry.
+///
+/// The key of a `#[contracttype]` enum is built from the variant name and its
+/// fields, not from the enum name, so these produce the same keys as the
+/// v0.8.x `VotesStorageKey` variants.
+#[contracttype]
+enum LegacyVotesStorageKey {
+    DelegateCheckpoint(Address, u32),
+    TotalSupplyCheckpoint(u32),
+}
+
+/// Builds one chunk of a checkpoint history written by v0.8.x.
+///
+/// v0.8.x stored each checkpoint in its own entry, while the current version
+/// stores them in chunks of [`CHECKPOINTS_PER_CHUNK`]. The checkpoint counts
+/// are stored under the same keys in both versions. After an upgrade from
+/// v0.8.x, every chunk of a history therefore has to be built with this
+/// function before it is read. Reading or extending a history whose chunk is
+/// missing fails with [`VotesError::CheckpointNotFound`].
+///
+/// Chunk `chunk_index` holds checkpoints `chunk_index * CHECKPOINTS_PER_CHUNK`
+/// up to the next [`CHECKPOINTS_PER_CHUNK`], or up to the latest checkpoint
+/// for the last chunk. The function does nothing if the chunk already exists,
+/// so it can be called again safely.
+///
+/// # Arguments
+///
+/// * `e` - Access to Soroban environment.
+/// * `checkpoint_type` - The history to migrate (total supply or one delegate).
+/// * `chunk_index` - The index of the chunk to build.
+///
+/// # Errors
+///
+/// * [`VotesError::CheckpointNotFound`] - If the history has no checkpoint in
+///   the chunk, or if one of its v0.8.x entries is missing.
+///
+/// # Notes
+///
+/// This function does not perform authorization. It is meant to be called
+/// from a contract's access-controlled migration function.
+///
+/// The v0.8.x entries are left in place: removing them would count against
+/// the transaction's limit of written entries, and they're never read again.
+pub fn migrate_checkpoint_chunk(e: &Env, checkpoint_type: &CheckpointType, chunk_index: u32) {
+    let key = chunk_storage_key(checkpoint_type, chunk_index);
+    if e.storage().persistent().has(&key) {
+        return;
+    }
+
+    let num = get_num_checkpoints(e, checkpoint_type);
+    let Some(first) = chunk_index.checked_mul(CHECKPOINTS_PER_CHUNK).filter(|first| *first < num)
+    else {
+        panic_with_error!(e, VotesError::CheckpointNotFound);
+    };
+    let end = num.min(first + CHECKPOINTS_PER_CHUNK);
+
+    let mut chunk = Vec::new(e);
+    for index in first..end {
+        let legacy_key = match checkpoint_type {
+            CheckpointType::TotalSupply => LegacyVotesStorageKey::TotalSupplyCheckpoint(index),
+            CheckpointType::Account(account) => {
+                LegacyVotesStorageKey::DelegateCheckpoint(account.clone(), index)
+            }
+        };
+        let Some(checkpoint) = e.storage().persistent().get::<_, Checkpoint>(&legacy_key) else {
+            panic_with_error!(e, VotesError::CheckpointNotFound);
+        };
+        chunk.push_back(checkpoint);
+    }
+    while chunk.len() < CHECKPOINTS_PER_CHUNK {
+        chunk.push_back(Checkpoint { ledger: 0, votes: 0 });
+    }
+    e.storage().persistent().set(&key, &chunk);
+}
+
 // ################## INTERNAL HELPERS ##################
 
 /// Sets the voting units for an account.

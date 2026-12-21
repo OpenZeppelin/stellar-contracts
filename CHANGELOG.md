@@ -18,12 +18,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
   proposal along with the proposal. New `GovernorError` variants: `TimelockNotSet` (4224),
   `TimelockAlreadySet` (4225) and `UnauthorizedExecutor` (4226)
   ([#1026](https://github.com/OpenZeppelin/stellar-contracts/pull/1026)).
+- `votes::migrate_checkpoint_chunk`: builds one chunk of a checkpoint history written by
+  v0.8.x, for contracts upgraded from v0.8.x. The votes module docs also cover adding votes to a
+  token that already has holders
+  ([#1048](https://github.com/OpenZeppelin/stellar-contracts/issues/1048)).
 - `GovernorError::UnauthorizedCanceller` (4227), for a caller that is not allowed to cancel a
   proposal
   ([#1026](https://github.com/OpenZeppelin/stellar-contracts/pull/1026)).
 
 ### Changed
 
+- **Breaking:** the votes module stores checkpoints in chunks of `CHECKPOINTS_PER_CHUNK`
+  instead of one entry per checkpoint, so that checkpoints added by other accounts no longer
+  make prepared transactions fail. The `VotesStorageKey` variants `DelegateCheckpoint` and
+  `TotalSupplyCheckpoint` are replaced by `DelegateCheckpointChunk` and
+  `TotalSupplyCheckpointChunk`. Contracts upgraded from v0.8.x have to build the chunks with
+  `votes::migrate_checkpoint_chunk` (see "Upgrading from v0.8.x" in the votes module docs)
+  ([#994](https://github.com/OpenZeppelin/stellar-contracts/pull/994),
+  [#1048](https://github.com/OpenZeppelin/stellar-contracts/issues/1048)).
 - **Breaking:** `Governor::queue` and `governor::queue` take a `delay` (the number of ledgers to
   wait, counted from the ledger in which `queue` runs) instead of an absolute `eta`. The
   `ProposalQueued` event still carries `eta`, now computed as the queuing ledger plus `delay`.
