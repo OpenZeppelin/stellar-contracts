@@ -52,7 +52,10 @@
 //! them out. Votes therefore has to be part of the token from its first mint.
 //! A token that adds it by upgrade has to seed every existing balance in its
 //! migration, by calling [`transfer_voting_units`] with `from` set to `None`
-//! for each holder, before any transfer runs.
+//! for each holder, before any balance changes. No transfer, mint or burn can
+//! run until every existing holder is seeded: a mint or an incoming transfer
+//! already credits the holder's voting units, so seeding the full balance
+//! afterwards would count those tokens twice.
 //!
 //! # Upgrading from v0.8.x
 //!
