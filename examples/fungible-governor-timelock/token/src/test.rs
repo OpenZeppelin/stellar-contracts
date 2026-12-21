@@ -9,7 +9,7 @@ use soroban_sdk::{
 };
 use stellar_governance::{
     governor::{Action, ProposalState},
-    timelock::TimelockError,
+    timelock::{Operation, TimelockError},
 };
 use timelock_controller_example::{OperationMeta, TimelockController, TimelockControllerClient};
 
@@ -189,14 +189,7 @@ fn full_governance_lifecycle_with_timelock() {
     let execute_args: Vec<Val> =
         (actions.clone(), desc_hash.clone(), s.timelock.address.clone()).into_val(&s.e);
 
-    s.timelock.execute(
-        &s.governor.address,
-        &Symbol::new(&s.e, "execute"),
-        &execute_args,
-        &BytesN::<32>::from_array(&s.e, &[0u8; 32]),
-        &desc_hash,
-        &None::<Address>,
-    );
+    s.timelock.execute(&callback_operation(&s, execute_args, &desc_hash), &None::<Address>);
 
     assert_eq!(s.governor.proposal_state(&proposal_id), ProposalState::Executed);
     assert_eq!(s.target.get_value(), 42);
@@ -218,14 +211,7 @@ fn execute_fails_before_timelock_delay() {
     let execute_args: Vec<Val> =
         (actions, desc_hash.clone(), s.timelock.address.clone()).into_val(&s.e);
 
-    s.timelock.execute(
-        &s.governor.address,
-        &Symbol::new(&s.e, "execute"),
-        &execute_args,
-        &BytesN::<32>::from_array(&s.e, &[0u8; 32]),
-        &desc_hash,
-        &None::<Address>,
-    );
+    s.timelock.execute(&callback_operation(&s, execute_args, &desc_hash), &None::<Address>);
 }
 
 /// Executing without queuing first should fail (proposal not in Queued state).
@@ -313,6 +299,19 @@ fn callback_args(s: &TestSetup, actions: &Vec<Action>, desc_hash: &BytesN<32>) -
     (actions.clone(), desc_hash.clone(), s.timelock.address.clone()).into_val(&s.e)
 }
 
+/// The timelock operation that calls the governor's `execute` with
+/// `execute_args`, as `queue` schedules it.
+fn callback_operation(s: &TestSetup, execute_args: Vec<Val>, desc_hash: &BytesN<32>) -> Operation {
+    Operation {
+        target: s.governor.address.clone(),
+        function: Symbol::new(&s.e, "execute"),
+        args: execute_args,
+        auth_entries: Vec::new(&s.e),
+        predecessor: BytesN::<32>::from_array(&s.e, &[0u8; 32]),
+        salt: desc_hash.clone(),
+    }
+}
+
 /// Calling the governor's `execute` directly with the timelock as `executor`
 /// fails: the timelock did not make the call, so its authorization is missing.
 #[test]
@@ -388,13 +387,11 @@ fn queue_requires_only_queuer_auth() {
     assert_eq!(auths[0].0, s.queuer);
 
     // The callback operation is scheduled and becomes ready at `eta`.
-    let operation_id = s.timelock.hash_operation(
-        &s.governor.address,
-        &Symbol::new(&s.e, "execute"),
-        &callback_args(&s, &actions, &desc_hash),
-        &BytesN::<32>::from_array(&s.e, &[0u8; 32]),
+    let operation_id = s.timelock.hash_operation(&callback_operation(
+        &s,
+        callback_args(&s, &actions, &desc_hash),
         &desc_hash,
-    );
+    ));
     assert_eq!(s.timelock.get_operation_ledger(&operation_id), eta);
 }
 
@@ -464,11 +461,7 @@ fn execute_fails_when_proposal_targets_timelock() {
     s.e.ledger().set_sequence_number(eta);
 
     let result = s.timelock.try_execute(
-        &s.governor.address,
-        &Symbol::new(&s.e, "execute"),
-        &callback_args(&s, &actions, &desc_hash),
-        &BytesN::<32>::from_array(&s.e, &[0u8; 32]),
-        &desc_hash,
+        &callback_operation(&s, callback_args(&s, &actions, &desc_hash), &desc_hash),
         &None::<Address>,
     );
     // Host error "Contract re-entry is not allowed".
@@ -554,11 +547,7 @@ fn vault_deposit_through_timelock_with_auth_entries() {
     s.governor.queue(&actions, &desc_hash, &TIMELOCK_MIN_DELAY, &s.queuer);
     s.e.ledger().set_sequence_number(eta);
     s.timelock.execute(
-        &s.governor.address,
-        &Symbol::new(&s.e, "execute"),
-        &callback_args(&s, &actions, &desc_hash),
-        &BytesN::<32>::from_array(&s.e, &[0u8; 32]),
-        &desc_hash,
+        &callback_operation(&s, callback_args(&s, &actions, &desc_hash), &desc_hash),
         &None::<Address>,
     );
 

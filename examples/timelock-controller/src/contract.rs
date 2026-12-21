@@ -78,7 +78,9 @@
 //! self-administration operations (e.g., updating the minimum delay, granting
 //! and revoking roles), the proposal lifecycle is:
 //!
-//! 1. Proposer schedules the operation targeting the timelock contract itself
+//! 1. Proposer schedules the operation targeting the timelock contract itself,
+//!    with an empty `auth_entries` (an operation with entries cannot run this
+//!    way, see below)
 //! 2. After the delay passes, call the admin function directly (not via
 //!    `execute_op`)
 //! 3. The `CustomAccountInterface` implementation validates the operation is
@@ -94,6 +96,10 @@
 //! on the same contract). To work around this, the `CustomAccountInterface`
 //! implementation validates and marks operations as executed without performing
 //! the cross-contract call, allowing admin functions to be called directly.
+//! Because no cross-contract call is made, an operation's `auth_entries` would
+//! never be applied on this path, so `__check_auth` rebuilds the operation
+//! with an empty list: a self-administration operation scheduled with entries
+//! is not found and has to be cancelled and scheduled again without them.
 //!
 //! ## Optional External Admin
 //!
@@ -166,7 +172,9 @@ impl CustomAccountInterface for TimelockController {
     /// `grant_role`).
     ///
     /// The `__check_auth` implementation validates that:
-    /// - The operation targets the timelock contract itself
+    /// - The operation targets the timelock contract itself (any other call,
+    ///   e.g. a token transfer from the timelock, is rejected: deeper calls of
+    ///   an operation are authorized through its `auth_entries` instead)
     /// - The operation was properly scheduled and is ready for execution
     /// - The predecessor and salt match the scheduled operation
     /// - The executor (if any) has role and has authorized the invocation
@@ -174,7 +182,8 @@ impl CustomAccountInterface for TimelockController {
     /// The caller must construct an `OperationMeta` signature containing the
     /// `predecessor` and `salt` values that were used when scheduling the
     /// operation, allowing this function to validate and mark the operation as
-    /// executed.
+    /// executed. The operation is rebuilt with an empty `auth_entries`, so only
+    /// self-administration operations scheduled without entries pass.
     fn __check_auth(
         e: Env,
         _signature_payload: Hash<32>,
@@ -218,6 +227,7 @@ impl CustomAccountInterface for TimelockController {
                         target: contract,
                         function: fn_name,
                         args,
+                        auth_entries: Vec::new(&e),
                         predecessor: meta.predecessor,
                         salt: meta.salt,
                     };
@@ -281,38 +291,18 @@ impl TimelockController {
 
 #[contractimpl(contracttrait)]
 impl Timelock for TimelockController {
-    #[allow(clippy::too_many_arguments)]
     #[only_role(proposer, "proposer")]
-    fn schedule(
-        e: &Env,
-        target: Address,
-        function: Symbol,
-        args: Vec<Val>,
-        predecessor: BytesN<32>,
-        salt: BytesN<32>,
-        delay: u32,
-        proposer: Address,
-    ) -> BytesN<32> {
-        let operation = Operation { target, function, args, predecessor, salt };
+    fn schedule(e: &Env, operation: Operation, delay: u32, proposer: Address) -> BytesN<32> {
         schedule_operation(e, &operation, delay)
     }
 
-    fn execute(
-        e: &Env,
-        target: Address,
-        function: Symbol,
-        args: Vec<Val>,
-        predecessor: BytesN<32>,
-        salt: BytesN<32>,
-        executor: Option<Address>,
-    ) -> Val {
+    fn execute(e: &Env, operation: Operation, executor: Option<Address>) -> Val {
         if get_role_member_count(e, &EXECUTOR_ROLE) != 0 {
             let executor = executor.expect("to be present");
             ensure_role(e, &EXECUTOR_ROLE, &executor);
             executor.require_auth();
         }
 
-        let operation = Operation { target, function, args, predecessor, salt };
         execute_operation(e, &operation)
     }
 
