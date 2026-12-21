@@ -151,17 +151,23 @@ pub fn mint(e: &Env, to: &Address, amount: i128) {
 /// `instance` storage. A token upgraded in place from such a version keeps
 /// that entry, while the current library reads the supply from a `persistent`
 /// entry that does not exist yet. Until this function runs, [`total_supply`]
-/// returns `0` and burns panic, as the burned amount exceeds the recorded
-/// supply.
+/// leaves out the pre-upgrade supply: burns of pre-upgrade balances panic, a
+/// `Vault` misprices its shares and a `Capped` token checks its cap against
+/// the wrong supply (refer to the module documentation of
+/// [`crate::fungible::total_supply`]). It should therefore run in the same
+/// transaction as the upgrade.
 ///
 /// The old key is `FungibleStorageKey::TotalSupply`. A `#[contracttype]` enum
 /// variant is stored by its name only, so it is the same key as
 /// [`TotalSupplyStorageKey::TotalSupply`], read from `instance` storage.
 ///
 /// The old supply is added to the `persistent` entry instead of overwriting
-/// it, so tokens minted between the upgrade and the migration stay accounted
-/// for. The `instance` entry is removed, so calling this function again
-/// migrates nothing.
+/// it. When the migration runs in the same transaction as the upgrade, that
+/// entry is still empty and both give the same result. When it runs later,
+/// mints made in between are already recorded in that entry, and adding keeps
+/// them in the final count. This only corrects the count from then on; it
+/// does not undo what happened before the migration. The `instance` entry is
+/// removed, so calling this function again migrates nothing.
 ///
 /// # Arguments
 ///
@@ -176,8 +182,8 @@ pub fn mint(e: &Env, to: &Address, amount: i128) {
 /// ⚠️ SECURITY RISK: This function has NO AUTHORIZATION CONTROLS ⚠️
 ///
 /// It is meant to be called once, from an access-controlled migration
-/// function that runs right after the upgrade, ideally in the same
-/// transaction. A schema version guard
+/// function that runs in the same transaction as the upgrade (see
+/// `examples/upgradeable/upgrader`). A schema version guard
 /// (`stellar_contract_utils::upgradeable::get_schema_version`) is
 /// recommended to prevent the migration from running more than once.
 pub fn migrate_total_supply(e: &Env) -> i128 {
