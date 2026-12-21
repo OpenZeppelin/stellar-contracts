@@ -59,14 +59,25 @@
 //! `auth_entries` and hashed the fields one by one instead. A timelock upgraded
 //! from such a version still reads its stored operations, but it computes a
 //! different ID for the same call, so an operation scheduled before the
-//! upgrade can no longer be executed. It can still be cancelled by its ID.
+//! upgrade can no longer be executed. A standalone timelock can still cancel it
+//! by its ID. A governor using the timelock through
+//! [`crate::governor::timelock_control`] cannot: it cancels by recomputing the
+//! ID with the new hash, which matches no pending operation, so its `cancel`
+//! fails. A proposal still `Queued` at the upgrade can then be neither executed
+//! nor cancelled.
 //!
 //! The `OperationScheduled` and `OperationExecuted` events now carry
 //! `auth_entries`, and `schedule`, `execute` and `hash_operation` take an
-//! [`Operation`]. Off-chain clients that read or call these need updating.
+//! [`Operation`]. Off-chain clients that read or call these need updating, and
+//! so does a governor that uses the timelock: one built on an earlier version
+//! calls these functions with the old arguments, so its `queue` and `cancel`
+//! fail against the upgraded timelock. The governor and the timelock must be
+//! upgraded together.
 //!
-//! Before upgrading, execute or cancel every pending operation, and schedule
-//! again after the upgrade whatever still has to run.
+//! Before upgrading, every pending operation must be executed or cancelled.
+//! With a governor, this means every `Queued` proposal must be executed or
+//! cancelled through the governor. Whatever still has to run is scheduled
+//! again after the upgrade.
 //!
 //! # Examples
 //!
