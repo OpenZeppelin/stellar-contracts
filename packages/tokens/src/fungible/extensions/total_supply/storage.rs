@@ -155,7 +155,9 @@ pub fn mint(e: &Env, to: &Address, amount: i128) {
 /// `Vault` misprices its shares and a `Capped` token checks its cap against
 /// the wrong supply (refer to the module documentation of
 /// [`crate::fungible::total_supply`]). It should therefore run in the same
-/// transaction as the upgrade.
+/// transaction as the upgrade, and the migration should call it before
+/// anything else that reads the supply, such as
+/// [`crate::vault::Vault::set_decimals_offset`].
 ///
 /// The old key is `FungibleStorageKey::TotalSupply`. A `#[contracttype]` enum
 /// variant is stored by its name only, so it is the same key as
