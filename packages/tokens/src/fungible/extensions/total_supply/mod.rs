@@ -65,7 +65,7 @@
 //! counts what was minted after the upgrade (`0` at first), and everything
 //! built on it breaks:
 //!
-//! - burning a pre-upgrade balance panics;
+//! - burns panic once they exceed what was minted after the upgrade;
 //! - a `Vault` leaves the pre-upgrade shares out of its share price, so a
 //!   deposit receives far too few shares, and an existing shareholder can
 //!   redeem against it and withdraw the deposited assets;
@@ -80,11 +80,11 @@
 //! supply-tracking contract type (`TotalSupply`, a `TotalSupply`
 //! combination, or `Capped`). Nothing records the balances that already
 //! exist, so `total_supply()` reads `0` (or only what was minted after the
-//! upgrade), burning a pre-upgrade balance panics with
-//! [`crate::fungible::FungibleTokenError::MathOverflow`], and a `Capped`
-//! token can mint past its cap. Such an upgrade has to seed the counter with
-//! the circulating supply (e.g. through [`increase_total_supply`]) in the
-//! same transaction.
+//! upgrade), burns panic with
+//! [`crate::fungible::FungibleTokenError::MathOverflow`] once they exceed what
+//! was minted after the upgrade, and a `Capped` token can mint past its cap.
+//! Such an upgrade has to seed the counter with the circulating supply (e.g.
+//! through [`increase_total_supply`]) in the same transaction.
 
 pub mod storage;
 

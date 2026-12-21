@@ -151,13 +151,13 @@ pub fn mint(e: &Env, to: &Address, amount: i128) {
 /// `instance` storage. A token upgraded in place from such a version keeps
 /// that entry, while the current library reads the supply from a `persistent`
 /// entry that does not exist yet. Until this function runs, [`total_supply`]
-/// leaves out the pre-upgrade supply: burns of pre-upgrade balances panic, a
-/// `Vault` misprices its shares and a `Capped` token checks its cap against
-/// the wrong supply (refer to the module documentation of
-/// [`crate::fungible::total_supply`]). It should therefore run in the same
-/// transaction as the upgrade, and the migration should call it before
-/// anything else that reads the supply, such as
-/// [`crate::vault::Vault::set_decimals_offset`].
+/// leaves out the pre-upgrade supply: burns panic once they exceed what was
+/// minted after the upgrade, a `Vault` misprices its shares and a `Capped`
+/// token checks its cap against the wrong supply (refer to the module
+/// documentation of [`crate::fungible::total_supply`]). It should therefore
+/// run in the same transaction as the upgrade, and the migration should call
+/// it before anything else that reads the supply, such as
+/// [`crate::fungible::capped::Capped::mint`].
 ///
 /// The old key is `FungibleStorageKey::TotalSupply`. A `#[contracttype]` enum
 /// variant is stored by its name only, so it is the same key as
