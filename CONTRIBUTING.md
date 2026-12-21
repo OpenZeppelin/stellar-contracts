@@ -39,9 +39,6 @@ The single source of truth for how changes land — humans and agents follow the
 - Link the issue in the PR description: `Fixes #123` / `Resolves #123` closes it on merge and
   belongs only on a PR that resolves it completely; for partial work a plain `#123` reference is
   enough. Closing keywords act only on PRs targeting the default branch.
-- When you make a user-facing change, record it in [`CHANGELOG.md`](CHANGELOG.md) under
-  `## Unreleased`, grouped by change type (`### Added` / `Changed` / `Fixed` / ...), following
-  [Keep a Changelog](https://keepachangelog.com/), and reference the PR number.
 - The PR body must follow the repo's `pull_request_template.md` shape:
   `Fixes #???` line, a short description, and the `#### PR Checklist`
   block. Do not invent a "Test plan" section — it is not part of the
