@@ -5,7 +5,7 @@ use soroban_sdk::{
     contract, contractimpl, symbol_short,
     testutils::{Address as _, Events, Ledger},
     vec,
-    xdr::{ScErrorCode, ScErrorType, ToXdr},
+    xdr::{ScErrorCode, ScErrorType},
     Address, BytesN, Env, Event, IntoVal, Symbol, Val, Vec,
 };
 
@@ -574,14 +574,37 @@ fn invalid_operation_state() -> soroban_sdk::Error {
     soroban_sdk::Error::from_contract_error(4002)
 }
 
+/// Off-chain clients compute operation IDs themselves, so the ID of a fixed
+/// operation is pinned here. The expected value was computed outside the SDK:
+/// the operation's `ScVal` map was encoded with `stellar xdr encode --type
+/// ScVal` and hashed with `openssl dgst -keccak-256`. Renaming, adding or
+/// removing a field of `Operation` changes every ID and fails this test.
 #[test]
-fn hash_operation_is_keccak_of_operation_xdr() {
-    let s = setup_auth();
-    let operation = s.pull_operation(100, 1, vec![&s.e, s.pull_entry(100)]);
+fn hash_operation_matches_pinned_id() {
+    let e = Env::default();
+    let asset = Address::from_str(&e, "CAAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQC526");
+    let vault = Address::from_str(&e, "CABAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAFNSZ");
+    let timelock =
+        Address::from_str(&e, "CABQGAYDAMBQGAYDAMBQGAYDAMBQGAYDAMBQGAYDAMBQGAYDAMBQGCK3");
+    let operation = Operation {
+        target: vault.clone(),
+        function: Symbol::new(&e, "pull"),
+        args: (asset.clone(), timelock.clone(), 100i128, 1u32).into_val(&e),
+        auth_entries: vec![&e, transfer_entry(&e, &asset, &timelock, &vault, 100)],
+        predecessor: empty(&e),
+        salt: BytesN::from_array(&e, &[1u8; 32]),
+    };
 
-    let expected: BytesN<32> = s.e.crypto().keccak256(&operation.clone().to_xdr(&s.e)).into();
+    let expected = BytesN::from_array(
+        &e,
+        &[
+            0xfb, 0x65, 0xeb, 0x6b, 0x27, 0xab, 0x7d, 0xc3, 0x14, 0x36, 0xc1, 0xfb, 0xd9, 0xcc,
+            0x43, 0xb3, 0x98, 0xe7, 0x6f, 0x41, 0x1e, 0x83, 0xe7, 0xd5, 0x3a, 0x9a, 0xa4, 0x60,
+            0xe5, 0x33, 0xb3, 0xaf,
+        ],
+    );
 
-    assert_eq!(s.timelock.hash_operation(&operation), expected);
+    assert_eq!(hash_operation(&e, &operation), expected);
 }
 
 #[test]
