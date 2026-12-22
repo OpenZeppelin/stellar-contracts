@@ -43,6 +43,11 @@
 //! lookup can search through older chunks it did not read at simulation. Such
 //! a read can then fail, and can be simulated and submitted again.
 //!
+//! A delegation by an account without voting units touches no history. If the
+//! account receives tokens between the simulation and the execution, the
+//! delegation has to update the histories of the old and new delegates, which
+//! were not declared, and fails. It can then be simulated and submitted again.
+//!
 //! The sender or recipient of a transfer, mint or burn can also make it fail,
 //! by changing their delegate between its simulation and its execution. The new
 //! delegate's history is then written instead of the declared one, and
