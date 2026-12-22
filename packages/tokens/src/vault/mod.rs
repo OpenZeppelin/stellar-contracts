@@ -50,6 +50,12 @@ use crate::fungible::{total_supply::FungibleTotalSupply, FungibleToken};
 /// appropriate access controls, typically by combining with Ownable or Access
 /// Control patterns.
 ///
+/// The underlying asset must transfer exactly the requested amount. Every
+/// Stellar Asset Contract (XLM and classic assets) and standard SEP-41 token
+/// does. Assets that deduct a fee from transfers, or otherwise credit the vault
+/// less than the amount sent, are not supported: the vault mints shares for the
+/// full amount, so the missing part is taken from existing shareholders.
+///
 /// # Compatibility
 ///
 /// This implementation follows the ERC-4626 standard for tokenized vaults,
