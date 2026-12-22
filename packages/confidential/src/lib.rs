@@ -85,9 +85,8 @@
 //! confidential receiving balance with `amount · G` after the SEP-41
 //! transfer, [`storage::withdraw`] debits the confidential
 //! spendable balance by `amount` before transferring the same amount out,
-//! and [`compliance::storage::clawback`] does the same on its
-//! `Some(destination)` branch; none of the three re-measures the contract's
-//! own balance. With a
+//! and [`compliance::storage::clawback`] does the same with the seized
+//! amount; none of the three re-measures the contract's own balance. With a
 //! fee-on-transfer, rebasing, or otherwise malicious token implementation,
 //! the confidential ledger would drift from the on-chain reserves —
 //! credit a higher amount than was actually received, or pay out less than
