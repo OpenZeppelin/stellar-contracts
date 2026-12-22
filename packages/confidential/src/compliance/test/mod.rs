@@ -996,12 +996,25 @@ fn clawback_reverts_while_the_underlying_blocks_the_pool() {
     frozen_account_with(&h, &alice, 100);
     h.sac.mint(&h.host, &1_000);
     h.sac.set_authorized(&h.host, &false);
+    let before = h.e.as_contract(&h.host, || crate::storage::get_account(&h.e, &alice));
 
     let client = ConfidentialClawbackClient::new(&h.e, &h.host);
-    assert!(client.try_clawback(&alice, &40i128, &dest, &clawback_data(&h.e), &h.admin).is_err());
+    // SAC `BalanceDeauthorizedError`.
+    assert_eq!(
+        client.try_clawback(&alice, &40i128, &dest, &clawback_data(&h.e), &h.admin),
+        Err(Ok(soroban_sdk::Error::from_contract_error(11)))
+    );
+    let seized = Clawback { account: alice.clone(), amount: 40, destination: dest.clone() }
+        .to_xdr(&h.e, &h.host);
+    assert!(!h.e.events().all().events().contains(&seized));
 
     // Nothing settled and nothing is stranded: the claim, the nonce and the
     // pool are unchanged, and the seizure settles once the pool is authorized.
+    h.e.as_contract(&h.host, || {
+        let acc = crate::storage::get_account(&h.e, &alice);
+        assert_eq!(acc.spendable_commitment, before.spendable_commitment);
+        assert_eq!(acc.receiving_commitment, before.receiving_commitment);
+    });
     assert_eq!(client.clawback_nonce(&alice), 0);
     assert_eq!(h.sac.balance(&h.host), 1_000);
     h.sac.set_authorized(&h.host, &true);
