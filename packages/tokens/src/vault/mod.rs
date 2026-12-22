@@ -469,6 +469,8 @@ pub enum VaultTokenError {
     /// Attempted to redeem a positive amount of shares that would return zero
     /// assets.
     VaultZeroAssets = 412,
+    /// Attempted to set the virtual decimals offset while vault shares exist.
+    VaultSharesOutstanding = 413,
 }
 
 // ################## CONSTANTS ##################
