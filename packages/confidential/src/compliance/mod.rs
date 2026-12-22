@@ -222,18 +222,11 @@ pub trait ConfidentialClawback: ConfidentialCompliance {
     /// corresponding underlying according to `destination`.
     ///
     /// With `destination = None`, no underlying is transferred: the pool is
-    /// left over-collateralized by `amount` until the underlying's issuer
-    /// extracts the surplus from this contract. `None` therefore requires an
-    /// issuer that can extract it: a SAC whose issuer had
-    /// `AUTH_CLAWBACK_ENABLED` set when this contract's balance entry was
-    /// created, extracting with the SAC's own `clawback`, or an RWA token whose
-    /// agent can `forced_transfer` from this contract.
-    ///
+    /// left over-collateralized by `amount`, and the issuer extracts the
+    /// surplus with the SAC's own `clawback` against this contract's address.
     /// With `destination = Some(d)`, exactly `amount` is transferred to `d` in
     /// the same invocation and the pool remains equal to the sum of
-    /// confidential claims. `Some(d)` needs only that the underlying lets this
-    /// contract transfer to `d`, which for an RWA token includes its own
-    /// compliance checks on `d`; for a SAC, a transfer to the issuer burns.
+    /// confidential claims.
     ///
     /// The proof is producible only by the auditor `account` is bound to, and
     /// `destination` is bound into it, so a proof built for one destination

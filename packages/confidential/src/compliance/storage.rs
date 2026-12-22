@@ -367,18 +367,13 @@ pub fn unfreeze(e: &Env, account: &Address) {
 /// # Notes
 ///
 /// Under `None` no underlying moves: the pool is left over-collateralized by
-/// `amount`, extractable only by the underlying's issuer. `None` therefore
-/// requires an issuer that can extract from this contract: a SAC whose issuer
-/// had `AUTH_CLAWBACK_ENABLED` set when this contract's balance entry was
-/// created, or an RWA token whose agent can `forced_transfer` from it. That
-/// extraction must follow this call.
+/// `amount`, extractable only by the underlying's own issuer through a SAC
+/// `clawback` against this contract's address. That extraction must follow
+/// this call.
 ///
 /// Under `Some(d)`, exactly `amount` is transferred to `d` in this invocation,
 /// so the pool and the sum of claims move together. `d` passes no compliance
-/// gate of this contract (`docs/compliance.md#contract-flow`); the transfer
-/// needs only that the underlying lets this contract transfer to `d`, which
-/// for an RWA token includes its own compliance checks on `d`. For a SAC, a
-/// transfer to the issuer burns.
+/// gate (`docs/compliance.md#contract-flow`).
 ///
 /// # Security Warning
 ///
