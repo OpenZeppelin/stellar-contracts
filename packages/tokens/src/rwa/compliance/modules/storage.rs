@@ -123,11 +123,20 @@ pub fn set_compliance_address(e: &Env, token: &Address, compliance: &Address) {
 /// This is the canonical body that each module's
 /// `set_identity_registry_storage` trait method wraps with its own auth check.
 ///
+/// The binding must point at the same IRS that the token's identity verifier
+/// reads. The two are stored separately and nothing keeps them in sync:
+/// changing the token's identity verifier, or the registry that verifier
+/// reads, does not update this binding. Until it is updated, the module
+/// looks investors up in the old registry, so mints and transfers to
+/// investors missing from it are rejected. The binding should therefore be
+/// updated together with that change, ideally in the same transaction.
+///
 /// # Arguments
 ///
 /// * `e` - Access to the Soroban environment.
 /// * `token` - The token whose IRS is being configured.
-/// * `irs` - The IRS contract address.
+/// * `irs` - The IRS contract address. Must be the registry that the token's
+///   identity verifier reads.
 ///
 /// # Security Warning
 ///
