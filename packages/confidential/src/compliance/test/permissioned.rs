@@ -1965,7 +1965,7 @@ impl PlainToken {
 }
 
 // Pins branch: check_sac / sac_passthrough over a token with no
-//   `authorized` / every hook traps
+//   `authorized` / every hook reports NotAuthorizedBySac #3603
 #[test]
 fn sac_passthrough_over_a_non_sac_underlying_fails_closed() {
     let h = setup();
@@ -1977,7 +1977,7 @@ fn sac_passthrough_over_a_non_sac_underlying_fails_closed() {
     });
     for op in OPS {
         let p = parties(&h);
-        assert!(try_hook(&h, op, &p).is_err(), "{op:?} passed over a non-SAC underlying");
+        assert_eq!(try_hook(&h, op, &p), err(ComplianceError::NotAuthorizedBySac), "{op:?}");
     }
 }
 
