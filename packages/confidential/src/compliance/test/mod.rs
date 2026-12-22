@@ -6,7 +6,7 @@ use soroban_sdk::{
     contract, contractimpl, symbol_short,
     testutils::{Address as _, Events},
     token::StellarAssetClient,
-    xdr::{AccountFlags, ToXdr},
+    xdr::{AccountFlags, ContractEventBody, ScVal, ToXdr},
     Address, Bytes, BytesN, Env,
 };
 use stellar_contract_utils::crypto::grumpkin::Grumpkin;
@@ -74,7 +74,7 @@ impl ConfidentialClawback for TokenHost {
         e: &Env,
         account: Address,
         amount: i128,
-        destination: Option<Address>,
+        destination: Address,
         data: Bytes,
         admin: Address,
     ) {
@@ -204,6 +204,7 @@ struct Harness<'a> {
     host: Address,
     sac_addr: Address,
     sac: StellarAssetClient<'a>,
+    issuer: Address,
     admin: Address,
 }
 
@@ -221,6 +222,7 @@ fn setup_with<'a>(register_verifier: impl FnOnce(&Env) -> Address) -> Harness<'a
     // SAC v2 requires the issuer to carry the revocable flag before
     // `set_authorized` is honored.
     sac.issuer().set_flag(AccountFlags::RevocableFlag);
+    let sac_issuer = sac.issuer().address();
     let sac_client = StellarAssetClient::new(&e, &sac_addr);
 
     let verifier = register_verifier(&e);
@@ -235,7 +237,7 @@ fn setup_with<'a>(register_verifier: impl FnOnce(&Env) -> Address) -> Harness<'a
     );
     let host = e.register(TokenHost, (sac_addr.clone(), verifier, auditor));
 
-    Harness { e, host, sac_addr, sac: sac_client, admin }
+    Harness { e, host, sac_addr, sac: sac_client, issuer: sac_issuer, admin }
 }
 
 fn base_config() -> ComplianceConfig {
@@ -924,14 +926,15 @@ fn frozen_account_with(h: &Harness, account: &Address, amount: u128) {
 }
 
 #[test]
-fn clawback_none_folds_commitments_and_moves_no_underlying() {
+fn clawback_folds_commitments_and_transfers_exactly_the_seized_amount() {
     let h = setup();
     let alice = Address::generate(&h.e);
+    let dest = Address::generate(&h.e);
     frozen_account_with(&h, &alice, 100);
     h.sac.mint(&h.host, &1_000);
 
     let client = ConfidentialClawbackClient::new(&h.e, &h.host);
-    client.clawback(&alice, &40i128, &None, &clawback_data(&h.e), &h.admin);
+    client.clawback(&alice, &40i128, &dest, &clawback_data(&h.e), &h.admin);
 
     // C_spend <- C_spend + O - 40*G, C_receive <- O.
     h.e.as_contract(&h.host, || {
@@ -940,26 +943,49 @@ fn clawback_none_folds_commitments_and_moves_no_underlying() {
         assert_eq!(acc.spendable_commitment, expected);
         assert_eq!(acc.receiving_commitment, Grumpkin::identity(&h.e));
     });
-    // No underlying moved: the pool is now over-collateralized by 40.
-    assert_eq!(StellarAssetClient::new(&h.e, &h.sac_addr).balance(&h.host), 1_000);
+    assert_eq!(h.sac.balance(&dest), 40);
+    assert_eq!(h.sac.balance(&h.host), 960);
     // The freeze survives the seizure.
     h.e.as_contract(&h.host, || assert!(is_frozen(&h.e, &alice)));
 }
 
 #[test]
-fn clawback_some_transfers_exactly_the_seized_amount() {
+fn clawback_to_the_sac_issuer_burns_the_seized_amount() {
+    let h = setup();
+    let alice = Address::generate(&h.e);
+    frozen_account_with(&h, &alice, 100);
+    h.sac.mint(&h.host, &1_000);
+
+    let client = ConfidentialClawbackClient::new(&h.e, &h.host);
+    client.clawback(&alice, &40i128, &h.issuer, &clawback_data(&h.e), &h.admin);
+
+    let burn = ScVal::Symbol("burn".try_into().unwrap());
+    assert!(h.e.events().all().events().iter().any(|ev| {
+        let ContractEventBody::V0(body) = &ev.body;
+        body.topics.first() == Some(&burn)
+    }));
+    assert_eq!(h.sac.balance(&h.host), 960);
+}
+
+#[test]
+fn clawback_reverts_while_the_underlying_blocks_the_pool() {
     let h = setup();
     let alice = Address::generate(&h.e);
     let dest = Address::generate(&h.e);
     frozen_account_with(&h, &alice, 100);
     h.sac.mint(&h.host, &1_000);
+    h.sac.set_authorized(&h.host, &false);
 
     let client = ConfidentialClawbackClient::new(&h.e, &h.host);
-    client.clawback(&alice, &40i128, &Some(dest.clone()), &clawback_data(&h.e), &h.admin);
+    assert!(client.try_clawback(&alice, &40i128, &dest, &clawback_data(&h.e), &h.admin).is_err());
 
-    let sac = StellarAssetClient::new(&h.e, &h.sac_addr);
-    assert_eq!(sac.balance(&dest), 40);
-    assert_eq!(sac.balance(&h.host), 960);
+    // Nothing settled and nothing is stranded: the claim, the nonce and the
+    // pool are unchanged, and the seizure settles once the pool is authorized.
+    assert_eq!(client.clawback_nonce(&alice), 0);
+    assert_eq!(h.sac.balance(&h.host), 1_000);
+    h.sac.set_authorized(&h.host, &true);
+    client.clawback(&alice, &40i128, &dest, &clawback_data(&h.e), &h.admin);
+    assert_eq!(h.sac.balance(&dest), 40);
 }
 
 #[test]
@@ -970,10 +996,11 @@ fn clawback_advances_the_nonce() {
     h.sac.mint(&h.host, &1_000);
 
     let client = ConfidentialClawbackClient::new(&h.e, &h.host);
+    let dest = Address::generate(&h.e);
     assert_eq!(client.clawback_nonce(&alice), 0);
-    client.clawback(&alice, &40i128, &None, &clawback_data(&h.e), &h.admin);
+    client.clawback(&alice, &40i128, &dest, &clawback_data(&h.e), &h.admin);
     assert_eq!(client.clawback_nonce(&alice), 1);
-    client.clawback(&alice, &10i128, &None, &clawback_data(&h.e), &h.admin);
+    client.clawback(&alice, &10i128, &dest, &clawback_data(&h.e), &h.admin);
     assert_eq!(client.clawback_nonce(&alice), 2);
 }
 
@@ -994,8 +1021,9 @@ fn clawback_replay_after_restoring_commitments_panics() {
     let compliance = ConfidentialComplianceClient::new(&h.e, &h.host);
     let token = ConfidentialTokenClient::new(&h.e, &h.host);
     let proof = clawback_data(&h.e);
+    let dest = Address::generate(&h.e);
 
-    clawback.clawback(&alice, &20i128, &None, &proof, &h.admin);
+    clawback.clawback(&alice, &20i128, &dest, &proof, &h.admin);
 
     compliance.unfreeze(&alice, &h.admin);
     token.deposit(&alice, &alice, &20);
@@ -1008,7 +1036,7 @@ fn clawback_replay_after_restoring_commitments_panics() {
         assert_eq!(acc.receiving_commitment, Grumpkin::identity(&h.e));
     });
 
-    clawback.clawback(&alice, &20i128, &None, &proof, &h.admin);
+    clawback.clawback(&alice, &20i128, &dest, &proof, &h.admin);
 }
 
 #[test]
@@ -1022,7 +1050,7 @@ fn clawback_unfrozen_panics() {
     ConfidentialClawbackClient::new(&h.e, &h.host).clawback(
         &alice,
         &1i128,
-        &None,
+        &Address::generate(&h.e),
         &clawback_data(&h.e),
         &h.admin,
     );
@@ -1039,7 +1067,7 @@ fn clawback_freeze_check_precedes_registration_check() {
     ConfidentialClawbackClient::new(&h.e, &h.host).clawback(
         &nobody,
         &1i128,
-        &None,
+        &Address::generate(&h.e),
         &clawback_data(&h.e),
         &h.admin,
     );
@@ -1055,7 +1083,7 @@ fn clawback_zero_amount_panics() {
     ConfidentialClawbackClient::new(&h.e, &h.host).clawback(
         &alice,
         &0i128,
-        &None,
+        &Address::generate(&h.e),
         &clawback_data(&h.e),
         &h.admin,
     );
@@ -1071,7 +1099,7 @@ fn clawback_negative_amount_panics() {
     ConfidentialClawbackClient::new(&h.e, &h.host).clawback(
         &alice,
         &-1i128,
-        &None,
+        &Address::generate(&h.e),
         &clawback_data(&h.e),
         &h.admin,
     );
@@ -1087,7 +1115,7 @@ fn clawback_to_self_panics() {
     ConfidentialClawbackClient::new(&h.e, &h.host).clawback(
         &alice,
         &1i128,
-        &Some(h.host.clone()),
+        &h.host,
         &clawback_data(&h.e),
         &h.admin,
     );
@@ -1117,7 +1145,7 @@ fn clawback_unregistered_auditor_panics() {
     ConfidentialClawbackClient::new(&h.e, &h.host).clawback(
         &alice,
         &1i128,
-        &None,
+        &Address::generate(&h.e),
         &clawback_data(&h.e),
         &h.admin,
     );

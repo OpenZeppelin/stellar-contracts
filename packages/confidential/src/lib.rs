@@ -126,15 +126,10 @@
 //! powers explicitly alongside the exact-transfer assumption.
 //!
 //! The compliance extension's
-//! [`clawback`](compliance::ConfidentialClawback::clawback) gives the issuer a
-//! *legitimate* reason to make such a call. A seizure with `destination: None`
-//! reduces the target's confidential claim without moving any underlying, so
-//! the pool ends up over-collateralized by exactly that amount, which the
-//! issuer's own SAC clawback against this contract's address then extracts.
-//! The order matters: seizing first passes through surplus, while extracting
-//! first passes through a deficit borne by every other holder. An issuer
-//! extracting more than the accumulated surplus creates the shortfall
-//! described above.
+//! [`clawback`](compliance::ConfidentialClawback::clawback) transfers the
+//! seized underlying out of the pool in the same invocation as the seizure,
+//! so no seizure needs the issuer's SAC clawback against this contract's
+//! address.
 
 #![no_std]
 

@@ -218,20 +218,15 @@ pub trait ConfidentialCompliance: ConfidentialToken {
 /// callbacks, is a **deployment obligation** of this trait.
 #[contracttrait]
 pub trait ConfidentialClawback: ConfidentialCompliance {
-    /// Reduces `account`'s confidential claim by `amount` and settles the
-    /// corresponding underlying according to `destination`.
-    ///
-    /// With `destination = None`, no underlying is transferred: the pool is
-    /// left over-collateralized by `amount`, and the issuer extracts the
-    /// surplus with the SAC's own `clawback` against this contract's address.
-    /// With `destination = Some(d)`, exactly `amount` is transferred to `d` in
-    /// the same invocation and the pool remains equal to the sum of
-    /// confidential claims.
+    /// Reduces `account`'s confidential claim by `amount` and transfers the
+    /// corresponding underlying to `destination` in the same invocation, so the
+    /// pool remains equal to the sum of confidential claims. For a SAC, a
+    /// transfer to the issuer burns.
     ///
     /// The proof is producible only by the auditor `account` is bound to, and
     /// `destination` is bound into it, so a proof built for one destination
-    /// cannot be submitted with another. `Some(d)` with `d` equal to this
-    /// contract's own address is rejected; any other `d` is accepted without
+    /// cannot be submitted with another. This contract's own address is
+    /// rejected as `destination`; any other address is accepted without
     /// passing the freeze, policy, or SAC gates. The account's clawback nonce
     /// is bound into it as well and advances on every seizure and recovery,
     /// so a proof executes at most once and never after a recovery.
@@ -247,8 +242,7 @@ pub trait ConfidentialClawback: ConfidentialCompliance {
     /// * `e` - Access to the Soroban environment.
     /// * `account` - The confidential account whose claim is reduced.
     /// * `amount` - The amount to seize; must be strictly positive.
-    /// * `destination` - The recipient of the seized underlying, or `None` to
-    ///   leave the underlying in the pool.
+    /// * `destination` - The recipient of the seized underlying.
     /// * `data` - XDR-encoded [`ClawbackData`].
     /// * `operator` - The address that must authorize the call.
     ///
@@ -260,8 +254,7 @@ pub trait ConfidentialClawback: ConfidentialCompliance {
     /// # Events
     ///
     /// * topics - `["clawback", account: Address]`
-    /// * data - `[amount: i128, destination: Option<Address>]` (`destination`
-    ///   is left out of the data when it is `None`)
+    /// * data - `[amount: i128, destination: Address]`
     ///
     /// # Security Warning
     ///
@@ -272,7 +265,7 @@ pub trait ConfidentialClawback: ConfidentialCompliance {
         e: &Env,
         account: Address,
         amount: i128,
-        destination: Option<Address>,
+        destination: Address,
         data: Bytes,
         operator: Address,
     );
@@ -798,19 +791,19 @@ pub fn emit_unfrozen(e: &Env, account: &Address) {
 }
 
 /// Event emitted when a confidential claim is reduced by a compliance
-/// seizure. `destination` is `None` when no underlying moved, and `Some(d)`
-/// when exactly `amount` was transferred to `d` in the same invocation.
+/// seizure and exactly `amount` of the underlying is transferred to
+/// `destination` in the same invocation.
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Clawback {
     #[topic]
     pub account: Address,
     pub amount: i128,
-    pub destination: Option<Address>,
+    pub destination: Address,
 }
 
 /// Emits a [`Clawback`] event.
-pub fn emit_clawback(e: &Env, account: &Address, amount: i128, destination: &Option<Address>) {
+pub fn emit_clawback(e: &Env, account: &Address, amount: i128, destination: &Address) {
     Clawback { account: account.clone(), amount, destination: destination.clone() }.publish(e);
 }
 

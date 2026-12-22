@@ -59,9 +59,8 @@ mod tests;
 //   7    addr_f        addr_f      Loaded from instance storage.
 //   8    _acct_f       acct_f      `address_to_field(account)`, computed
 //                                    per-call.
-//   9    _dest_f       dest_f      `address_to_field(destination)` under
-//                                    `Some`, the zero field under `None`;
-//                                    computed per-call.
+//   9    _dest_f       dest_f      `address_to_field(destination)`, computed
+//                                    per-call.
 //   10   _nonce        nonce       The target's clawback nonce, loaded from
 //                                    storage; the contract increments it on
 //                                    every seizure and recovery.

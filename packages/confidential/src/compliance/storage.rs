@@ -312,8 +312,8 @@ pub fn unfreeze(e: &Env, account: &Address) {
     emit_unfrozen(e, account);
 }
 
-/// Reduces `account`'s confidential claim by `amount` and settles the
-/// corresponding underlying according to `destination`.
+/// Reduces `account`'s confidential claim by `amount` and transfers the
+/// corresponding underlying to `destination`.
 ///
 /// The proof establishes what the contract cannot check against committed
 /// balances: that the prover holds the secret key of the auditor `account` is
@@ -338,7 +338,7 @@ pub fn unfreeze(e: &Env, account: &Address) {
 /// * `e` - Access to the Soroban environment.
 /// * `account` - The confidential account being seized from.
 /// * `amount` - The strictly positive seize amount.
-/// * `destination` - Where the underlying settles, or `None`.
+/// * `destination` - The recipient of the seized underlying.
 /// * `proof` - The raw UltraHonk proof bytes, from the decoded
 ///   [`ClawbackData`].
 ///
@@ -347,7 +347,7 @@ pub fn unfreeze(e: &Env, account: &Address) {
 /// * [`ComplianceError::AccountNotFrozen`] - When `account` is not frozen.
 /// * [`ComplianceError::InvalidClawbackAmount`] - When `amount <= 0`.
 /// * [`ComplianceError::InvalidClawbackDestination`] - When `destination` is
-///   `Some` naming this contract's own address.
+///   this contract's own address.
 /// * refer to [`crate::storage::get_account`] errors.
 /// * refer to [`crate::auditor::ConfidentialAuditor::get_key`] errors.
 /// * [`crate::ConfidentialTokenError::NonCanonicalEncoding`] - When a stored
@@ -358,39 +358,30 @@ pub fn unfreeze(e: &Env, account: &Address) {
 /// # Events
 ///
 /// * topics - `["clawback", account: Address]`
-/// * data - `[amount: i128, destination: Option<Address>]` (`destination` is
-///   left out of the data when it is `None`)
+/// * data - `[amount: i128, destination: Address]`
 ///
 /// # Notes
 ///
-/// Under `None` no underlying moves: the pool is left over-collateralized by
-/// `amount`, extractable only by the underlying's own issuer through a SAC
-/// `clawback` against this contract's address. That extraction must follow
-/// this call.
-///
-/// Under `Some(d)`, exactly `amount` is transferred to `d` in this invocation,
-/// so the pool and the sum of claims move together. `d` passes no compliance
-/// gate (`docs/compliance.md#contract-flow`).
+/// Exactly `amount` is transferred to `destination` in this invocation, so
+/// the pool and the sum of claims move together. `destination` passes no
+/// compliance gate of this contract (`docs/compliance.md#contract-flow`); the
+/// underlying must let this contract transfer to it, which for an RWA token
+/// includes its own compliance checks on `destination`. For a SAC, a transfer
+/// to the issuer burns.
 ///
 /// # Security Warning
 ///
 /// **IMPORTANT**: This function bypasses authorization checks. The trait entry
 /// point [`crate::compliance::ConfidentialClawback::clawback`]
 /// is responsible for authorizing `operator`.
-pub fn clawback(
-    e: &Env,
-    account: &Address,
-    amount: i128,
-    destination: &Option<Address>,
-    proof: &Bytes,
-) {
+pub fn clawback(e: &Env, account: &Address, amount: i128, destination: &Address, proof: &Bytes) {
     if !is_frozen(e, account) {
         panic_with_error!(e, ComplianceError::AccountNotFrozen);
     }
     if amount <= 0 {
         panic_with_error!(e, ComplianceError::InvalidClawbackAmount);
     }
-    if destination.as_ref() == Some(&e.current_contract_address()) {
+    if *destination == e.current_contract_address() {
         panic_with_error!(e, ComplianceError::InvalidClawbackDestination);
     }
 
@@ -398,12 +389,7 @@ pub fn clawback(
     let auditor = ConfidentialAuditorClient::new(e, &get_auditor(e));
     let k_aud = auditor.get_key(&data.auditor_id);
     let addr_f = get_address_as_field_element(e);
-    // Zero is an unambiguous `None` sentinel: `address_to_field` is a
-    // Poseidon2 output.
-    let dest_f = match destination {
-        Some(d) => address_to_field(e, d),
-        None => BytesN::from_array(e, &[0u8; 32]),
-    };
+    let dest_f = address_to_field(e, destination);
     let nonce = clawback_nonce(e, account);
 
     // PI order (docs/compliance.md#circuit):
@@ -436,10 +422,8 @@ pub fn clawback(
         .persistent()
         .set(&ComplianceStorageKey::ClawbackNonce(account.clone()), &(nonce + 1));
 
-    if let Some(d) = destination {
-        let token = token::TokenClient::new(e, &get_underlying_asset(e));
-        token.transfer(&e.current_contract_address(), d, &amount);
-    }
+    let token = token::TokenClient::new(e, &get_underlying_asset(e));
+    token.transfer(&e.current_contract_address(), destination, &amount);
 
     emit_clawback(e, account, amount, destination);
 }

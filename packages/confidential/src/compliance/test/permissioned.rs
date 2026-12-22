@@ -78,7 +78,7 @@ impl ConfidentialClawback for PermissionedHost {
         e: &Env,
         account: Address,
         amount: i128,
-        destination: Option<Address>,
+        destination: Address,
         data: Bytes,
         admin: Address,
     ) {
@@ -2255,7 +2255,7 @@ fn recover_binds_the_documented_public_inputs() {
 /// Builds the statement of a clawback of `amount` from `account`'s current
 /// state with no settlement, in the `docs/compliance.md#circuit` order, and
 /// hands it to [`HeldClawbackProofVerifier`] as the auditor's proof.
-fn hold_clawback_proof(h: &Harness, account: &Address, amount: i128) {
+fn hold_clawback_proof(h: &Harness, account: &Address, amount: i128, destination: &Address) {
     let e = &h.e;
     let pi = e.as_contract(&h.host, || {
         let acc = get_account(e, account);
@@ -2266,7 +2266,7 @@ fn hold_clawback_proof(h: &Harness, account: &Address, amount: i128) {
         append_amount(&mut pi, e, amount);
         append_field(&mut pi, &get_address_as_field_element(e));
         append_field(&mut pi, &address_to_field(e, account));
-        append_field(&mut pi, &BytesN::from_array(e, &[0u8; 32]));
+        append_field(&mut pi, &address_to_field(e, destination));
         append_amount(&mut pi, e, i128::from(storage::clawback_nonce(e, account)));
         pi
     });
@@ -2284,11 +2284,13 @@ fn recover_invalidates_a_held_clawback_proof() {
     let r = recovery_with(h, Some(approver));
     let e = &r.h.e;
     let spender = Address::generate(e);
+    let dest = Address::generate(e);
+    r.h.sac.mint(&r.h.host, &300);
     store_account(&r.h, &r.lost, AUDITOR, 300, 0);
     store_delegation(&r.h, &r.lost, &spender, 300);
     let before = e.as_contract(&r.h.host, || get_account(e, &r.lost));
-    hold_clawback_proof(&r.h, &r.lost, 300);
-    let clawback = || storage::clawback(e, &r.lost, 300, &None, &Bytes::new(e));
+    hold_clawback_proof(&r.h, &r.lost, 300, &dest);
+    let clawback = || storage::clawback(e, &r.lost, 300, &dest, &Bytes::new(e));
 
     ConfidentialPermissionedClient::new(e, &r.h.host).recover(
         &r.lost,
@@ -2307,7 +2309,7 @@ fn recover_invalidates_a_held_clawback_proof() {
     assert_eq!(try_in_host(&r.h, clawback), token_err(ConfidentialTokenError::InvalidProof));
 
     // A proof the auditor builds now verifies.
-    hold_clawback_proof(&r.h, &r.lost, 300);
+    hold_clawback_proof(&r.h, &r.lost, 300, &dest);
     assert_eq!(try_in_host(&r.h, clawback), Ok(()));
 }
 
@@ -2510,7 +2512,9 @@ fn recover_approval_from_before_a_clawback_fails() {
     let args = e.as_contract(&r.h.host, || {
         recover_approval_args(e, &r.lost, &r.fresh, &recover_payload(e))
     });
-    e.as_contract(&r.h.host, || storage::clawback(e, &r.lost, 500, &None, &Bytes::new(e)));
+    r.h.sac.mint(&r.h.host, &500);
+    let dest = Address::generate(e);
+    e.as_contract(&r.h.host, || storage::clawback(e, &r.lost, 500, &dest, &Bytes::new(e)));
     store_account(&r.h, &r.lost, AUDITOR, 300, 200);
     recover_with(&r, Some(args));
 }

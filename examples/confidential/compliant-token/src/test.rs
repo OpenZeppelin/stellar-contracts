@@ -474,7 +474,7 @@ fn freezer_cannot_clawback() {
     fund(&h, &token, &alice, 100);
     token.freeze(&alice, &h.freezer);
 
-    token.clawback(&alice, &10, &None, &clawback_data(&h.e), &h.freezer);
+    token.clawback(&alice, &10, &Address::generate(&h.e), &clawback_data(&h.e), &h.freezer);
 }
 
 #[test]
@@ -511,7 +511,7 @@ fn caller_without_a_role_is_rejected() {
         assert_eq!(token.try_unfreeze(&alice, &caller), Err(Ok(unauthorized())));
         assert_eq!(token.try_set_compliance_config(&config, &caller), Err(Ok(unauthorized())));
         assert_eq!(
-            token.try_clawback(&alice, &10, &None, &clawback_data(&h.e), &caller),
+            token.try_clawback(&alice, &10, &alice, &clawback_data(&h.e), &caller),
             Err(Ok(unauthorized()))
         );
         assert_eq!(
@@ -532,7 +532,7 @@ fn clawback_on_unfrozen_account_fails() {
     register(&token, &alice);
     fund(&h, &token, &alice, 100);
 
-    token.clawback(&alice, &10, &None, &clawback_data(&h.e), &h.clawback);
+    token.clawback(&alice, &10, &Address::generate(&h.e), &clawback_data(&h.e), &h.clawback);
 }
 
 #[test]
@@ -545,7 +545,7 @@ fn clawback_to_the_token_address_fails() {
     fund(&h, &token, &alice, 100);
     token.freeze(&alice, &h.freezer);
 
-    token.clawback(&alice, &10, &Some(token.address.clone()), &clawback_data(&h.e), &h.clawback);
+    token.clawback(&alice, &10, &token.address, &clawback_data(&h.e), &h.clawback);
 }
 
 #[test]
@@ -581,10 +581,10 @@ fn clawback_nonce_advances_per_seizure() {
     token.freeze(&alice, &h.freezer);
     assert_eq!(token.clawback_nonce(&alice), 0);
 
-    token.clawback(&alice, &30, &None, &clawback_data(&h.e), &h.clawback);
+    token.clawback(&alice, &30, &destination, &clawback_data(&h.e), &h.clawback);
     assert_eq!(token.clawback_nonce(&alice), 1);
 
-    token.clawback(&alice, &20, &Some(destination.clone()), &clawback_data(&h.e), &h.clawback);
+    token.clawback(&alice, &20, &destination, &clawback_data(&h.e), &h.clawback);
     assert_eq!(token.clawback_nonce(&alice), 2);
 
     let g = Grumpkin::generator(&h.e);
@@ -592,8 +592,8 @@ fn clawback_nonce_advances_per_seizure() {
         token.confidential_balance(&alice).spendable_commitment,
         Grumpkin::mul(&h.e, &g, 50)
     );
-    assert_eq!(h.sac.balance(&destination), 20);
-    assert_eq!(h.sac.balance(&token.address), 80);
+    assert_eq!(h.sac.balance(&destination), 50);
+    assert_eq!(h.sac.balance(&token.address), 50);
 }
 
 // ################## SHARED REGISTRY ##################
