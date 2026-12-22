@@ -50,6 +50,17 @@ use crate::fungible::{total_supply::FungibleTotalSupply, FungibleToken};
 /// appropriate access controls, typically by combining with Ownable or Access
 /// Control patterns.
 ///
+/// Every withdrawal and redemption is a transfer of the underlying asset
+/// sent by the vault. The vault does not know the rules of the underlying
+/// asset, so `max_withdraw` and `max_redeem` only reflect the owner's share
+/// balance, not restrictions the asset places on transfers (a pause, a
+/// frozen vault address, or compliance rules of an RWA token). For example,
+/// with an RWA asset using the time-window transfer limits module (refer to
+/// [`crate::rwa::compliance::modules::time_transfers_limits`]), all exits
+/// count against the vault's single identity, so shareholders share one
+/// quota per window. A vault that needs these views to account for such
+/// restrictions overrides them.
+///
 /// # Compatibility
 ///
 /// This implementation follows the ERC-4626 standard for tokenized vaults,

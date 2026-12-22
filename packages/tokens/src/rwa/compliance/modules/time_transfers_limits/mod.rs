@@ -49,6 +49,21 @@ use crate::rwa::compliance::modules::ComplianceModule;
 /// agent concept, so deployments needing further exemptions should layer them
 /// in their contract's [`ComplianceModule::on_transfer`] implementation.
 ///
+/// A contract that holds tokens on behalf of many users, such as a vault, a
+/// pool or an escrow, is registered under a single identity, so every
+/// transfer it sends counts against that one identity's windows. For a
+/// vault over the token, this means all shareholders share one quota per
+/// window: one large redemption can use it up, and other withdrawals are
+/// rejected with
+/// [`crate::rwa::compliance::modules::ComplianceModuleError::TransferLimitExceeded`]
+/// until the window resets (no funds are lost, and the vault's
+/// `max_withdraw` and `max_redeem` do not reflect the remaining quota). This
+/// is intended: the module limits what each identity sends, and the vault is
+/// the sender. An issuer who prefers to exempt such a contract can do so in
+/// its [`ComplianceModule::on_transfer`] implementation, but the exemption
+/// should then charge the transfer to the end user's identity. Otherwise the
+/// contract becomes a way around the limit.
+///
 /// The module **maintains its own state**: it accumulates sender volume on
 /// every standard transfer. The module must be registered on
 /// [`crate::rwa::compliance::ComplianceHook::Transferred`], which both
