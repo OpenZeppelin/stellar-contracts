@@ -762,11 +762,6 @@ impl Base {
     /// `token_id` already exists. `token_id` uniqueness should be ensured
     /// before passing it to this function. The strategy for generating
     /// `token_id`s varies by project and must be implemented accordingly.
-    ///
-    /// A token-specific royalty set through
-    /// [`crate::non_fungible::royalties::NonFungibleRoyalties`] is not removed
-    /// when a token is burned. If a burned `token_id` is minted again, it keeps
-    /// that royalty; see the royalties extension for how to reset it.
     pub fn mint_with_id(e: &Env, to: &Address, token_id: u32) {
         Base::update(e, None, Some(to), token_id);
         emit_mint(e, to, token_id);
