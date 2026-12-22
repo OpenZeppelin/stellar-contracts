@@ -54,6 +54,12 @@ use crate::rwa::compliance::modules::ComplianceModule;
 /// Privileged (forced and recovery) transfers are exempt from the cap but
 /// still update the books.
 ///
+/// The balances are keyed by the identity address the bound registry
+/// returns. Rebinding to a registry that maps a holder's wallet to a
+/// different identity leaves that identity at zero, so transfers and burns
+/// out of the wallet fail until the module is replaced; see
+/// [`crate::rwa::compliance::modules::storage::set_irs_address`].
+///
 /// For migration scenarios, the trait exposes preset functions
 /// ([`MaxBalance::preset_id_balance`],
 /// [`MaxBalance::batch_preset_id_balances`],
