@@ -7,7 +7,7 @@ use soroban_sdk::{
     testutils::{Address as _, Events},
     token::StellarAssetClient,
     xdr::{AccountFlags, ContractEventBody, ScVal, ToXdr},
-    Address, Bytes, BytesN, Env,
+    Address, Bytes, BytesN, Env, Event,
 };
 use stellar_contract_utils::crypto::grumpkin::Grumpkin;
 
@@ -17,7 +17,7 @@ use crate::{
             clawback, compliance_config, force_revoke_spender, freeze, is_frozen,
             set_compliance_config, unfreeze,
         },
-        ClawbackData, ComplianceConfig, ComplianceHooks, ComplianceStorageKey,
+        Clawback, ClawbackData, ComplianceConfig, ComplianceHooks, ComplianceStorageKey,
         ConfidentialClawback, ConfidentialClawbackClient, ConfidentialCompliance,
         ConfidentialComplianceClient, Policy,
     },
@@ -935,6 +935,15 @@ fn clawback_folds_commitments_and_transfers_exactly_the_seized_amount() {
 
     let client = ConfidentialClawbackClient::new(&h.e, &h.host);
     client.clawback(&alice, &40i128, &dest, &clawback_data(&h.e), &h.admin);
+
+    // The SAC's transfer event, then the seizure's.
+    let events = h.e.events().all();
+    assert_eq!(events.events().len(), 2);
+    assert_eq!(
+        events.events().get(1).unwrap(),
+        &Clawback { account: alice.clone(), amount: 40, destination: dest.clone() }
+            .to_xdr(&h.e, &h.host),
+    );
 
     // C_spend <- C_spend + O - 40*G, C_receive <- O.
     h.e.as_contract(&h.host, || {
