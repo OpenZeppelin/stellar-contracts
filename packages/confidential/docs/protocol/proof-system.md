@@ -62,7 +62,6 @@ use std::embedded_curve_ops::{EmbeddedCurvePoint, EmbeddedCurveScalar, multi_sca
 global G: EmbeddedCurvePoint = EmbeddedCurvePoint {
     x: 0x083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a,
     y: 0x1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d,
-    is_infinite: false,
 };
 
 /// Barretenberg's Pedersen generator at index 1 of the "DEFAULT_DOMAIN_SEPARATOR"
@@ -72,7 +71,6 @@ global G: EmbeddedCurvePoint = EmbeddedCurvePoint {
 global H: EmbeddedCurvePoint = EmbeddedCurvePoint {
     x: 0x054aa86a73cb8a34525e5bbed6e43ba1198e860f5f3950268f71df4591bde402,
     y: 0x209dcfbf2cfb57f9f6046f44d71ac6faf87254afc7407c04eb621a6287cac126,
-    is_infinite: false,
 };
 
 /// Pedersen commitment for every opening whose blinding is fresh (a Poseidon
@@ -115,9 +113,9 @@ fn ecdh(scalar: Field, point: EmbeddedCurvePoint) -> Field {
 
 Receiving-balance credits and the proofless folds -- `Merge` ([Merge](operations/merge.md)), `revoke_spender` ([Revoke Spender](operations/revoke-spender.md)), and `clawback` where the compliance extension is enabled ([Contract Flow](../compliance.md#contract-flow)) -- add blindings over $$\mathbb{F}\_q$$ ([Pedersen Commitments](primitives.md#pedersen-commitments)). The canonical representative $$x \in [0, q)$$ of such a sum can lie in $$[r, q)$$, which no $$\mathbb{F}\_r$$ `Field` encodes. The openings of a folded blinding -- $$C\_{\text{spend}}$$ in W3, T3, and S3, $$C\_{\text{spend}}$$ and $$C\_{\text{receive}}$$ in CB2 and CB3 and in RV1 and RV2, and the current $$C\_{\text{spend}}$$ in DB3 of [D-balance](../selective-disclosure/circuits/d-balance.md) -- therefore witness it through `commit_folded` as the two limbs $$r\_{\text{lo}} = x \bmod 2^{128}$$ and $$r\_{\text{hi}} = \lfloor x / 2^{128} \rfloor$$. Every other opening takes a fresh blinding in $$[0, r)$$ and keeps `commit`; this includes O2, because O3 pins $$C\_a$$'s blinding to its derivation and no operation folds into $$C\_a$$.
 
-Barretenberg's multi-scalar multiplication range-checks $$r\_{\text{lo}}$$ to 128 bits and $$r\_{\text{hi}}$$ to 126 bits and rejects a scalar with $$r\_{\text{hi}} \cdot 2^{128} + r\_{\text{lo}} > q$$, so every $$x \in [1, q)$$ has exactly one accepted encoding and the circuits carry no check of their own. The limbs of $$q$$ are accepted and open as $$x = 0$$, which is sound because $$q \cdot H$$ is the identity. The limbs change only how the blinding is witnessed; the opening relation and its binding are those of [Pedersen Commitments](primitives.md#pedersen-commitments).
+Barretenberg's multi-scalar multiplication range-checks $$r\_{\text{lo}}$$ to 128 bits and $$r\_{\text{hi}}$$ to 126 bits and rejects a scalar with $$r\_{\text{hi}} \cdot 2^{128} + r\_{\text{lo}} > q$$, so every $$x \in [1, q)$$ has exactly one accepted encoding and the circuits carry no check of their own. The limbs of $$q$$ are accepted by Barretenberg and open as $$x = 0$$, which is sound because $$q \cdot H$$ is the identity; the ACVM solver rejects them, as it rejects every scalar at or above $$q$$. The limbs change only how the blinding is witnessed; the opening relation and its binding are those of [Pedersen Commitments](primitives.md#pedersen-commitments).
 
-Acceptance of $$[r, q)$$ is a property of the pinned Barretenberg version rather than of the circuit source, and `nargo test` runs the ACVM solver, which does not apply Barretenberg's checks. A Barretenberg upgrade has to prove and verify an opening with $$x \in [r, q)$$ before its verification keys replace the current ones; `circuits/scripts/check_folded_openings.sh` does so in CI at $$r + 4$$ and $$q - 1$$, and checks that the limbs of $$q + 1$$ fail verification.
+Acceptance of $$[r, q)$$ is a property of the pinned Barretenberg version rather than of the circuit source, and `nargo test` runs the ACVM solver, which does not apply Barretenberg's checks. A Barretenberg upgrade has to prove and verify an opening with $$x \in [r, q)$$ before its verification keys replace the current ones; `circuits/scripts/check_folded_openings.sh` does so in CI at $$r + 4$$ and $$q - 1$$, and checks that the limbs of $$q + 1$$ are rejected.
 
 ## Verification Flow
 

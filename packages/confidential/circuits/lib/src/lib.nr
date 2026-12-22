@@ -49,7 +49,6 @@ use std::hash::poseidon2_permutation;
 pub global G: EmbeddedCurvePoint = EmbeddedCurvePoint {
     x: 0x083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a,
     y: 0x1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d,
-    is_infinite: false,
 };
 
 /// Barretenberg's Pedersen generator at index 1 of the "DEFAULT_DOMAIN_SEPARATOR"
@@ -59,7 +58,6 @@ pub global G: EmbeddedCurvePoint = EmbeddedCurvePoint {
 pub global H: EmbeddedCurvePoint = EmbeddedCurvePoint {
     x: 0x054aa86a73cb8a34525e5bbed6e43ba1198e860f5f3950268f71df4591bde402,
     y: 0x209dcfbf2cfb57f9f6046f44d71ac6faf87254afc7407c04eb621a6287cac126,
-    is_infinite: false,
 };
 
 // ################## CONSTANTS ##################
@@ -155,19 +153,23 @@ pub mod domain {
 
 // ################## CORE PRIMITIVES ##################
 
-unconstrained fn point_hint(p: EmbeddedCurvePoint, _anchor: Field) -> EmbeddedCurvePoint {
-    p
+unconstrained fn point_hint(p: EmbeddedCurvePoint, anchor: Field) -> EmbeddedCurvePoint {
+    if anchor * anchor == 5 {
+        EmbeddedCurvePoint::point_at_infinity()
+    } else {
+        p
+    }
 }
 
 /// Returns `p` as a witness. Barretenberg routes a multi_scalar_mul through its
 /// fixed-base lookup tables when a base point is an ACIR constant equal to one of
-/// its precomputed generators (G and H are) and the scalar is a witness; the
-/// non-ZK proof's read-count and read-tag commitments then depend on which table
-/// rows the scalars' 9-bit windows hit, and how often. The hint takes a witness
-/// `anchor` so the compiler does not fold it back to a constant, and `assert_is`
-/// must run after the multiplication: an equality asserted before it lets the
-/// compiler substitute the constant back. `scripts/check_witness_lookups.sh`
-/// guards both.
+/// its precomputed generators (G and H are), which takes every operation circuit
+/// to 2^15 rows against 2^13 and 2^14 with witness bases. The compiler folds a hint
+/// whose result does not depend on a witness back to a constant, so the hint
+/// branches on `anchor` with a condition no field element meets (5 is a quadratic
+/// non-residue mod r), and `assert_is` must run after the multiplication: an
+/// equality asserted before it lets the compiler substitute the constant back.
+/// `scripts/check_witness_lookups.sh` guards both.
 fn as_witness(p: EmbeddedCurvePoint, anchor: Field) -> EmbeddedCurvePoint {
     // Safety: every caller constrains the result equal to `p` via `assert_is`.
     unsafe { point_hint(p, anchor) }
@@ -176,7 +178,6 @@ fn as_witness(p: EmbeddedCurvePoint, anchor: Field) -> EmbeddedCurvePoint {
 fn assert_is(w: EmbeddedCurvePoint, p: EmbeddedCurvePoint) {
     assert(w.x == p.x);
     assert(w.y == p.y);
-    assert(w.is_infinite == p.is_infinite);
 }
 
 /// Pedersen commitment `v*G + r*H` on Grumpkin. docs/protocol/primitives.md#pedersen-commitments.
@@ -199,10 +200,9 @@ pub fn commit(value: Field, randomness: Field) -> EmbeddedCurvePoint {
 /// encodes it. Barretenberg range-checks `r_lo` to 128 bits and `r_hi` to 126
 /// bits and checks `r_hi*2^128 + r_lo <= q` on every MSM scalar, so each
 /// nonzero blinding has exactly one accepted encoding. The limbs of `q` are
-/// accepted and open as blinding 0, since `q*H` is the identity. The ACVM
-/// solver fails on a limb of 128 bits or more but accepts any pair of 128-bit
-/// limbs, including one above `q`, unless run with `--pedantic-solving`,
-/// which also rejects `q`. docs/protocol/proof-system.md#folded-openings.
+/// accepted by Barretenberg and open as blinding 0, since `q*H` is the
+/// identity. The ACVM solver rejects a scalar at or above `q`, the limbs of `q`
+/// included. docs/protocol/proof-system.md#folded-openings.
 pub fn commit_folded(value: Field, r_lo: Field, r_hi: Field) -> EmbeddedCurvePoint {
     let g = as_witness(G, value);
     let h = as_witness(H, r_lo);
@@ -250,7 +250,7 @@ pub fn ecdh(scalar: Field, point: EmbeddedCurvePoint) -> Field {
 /// of the secret scalar), so accepting it would let an adversary publish a key
 /// for which every shared secret is known.
 pub fn assert_on_curve_non_identity(p: EmbeddedCurvePoint) {
-    assert(!p.is_infinite);
+    assert(!p.is_infinite());
     assert(p.y * p.y == p.x * p.x * p.x - 17);
 }
 
@@ -260,7 +260,7 @@ pub fn assert_on_curve_non_identity(p: EmbeddedCurvePoint) {
 /// Barretenberg's Poseidon2 sponge. IV = `len * 2^64` placed at the capacity
 /// position; absorb `RATE` field elements per permutation; squeeze `state[0]`.
 /// The empty input still applies the squeeze permutation, returning
-/// `poseidon2_permutation([0, 0, 0, 0], 4)[0]` -- the same convention as the
+/// `poseidon2_permutation([0, 0, 0, 0])[0]` -- the same convention as the
 /// on-chain sponge, which always permutes before squeezing. That branch is
 /// comptime-dead for every `M >= 1` instantiation, and `poseidon_with_domain`
 /// guarantees `M >= 1` on every reachable path.
@@ -273,7 +273,7 @@ fn sponge<let M: u32>(inputs: [Field; M]) -> Field {
         state[0] += inputs[i * 3];
         state[1] += inputs[i * 3 + 1];
         state[2] += inputs[i * 3 + 2];
-        state = poseidon2_permutation(state, 4);
+        state = poseidon2_permutation(state);
     }
 
     let remainder: u32 = M - full * 3;
@@ -281,7 +281,7 @@ fn sponge<let M: u32>(inputs: [Field; M]) -> Field {
         for i in 0..remainder {
             state[i] += inputs[full * 3 + i];
         }
-        state = poseidon2_permutation(state, 4);
+        state = poseidon2_permutation(state);
     }
 
     state[0]
@@ -417,6 +417,6 @@ pub fn sponge_squeeze_2(d: Field, s: Field, sigma: Field) -> [Field; 2] {
 /// untouched.
 pub fn sponge_squeeze_3(d: Field, s: Field, sigma: Field) -> [Field; 3] {
     let iv: Field = 3 * POSEIDON2_IV_BASE;
-    let state = poseidon2_permutation([d, s, sigma, iv], 4);
+    let state = poseidon2_permutation([d, s, sigma, iv]);
     [state[0], state[1], state[2]]
 }

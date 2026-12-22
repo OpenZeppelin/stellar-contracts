@@ -167,7 +167,7 @@ fn full_withdrawal() {
     let r_new = derive_spend_r(vk, SIGMA);
     let c_new = commit(0, r_new);
     let b_tilde = encrypt_balance(0, vk, SIGMA);
-    let k_aud_s = EmbeddedCurvePoint { x: K_AUD_S_X, y: K_AUD_S_Y, is_infinite: false };
+    let k_aud_s = EmbeddedCurvePoint { x: K_AUD_S_X, y: K_AUD_S_Y };
     let s_a_s = ecdh(R_E, k_aud_s);
     let m_s = sponge_squeeze_3(domain::AUDITOR_SENDER, s_a_s, SIGMA);
     let b_tilde_aud_s = m_s[1];
@@ -205,7 +205,7 @@ fn rejects_under_funded_withdrawal() {
     let r_new = derive_spend_r(vk, SIGMA);
     let c_new_invalid = commit(V - a_too_large, r_new);
     let b_tilde_invalid = encrypt_balance(V - a_too_large, vk, SIGMA);
-    let k_aud_s = EmbeddedCurvePoint { x: K_AUD_S_X, y: K_AUD_S_Y, is_infinite: false };
+    let k_aud_s = EmbeddedCurvePoint { x: K_AUD_S_X, y: K_AUD_S_Y };
     let s_a_s = ecdh(R_E, k_aud_s);
     let m_s = sponge_squeeze_3(domain::AUDITOR_SENDER, s_a_s, SIGMA);
     let b_tilde_aud_s_invalid = (V - a_too_large) + m_s[1];
