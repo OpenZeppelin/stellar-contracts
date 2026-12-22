@@ -28,9 +28,9 @@
 //! Checkpoints are therefore stored in fixed-size chunks of
 //! [`CHECKPOINTS_PER_CHUNK`], where unused slots hold an empty placeholder.
 //! Adding a checkpoint changes a chunk's contents, but not its key or its size.
-//! A prepared transaction can fail only if a new chunk is started between its
-//! simulation and its execution, at most once every [`CHECKPOINTS_PER_CHUNK`]
-//! ledgers per history.
+//! Checkpoints added by third parties can therefore make a prepared transaction
+//! fail only if a new chunk is started between its simulation and its
+//! execution, at most once every [`CHECKPOINTS_PER_CHUNK`] ledgers per history.
 //!
 //! For writes (transfers, delegations, mints and burns), clients can rule this
 //! out for gaps of up to [`CHECKPOINTS_PER_CHUNK`] ledgers. For each history
@@ -42,6 +42,14 @@
 //! and [`get_total_supply_at_checkpoint`]): once a new chunk is started, the
 //! lookup can search through older chunks it did not read at simulation. Such
 //! a read can then fail, and can be simulated and submitted again.
+//!
+//! The sender or recipient of a transfer, mint or burn can also make it fail,
+//! by changing their delegate between its simulation and its execution. The new
+//! delegate's history is then written instead of the declared one, and
+//! declaring the next chunk does not prevent this. A contract that sends tokens
+//! to user-chosen addresses inside a shared call (for example, an auction
+//! refunding the previous bidder) can be blocked this way, and should let
+//! recipients withdraw their tokens instead.
 //!
 //! # Adding Votes to a Deployed Token
 //!
