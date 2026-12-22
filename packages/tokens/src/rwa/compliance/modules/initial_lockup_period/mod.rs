@@ -97,7 +97,8 @@ use crate::rwa::compliance::modules::ComplianceModule;
 /// consume expired locks as the wallet spends, keeping the recorded total
 /// in step with what the wallet actually holds. Missing a hook leaves stale
 /// locks on the books. Privileged transfers are not rejected: a forced
-/// transfer (seizure) consumes locks oldest-first, expired or not, so the
+/// transfer (seizure) drops the wallet's expired entries, takes its free
+/// balance first, and consumes active locks only for the remainder, so the
 /// schedule shrinks with the seized tokens. A recovery drops the lost
 /// wallet's expired entries and migrates only its active locks to the
 /// destination wallet, with their release times preserved, so the

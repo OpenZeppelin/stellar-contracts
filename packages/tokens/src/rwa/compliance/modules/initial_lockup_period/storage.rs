@@ -231,9 +231,10 @@ pub fn mark_preset_completed(e: &Env, token: &Address) {
 ///   cover `amount`. The recipient is untouched, since incoming transfers never
 ///   create locks.
 /// * Forced transfers (seizures) override the lockup policy instead of being
-///   rejected: the moved amount is covered by consuming locks oldest-first,
-///   expired or not. The consumed entries leave the books with the seized
-///   tokens; the recipient gains nothing.
+///   rejected: `from`'s expired entries are dropped, and whatever its free
+///   balance does not cover is taken from its active locks. The consumed
+///   entries leave the books with the seized tokens; the recipient gains
+///   nothing. See [`debit_forced`].
 /// * Recovery transfers migrate instead of consuming: `from`'s expired entries
 ///   are dropped, and the active locks covering the moved amount leave `from`
 ///   and are re-created on `to` with their release times preserved, so the
@@ -415,13 +416,19 @@ pub fn debit_unlocked(e: &Env, token: &Address, wallet: &Address, balance: i128,
 }
 
 /// Debits `amount` from `wallet`'s holdings under `token` for a forced
-/// transfer (seizure): when the amount dips into the locked region, lock
-/// entries are consumed oldest-first regardless of whether they have
-/// released. The lockup policy is an investor-facing rule the admin is
-/// consciously overriding, but the lock schedule must still shrink with
-/// the departing tokens or it would exceed the wallet's remaining balance.
-/// For recovery transfers, which drop expired entries and migrate the
-/// active ones to the new wallet, see [`migrate_locks`].
+/// transfer (seizure). Expired entries are first pruned, since they no longer
+/// restrict anything, so a seizure takes every spendable token before it
+/// touches an active lock. The portion of the amount not covered by the free
+/// balance is then consumed from the remaining (active) entries in stored
+/// order, which is not always release order: shortening the lockup period, a
+/// recovery, or a preset can store an earlier-releasing lock behind a later
+/// one.
+///
+/// The lockup policy is an investor-facing rule the admin is consciously
+/// overriding, but the lock schedule must still shrink with the departing
+/// tokens or it would exceed the wallet's remaining balance. For recovery
+/// transfers, which migrate the active entries to the new wallet instead of
+/// discarding them, see [`migrate_locks`].
 ///
 /// # Arguments
 ///
@@ -440,11 +447,17 @@ pub fn debit_forced(e: &Env, token: &Address, wallet: &Address, balance: i128, a
     let mut details = get_locked_details(e, token, wallet);
 
     if details.total_locked > 0 {
+        // Without this, an active lock stored ahead of an expired one would be
+        // consumed while the wallet still holds spendable tokens.
+        prune_expired_locks(e, &mut details);
+
         let free = (balance - details.total_locked).max(0);
         if amount > free {
             let _ = consume_locks_forced(e, &mut details, sub_i128_or_panic(e, amount, free));
-            set_locked_details(e, token, wallet, &details);
         }
+        // Written even when no active lock is consumed: pruning may have
+        // dropped entries.
+        set_locked_details(e, token, wallet, &details);
     }
 }
 
@@ -452,7 +465,7 @@ pub fn debit_forced(e: &Env, token: &Address, wallet: &Address, balance: i128, a
 /// recovery transfer. Expired entries are first pruned from `from`'s list,
 /// since they no longer restrict anything. The portion of the moved amount
 /// not covered by `from`'s free balance is then consumed from its remaining
-/// (active) entries oldest-first, and the consumed pieces are re-created on
+/// (active) entries in stored order, and the consumed pieces are re-created on
 /// `to` with their release times preserved. When any active lock moves,
 /// `to`'s list is pruned the same way before the merge; otherwise `to` is
 /// left untouched.
@@ -602,7 +615,7 @@ fn consume_expired_locks(e: &Env, details: &mut LockedDetails, amount: i128) {
     details.locks = remaining;
 }
 
-/// Consumes `amount` from the entries in `details` oldest-first, regardless
+/// Consumes `amount` from the entries in `details` in stored order, regardless
 /// of release time: fully-consumed entries are dropped, a partially-consumed
 /// entry keeps its remainder, and `total_locked` is reduced by what was
 /// consumed. Returns the consumed pieces with their release times
