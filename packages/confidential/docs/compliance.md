@@ -52,7 +52,7 @@ impl Token {
 }
 ```
 
-`freeze` and `unfreeze` are gated by the implementor's access-control module ([Admin Authority](#admin-authority)) and revert when `compliance.is_none()`. `is_frozen` is a public read; it returns `false` when compliance is not configured.
+`freeze` and `unfreeze` are gated by the implementor's access-control module ([Admin Authority](#admin-authority)) and revert when `compliance.is_none()`; `unfreeze` also reverts for a recovered account ([Recovery](#recovery)). `is_frozen` is a public read; it returns `false` when compliance is not configured.
 
 ### SAC Authorization Passthrough
 
@@ -299,7 +299,7 @@ The owner and the auditor fold the event as they would an owner-initiated one ([
 
 Commitment equality is not freshness. A seizure of `alpha` from `(C, O)` leaves `(C - alpha·G, O)`, and a zero-blinding credit of `alpha` restores `(C, O)` exactly — a public deposit followed by a merge once the account is unfrozen, or a `force_revoke_spender` fold of an allowance committed as `Com(alpha, 0)` while it is still frozen — with every other public input unchanged. The `nonce` input advances on every seizure ([Contract Flow](#contract-flow)) and never returns to an earlier value, so the retained proof cannot execute a second seizure the auditor did not approve.
 
-A recovery resets the source to `(O, O)` ([Recovery Flow](#recovery-flow)), from which public deposits and merges rebuild any zero-blinding state, so a proof built before the recovery and never submitted would verify again once its state is rebuilt. `recover` therefore advances the nonce as well.
+A recovery resets the source to `(O, O)` ([Recovery Flow](#recovery-flow)), from which a `force_revoke_spender` fold of an allowance committed as `Com(alpha, 0)` rebuilds `(alpha·G, O)` while the source stays frozen, so a proof built before the recovery against that state and never submitted would verify again. `recover` therefore advances the nonce as well.
 
 `ConfidentialClawback: ConfidentialCompliance` forces a `freeze` / `unfreeze` implementation but constrains nothing about the deployment's `Hooks`. Wiring `NoHooks` next to a `ConfidentialClawback` impl yields a `freeze` that writes the flag and an `is_frozen` that returns `true` while every token operation stays ungated, so the target spends out before the seizure lands and the admin's only signal is an `InvalidProof` once the commitments have moved. A deployment that enables clawback MUST wire `ComplianceHooks`, or a custom `Hooks` impl that gates the same seven positions ([Customizing the Hooks Trait](#customizing-the-hooks-trait)).
 
@@ -370,6 +370,8 @@ The operator first freezes `from` and runs `force_revoke_spender` for each of it
 
 The proof authorizes nothing. Anyone holding the openings can build it, which for an account with zero blinding is anyone ([Roles and Separation](#roles-and-separation)), so the decision rests with the operator and the approver: `recover` reverts with `RecoveryRequiresApprover` in a deployment without an approver, and the approver authorizes the `recover` arguments of the [Approval Gate](#approval-gate). Since the approver cannot be `operator`, the two authorizations come from two addresses wherever the access-control check authenticates `operator` itself; an `only_owner` check ignores the argument, so an owner that is also the approver recovers alone. A replay needs the same source commitments and a fresh approval, and moves the same value to the same recipient.
 
+The reset returns `from` to `(O, O)`, from which public deposits and merges would rebuild any zero-blinding commitment, and a proof that consumed one, such as a withdrawal, would verify again. A recovered account therefore stays frozen for good: `unfreeze` reverts for it with `AccountRecovered`. An account whose owner lost its key could not spend again in any case, since `register` reverts for a registered address; a `recover` on an account whose owner still holds its key retires that address for the token.
+
 #### Recovery Circuit
 
 The recover circuit proves that `C_transfer` commits to the source's committed total under the blinding the recipient derives, and that the recipient and its auditor can decrypt it. It is the recipient half of the transfer circuit (T5–T9, T13, T_a1–T_a4, [Transfer](protocol/operations/transfer.md)) over the openings of both source commitments.
@@ -410,7 +412,7 @@ The recover circuit proves that `C_transfer` commits to the source's committed t
 1. **Preconditions.** Both configurations are set and keep an eligibility gate, as for `PermissionedHooks` ([Permissioned Profile](#permissioned-profile)); an approver is configured, else `RecoveryRequiresApprover`; `is_frozen(from)`, else `AccountNotFrozen`; `to` passes the freeze, policy and SAC gates, which also rejects `to = from`; the approver authorizes `(from, to, payload, nonce, sequence)` and is none of `from`, `to` and `operator`, else `ApproverIsParty`.
 2. **Public inputs.** Assembled in the [Recovery Circuit](#recovery-circuit) order through `append_point` / `append_field`. `data` decodes to `RecoverData { payload, proof }`.
 3. **Verification** against `CircuitType::Recover`.
-4. **State update.** `from`: `C_spend <- O`, `C_receive <- O`, and `ClawbackNonce(from) <- ClawbackNonce(from) + 1` ([Anti-Replay and the Freeze](#anti-replay-and-the-freeze)). `to`: `C_receive <- C_receive + C_transfer` and `CreditSequence(to) <- CreditSequence(to) + 1`.
+4. **State update.** `from`: `C_spend <- O`, `C_receive <- O`, `ClawbackNonce(from) <- ClawbackNonce(from) + 1` ([Anti-Replay and the Freeze](#anti-replay-and-the-freeze)), and `Recovered(from) <- true` ([Recovery](#recovery)). `to`: `C_receive <- C_receive + C_transfer` and `CreditSequence(to) <- CreditSequence(to) + 1`.
 5. **Event.** `Recovered { from, to, r_e_point, v_tilde, sigma, v_tilde_aud_r, r_tilde_aud_r }` ([Events](#events)).
 
 Like `clawback`, it invokes no `Hooks` callback.
@@ -423,7 +425,7 @@ The profile shares no code with the library's RWA token (`stellar_tokens::rwa`):
 
 | | RWA token | Permissioned profile |
 |:---|:---|:---|
-| Freeze on recovery | The old account need not be frozen; its freeze, a partially frozen amount included, carries over to the new account | `from` must be frozen; `to` must be unfrozen and stays unfrozen |
+| Freeze on recovery | The old account need not be frozen; its freeze, a partially frozen amount included, carries over to the new account | `from` must be frozen and stays frozen for good; `to` must be unfrozen and stays unfrozen |
 | Identity on recovery | The new account must be the recovery target the identity verifier holds for the old one | Not checked; the operator and the approver decide |
 | Authorization of recovery | The operator | The operator and the approver; a deployment without an approver cannot recover |
 | Frozen spender | Spends within its allowance | Rejected with `AccountFrozen` |
@@ -499,6 +501,7 @@ The permissioned profile adds:
 | `ApproverIsParty` | 3611 | the approver is `from`, `to` or `spender` of the operation, or `operator` of a `recover` |
 | `EligibilityRequired` | 3612 | the compliance configuration of a permissioned deployment has neither a policy nor SAC passthrough |
 | `RecoveryRequiresApprover` | 3613 | `recover` runs in a deployment without an approver |
+| `AccountRecovered` | 3614 | `unfreeze` names an account `recover` has run against |
 
 ---
 
