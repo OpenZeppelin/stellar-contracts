@@ -23,6 +23,16 @@ use soroban_sdk::{contractevent, contracttrait, Address, Env, String, Symbol};
 /// creation and vote weighting read the token from storage, so overriding it
 /// only changes the reported address. See its documentation for how to switch
 /// the token.
+///
+/// A setter exposed by the governor cannot be restricted to the governor's own
+/// address (`e.current_contract_address().require_auth()`): a passed proposal
+/// runs inside the governor's own `execute`, and Soroban rejects a contract
+/// calling itself, so the setter could never be called. Setters are therefore
+/// restricted to a role or an admin instead, as shown for the token in
+/// [`GovernorSettings::get_token_contract`]. For settings that proposals should
+/// be able to change, that admin can be a contract that the governor calls to
+/// approve a specific setter call, which anyone can then submit in a separate
+/// transaction.
 #[contracttrait]
 pub trait GovernorSettings {
     /// Returns the name of the governor.

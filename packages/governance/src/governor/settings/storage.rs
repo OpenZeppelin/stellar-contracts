@@ -308,9 +308,8 @@ pub fn set_voting_delay(e: &Env, delay: u32) {
 /// proposal would move straight from
 /// [`crate::governor::ProposalState::Pending`] to
 /// [`crate::governor::ProposalState::Defeated`] without ever accepting a vote.
-/// Since this setter is typically reachable only through a passing proposal, or
-/// only from the constructor, such a governor would in practice be beyond
-/// recovery.
+/// Since this setter is typically reachable only from the constructor, or by an
+/// admin role, such a governor would in practice be beyond recovery.
 ///
 /// Any non-zero value is accepted, and it remains the responsibility of the
 /// implementer to ensure that the period is appropriate (e.g., enough time
