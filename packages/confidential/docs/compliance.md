@@ -56,7 +56,7 @@ impl Token {
 
 ### SAC Authorization Passthrough
 
-When `sac_passthrough = true` and the underlying SEP-41 is a Stellar Asset Contract, every state-modifying operation additionally calls `sac.authorized(account)` for each named account and reverts on `false`. This composes the contract's freeze with the issuer's freeze without requiring the admin to mirror state:
+When `sac_passthrough = true` and the underlying SEP-41 is a Stellar Asset Contract, every state-modifying operation additionally calls `sac.authorized(account)` for each named account and reverts with `NotAuthorizedBySac` (3603) unless it returns `true`. Over a credit asset the call fails for a classic account without a trustline, so classic accounts need a trustline under passthrough. This composes the contract's freeze with the issuer's freeze without requiring the admin to mirror state:
 
 $$\text{permitted}(a) = \neg \text{frozen}(a) \\;\land\\; \text{policy\\\_ok}(a) \\;\land\\; (\neg \text{sac\\\_passthrough} \\;\lor\\; \text{sac.authorized}(a))$$
 
