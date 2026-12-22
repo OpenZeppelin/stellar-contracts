@@ -58,8 +58,12 @@ use crate::fungible::{total_supply::FungibleTotalSupply, FungibleToken};
 /// with an RWA asset using the time-window transfer limits module (refer to
 /// [`crate::rwa::compliance::modules::time_transfers_limits`]), all exits
 /// count against the vault's single identity, so shareholders share one
-/// quota per window. A vault that needs these views to account for such
-/// restrictions overrides them.
+/// quota per window. A shareholder holding at least a window's limit can use
+/// it up every window by redeeming and depositing again, blocking the exits
+/// of all other shareholders for as long as it continues. A vault that needs
+/// these views to account for such restrictions overrides them, and a vault
+/// that needs a per-shareholder limit enforces it in its own `withdraw` and
+/// `redeem`.
 ///
 /// # Compatibility
 ///

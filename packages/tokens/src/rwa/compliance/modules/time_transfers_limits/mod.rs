@@ -53,16 +53,29 @@ use crate::rwa::compliance::modules::ComplianceModule;
 /// pool or an escrow, is registered under a single identity, so every
 /// transfer it sends counts against that one identity's windows. For a
 /// vault over the token, this means all shareholders share one quota per
-/// window: one large redemption can use it up, and other withdrawals are
-/// rejected with
+/// window: once it is used up, every withdrawal and redemption is rejected
+/// with
 /// [`crate::rwa::compliance::modules::ComplianceModuleError::TransferLimitExceeded`]
-/// until the window resets (no funds are lost, and the vault's
-/// `max_withdraw` and `max_redeem` do not reflect the remaining quota). This
+/// until the window resets. No funds are lost, and the vault's
+/// `max_withdraw` and `max_redeem` do not reflect the remaining quota. This
 /// is intended: the module limits what each identity sends, and the vault is
-/// the sender. An issuer who prefers to exempt such a contract can do so in
-/// its [`ComplianceModule::on_transfer`] implementation, but the exemption
-/// should then charge the transfer to the end user's identity. Otherwise the
-/// contract becomes a way around the limit.
+/// the sender.
+///
+/// The quota can also be used up on purpose. A shareholder holding at least
+/// a window's limit can redeem that amount as soon as the vault's window
+/// restarts, then deposit it again, which only uses the shareholder's own
+/// identity's quota. Repeated every window, this blocks the exits of all
+/// other shareholders for as long as it continues. Issuers that put a vault
+/// over a token with this module should take this into account.
+///
+/// Exempting the vault does not turn the shared quota into a per-shareholder
+/// one. [`ComplianceModule::on_transfer`] only sees the vault as the sender
+/// and the receiver chosen by the shareholder, never the owner of the
+/// redeemed shares, and vault shares move between holders without passing
+/// through compliance. An exemption therefore removes the limit for every
+/// exit through the vault. A per-shareholder limit on vault exits has to be
+/// enforced outside the compliance module, for example in the vault's own
+/// `withdraw` and `redeem`.
 ///
 /// The module **maintains its own state**: it accumulates sender volume on
 /// every standard transfer. The module must be registered on
