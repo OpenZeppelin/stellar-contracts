@@ -24,8 +24,8 @@ pub struct LockedTokens {
 /// their running aggregate. `total_locked` always equals the sum of the
 /// `locks` amounts, including entries whose release time has already
 /// passed: expired entries are consumed lazily by standard and delegated
-/// transfers and burns, and pruned by mints, forced transfers and recoveries,
-/// not by the passage of time.
+/// transfers and burns, and pruned by forced transfers, recoveries, and mints
+/// that append a lock, not by the passage of time.
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LockedDetails {
