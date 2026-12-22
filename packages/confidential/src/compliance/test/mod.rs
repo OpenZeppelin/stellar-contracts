@@ -3,11 +3,11 @@ extern crate std;
 mod permissioned;
 
 use soroban_sdk::{
-    contract, contractimpl, symbol_short,
+    contract, contractevent, contractimpl, symbol_short,
     testutils::{Address as _, Events},
-    token::StellarAssetClient,
-    xdr::{AccountFlags, ContractEventBody, ScVal, ToXdr},
-    Address, Bytes, BytesN, Env, Event,
+    token::{StellarAssetClient, TokenClient},
+    xdr::{AccountFlags, ToXdr},
+    Address, Bytes, BytesN, Env, Event, String,
 };
 use stellar_contract_utils::crypto::grumpkin::Grumpkin;
 
@@ -958,6 +958,16 @@ fn clawback_folds_commitments_and_transfers_exactly_the_seized_amount() {
     h.e.as_contract(&h.host, || assert!(is_frozen(&h.e, &alice)));
 }
 
+/// The SAC's `burn` event, which a transfer to the issuer emits.
+#[contractevent(topics = ["burn"], data_format = "single-value")]
+struct SacBurn {
+    #[topic]
+    from: Address,
+    #[topic]
+    name: String,
+    amount: i128,
+}
+
 #[test]
 fn clawback_to_the_sac_issuer_burns_the_seized_amount() {
     let h = setup();
@@ -968,11 +978,13 @@ fn clawback_to_the_sac_issuer_burns_the_seized_amount() {
     let client = ConfidentialClawbackClient::new(&h.e, &h.host);
     client.clawback(&alice, &40i128, &h.issuer, &clawback_data(&h.e), &h.admin);
 
-    let burn = ScVal::Symbol("burn".try_into().unwrap());
-    assert!(h.e.events().all().events().iter().any(|ev| {
-        let ContractEventBody::V0(body) = &ev.body;
-        body.topics.first() == Some(&burn)
-    }));
+    let events = h.e.events().all();
+    let name = TokenClient::new(&h.e, &h.sac_addr).name();
+    assert_eq!(events.events().len(), 2);
+    assert_eq!(
+        events.events().first().unwrap(),
+        &SacBurn { from: h.host.clone(), name, amount: 40 }.to_xdr(&h.e, &h.sac_addr),
+    );
     assert_eq!(h.sac.balance(&h.host), 960);
 }
 
