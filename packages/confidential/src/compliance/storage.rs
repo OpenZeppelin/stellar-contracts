@@ -35,8 +35,8 @@ pub struct ComplianceConfig {
     /// When `true`, the gates additionally consult the underlying SAC's
     /// `authorized()` view. Requires the underlying token to be a Stellar
     /// Asset Contract — `authorized` is not part of SEP-41, and enabling
-    /// this flag over a non-SAC underlying makes every gated operation trap
-    /// (see [`check_sac`]).
+    /// this flag over a non-SAC underlying makes every gated operation revert
+    /// with [`ComplianceError::NotAuthorizedBySac`] (see [`check_sac`]).
     pub sac_passthrough: bool,
 }
 
