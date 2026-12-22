@@ -83,7 +83,7 @@ export ASSET=CONF:$(stellar keys address issuer)
 stellar contract asset deploy --asset $ASSET --alias underlying
 ```
 
-> **Note:** Any SEP-41 token that satisfies the [Underlying Token Assumptions](../../packages/confidential/docs/protocol/system-model.md#underlying-token-assumptions) (non-rebasing, no fee on transfer, deterministic revert) can back the token. `sac_passthrough` requires a SAC: over any other token, every gated operation traps on the missing `authorized` function.
+> **Note:** Any SEP-41 token that satisfies the [Underlying Token Assumptions](../../packages/confidential/docs/protocol/system-model.md#underlying-token-assumptions) (non-rebasing, no fee on transfer, deterministic revert) can back the token. `sac_passthrough` requires a SAC: over any other token, which has no `authorized` function, every gated operation reverts with `NotAuthorizedBySac` (`Error(Contract, #3603)`).
 
 ### 3. Deploy the Verifier
 
@@ -318,7 +318,7 @@ stellar contract invoke --id underlying --source issuer \
     -- mint --to alice --amount 1000000000
 ```
 
-Without a trustline, the SAC's `authorized` view traps with `Error(Contract, #13)` ("trustline entry is missing for account"), so every gated operation naming that account fails.
+Without a trustline, the SAC's `authorized` view fails with `Error(Contract, #13)` ("trustline entry is missing for account"), so every gated operation naming that account reverts with `NotAuthorizedBySac` (`Error(Contract, #3603)`). The `#13` shows only in the diagnostic events.
 
 Check both gates:
 
