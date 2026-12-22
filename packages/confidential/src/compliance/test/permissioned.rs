@@ -2253,7 +2253,7 @@ fn recover_binds_the_documented_public_inputs() {
 }
 
 /// Builds the statement of a clawback of `amount` from `account`'s current
-/// state with no settlement, in the `docs/compliance.md#circuit` order, and
+/// state to `destination`, in the `docs/compliance.md#circuit` order, and
 /// hands it to [`HeldClawbackProofVerifier`] as the auditor's proof.
 fn hold_clawback_proof(h: &Harness, account: &Address, amount: i128, destination: &Address) {
     let e = &h.e;
