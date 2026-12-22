@@ -373,6 +373,14 @@ pub fn set_token_contract(e: &Env, token_contract: &Address) {
 
 /// Sets the quorum value.
 ///
+/// The first quorum should be set in the constructor, together with the
+/// other governor settings. [`crate::governor::Governor::propose`] does not
+/// check that a quorum exists, and a quorum set later applies only to
+/// proposals whose `vote_snapshot` is at or after the ledger of that call. A
+/// proposal created earlier, with its `vote_snapshot` before the first
+/// quorum, panics on every state lookup once voting ends, so it cannot be
+/// queued or executed. It can only be canceled.
+///
 /// # Arguments
 ///
 /// * `e` - Access to the Soroban environment.
