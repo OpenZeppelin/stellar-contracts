@@ -144,6 +144,10 @@
 //! - Tokens that take more than the sent amount from the sender (a fee charged
 //!   on top) are not supported: every release then shrinks the allocation, and
 //!   from `end` on `release` cannot pay the fee, so it reverts.
+//! - Tokens whose balances can be moved through more than one contract address
+//!   are not supported: the released amount is tracked per address, so
+//!   releasing through a second address pays out tokens that have not vested
+//!   yet.
 //! - A balance reduced outside `release` (an issuer clawback, a negative
 //!   rebase) can bring the vested amount below the amount already released.
 //!   Before `end`, `release` then panics with
