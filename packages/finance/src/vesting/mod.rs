@@ -149,7 +149,9 @@
 //!   0.
 //! - `release` is all-or-nothing: if part of the balance is frozen by the token
 //!   (e.g. an RWA partial freeze) and the releasable amount exceeds the
-//!   unfrozen part, it reverts until enough is unfrozen.
+//!   unfrozen part, it reverts until enough is unfrozen. From `end` on, the
+//!   releasable amount is the whole balance, so any frozen amount blocks
+//!   `release` until the freeze is fully lifted.
 //! - Token-side failures are not mapped to vesting errors: the release reverts
 //!   unchanged and can be retried once the cause is fixed.
 //!
