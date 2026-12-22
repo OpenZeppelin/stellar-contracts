@@ -47,9 +47,10 @@ pub(crate) use storage::{
 /// Burning a token does not remove its token-specific royalty, and that
 /// royalty cannot be changed while the token does not exist. If the same
 /// `token_id` is minted again (for example with
-/// [`crate::non_fungible::Base::mint_with_id`]), the previous royalty applies
-/// to the new token. To reset it, the royalty should be replaced or removed in
-/// the same invocation that mints the token, by calling
+/// `Self::ContractType::mint_with_id`, see
+/// [`crate::non_fungible::MintWithIdOverrides::mint_with_id`]), the previous
+/// royalty applies to the new token. To reset it, the royalty should be
+/// replaced or removed in the same invocation that mints the token, by calling
 /// `Self::ContractType::set_token_royalty(...)` or
 /// `Self::ContractType::remove_token_royalty(e, token_id)` right after the
 /// mint. A reset in a later transaction leaves a window in which the new owner
