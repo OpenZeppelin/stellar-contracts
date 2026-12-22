@@ -229,7 +229,6 @@ The contract does not know the targeted account's balance. `C_spend` and `C_rece
 
 - **Token admin** — the access-control authority on the confidential-token contract ([Admin Authority](#admin-authority)). Authorizes the freeze and the two seizure entry points; decides *whether* to seize.
 - **Auditor** — the holder of the secret key behind the auditor the target's account is bound to (`auditor_id`, [Account Data Model](protocol/account-state.md#account-data-model)) and of the Pedersen openings of the target's `C_spend` and `C_receive`. Produces the proof and thereby decides *how much* and *where to*, both being bound into it ([Circuit](#circuit)).
-- **Issuer (SAC admin)** — when the base asset is a Stellar Asset Contract, the holder of its standardized admin interface (CAP-0046-06). Extracts the pool surplus a `None` settlement leaves behind ([Contract Flow](#contract-flow)) and can freeze independently of the token admin via SAC passthrough ([SAC Authorization Passthrough](#sac-authorization-passthrough)).
 
 The openings alone do not single out the auditor. An account whose history is registration, public deposits, and merges carries zero blinding on both commitments ([Registration](protocol/operations/register.md), [Deposit](protocol/operations/deposit.md), [Merge](protocol/operations/merge.md)), so anyone — the admin included — reconstructs its openings from events. The circuit therefore also binds the witness to the auditor's secret key (CB1, [Circuit](#circuit)). The auditor holds both openings by the standing capability of [Per-Transfer Auditor Ciphertexts](protocol/auditing.md#per-transfer-auditor-ciphertexts), advanced across `Clawback` per [Wallet and Auditor Consequences](#wallet-and-auditor-consequences).
 
@@ -259,10 +258,10 @@ CB1 is what makes the witness an approval rather than a computation: without it,
 | `alpha` | Public seize amount from invocation inputs |
 | `addr_f` | Loaded from instance storage ([Address-to-Field Encoding](protocol/primitives.md#address-to-field-encoding)) |
 | `acct_f` | Binds the proof to the target account |
-| `dest_f` | `address_to_field(destination)` under `Some`, the zero field under `None` |
+| `dest_f` | `address_to_field(destination)` |
 | `nonce` | The account's clawback nonce, loaded from storage ([Contract Flow](#contract-flow)) |
 
-No public input is prover-supplied ([Public Input Sources](protocol/operations/README.md#public-input-sources)). `addr_f`, `acct_f`, `dest_f`, and `nonce` are referenced by no gate; their membership in the public-input set is the binding, on the `register` / `acct_f` precedent ([Registration](protocol/operations/register.md)). For `dest_f` that binding is what stops a compromised clawback signer from settling a witness built for one destination to an address of its own choosing; its zero sentinel for `None` is unambiguous because `address_to_field` is a Poseidon2 output. For `nonce` it is what makes a proof single-use ([Anti-Replay and the Freeze](#anti-replay-and-the-freeze)).
+No public input is prover-supplied ([Public Input Sources](protocol/operations/README.md#public-input-sources)). `addr_f`, `acct_f`, `dest_f`, and `nonce` are referenced by no gate; their membership in the public-input set is the binding, on the `register` / `acct_f` precedent ([Registration](protocol/operations/register.md)). For `dest_f` that binding is what stops a compromised clawback signer from settling a witness built for one destination to an address of its own choosing. For `nonce` it is what makes a proof single-use ([Anti-Replay and the Freeze](#anti-replay-and-the-freeze)).
 
 **Private witnesses:** `k_aud`, `v_s`, `r_s`, `v_r`, `r_r` — the auditor secret and the openings of the two commitments, with `r_s` and `r_r` each witnessed as two limbs ([Folded openings](protocol/proof-system.md#folded-openings)).
 
@@ -270,20 +269,13 @@ No public input is prover-supplied ([Public Input Sources](protocol/operations/R
 
 `clawback(account, amount, destination, data, operator)` runs, after the deployment's access-control check on `operator`:
 
-1. **Preconditions.** `is_frozen(account)`, else `AccountNotFrozen`; `amount > 0`, else `InvalidClawbackAmount`; `destination` is not `Some` naming this contract, else `InvalidClawbackDestination` — such a seize is a `None` in effect while reporting a settlement, which breaks per-branch pool reconciliation for any indexer.
+1. **Preconditions.** `is_frozen(account)`, else `AccountNotFrozen`; `amount > 0`, else `InvalidClawbackAmount`; `destination` is not this contract, else `InvalidClawbackDestination` — such a seize would move no underlying while its event reports a transfer.
 2. **Public inputs.** Assembled in the [Circuit](#circuit) order through `append_point` / `append_field` / `append_amount`, so every coordinate and scalar passes the canonicality guards. `data` decodes to `ClawbackData { proof }`.
 3. **Verification** against `CircuitType::Clawback`.
 4. **State update.** `C_spend <- C_spend + C_receive - alpha·G` and `C_receive <- O`: the `Merge` rule ([Merge](protocol/operations/merge.md)) followed by a public debit, with no fresh randomness. The new opening is `(v_s + v_r - alpha, r_s + r_r)`, which the owner and the auditor recompute from the event's `amount` alone, so the seized account stays spendable. Re-randomizing under a prover-chosen blinding instead would leave the owner unable to open its own commitment.
 5. **Nonce.** `ClawbackNonce(account) <- nonce + 1`, where `nonce` is the value step 2 read into the public inputs. The entry is absent until the first seizure or recovery and reads as `0`; `clawback_nonce(account)` exposes it ([Interface Summary](#interface-summary)).
-6. **Settlement**, by `destination`:
-   - `None` — no underlying moves.
-   - `Some(d)` — exactly `amount` is transferred to `d` in the same invocation. `d` passes no compliance gate ([Contract-Level Freeze](#contract-level-freeze), [Policy Contract](#policy-contract)): the auditor chooses it when building the proof ([Circuit](#circuit)) and the operator confirms it as an argument.
+6. **Settlement.** Exactly `amount` is transferred to `destination` in the same invocation, so the pool and the sum of claims move together. `destination` passes no compliance gate ([Contract-Level Freeze](#contract-level-freeze), [Policy Contract](#policy-contract)): the auditor chooses it when building the proof ([Circuit](#circuit)) and the operator confirms it as an argument. The underlying must let the contract transfer to `destination`, which for an RWA token includes its own compliance checks on it; for a SAC, a transfer to the issuer burns. An underlying that blocks transfers out of the contract, such as a SAC that deauthorized the contract's balance or a paused RWA token, reverts the seizure as it reverts every withdrawal; the frozen account keeps its balance until the seizure can settle.
 7. **Event.** `Clawback { account, amount, destination }` ([Events](#events)).
-
-**Extraction order.** The seize and the issuer's extraction are separate invocations by different parties, and Soroban admits one per transaction, so the pool sits mismatched for at least a ledger between them. Nothing in the contract enforces which comes first; under a `None` settlement the extraction must follow the seize:
-
-- **Seize, then extract.** Between the two the pool holds `amount` more than the claims against it. No holder is affected, and the extraction returns it to exact collateralization.
-- **Extract, then seize.** Between the two the pool holds `amount` less than the claims against it, so it cannot honour them all: the shortfall lands on whichever holders withdraw last, none of whom is the target. It becomes permanent if the seize then turns out to be unbuildable — the auditor produces no proof ([Roles and Separation](#roles-and-separation)).
 
 The confidential debit strictly precedes the SEP-41 transfer, matching `withdraw`. Clawback is the one operation that reduces the sum of claims without a `Withdraw` ([Balance Conservation](protocol/security.md#balance-conservation)), and it invokes no `Hooks` callback: the freeze gate would reject exactly the account it acts on ([Interface](protocol/interface.md)).
 
@@ -453,7 +445,7 @@ impl Token {
     fn compliance_config(e: Env) -> Option<ComplianceConfig>;
 
     // Clawback, opt-in via ConfidentialClawback (required by the permissioned profile)
-    fn clawback(e: Env, account: Address, amount: i128, destination: Option<Address>,
+    fn clawback(e: Env, account: Address, amount: i128, destination: Address,
                 data: Bytes /* XDR ClawbackData { proof } */, operator: Address);
     fn force_revoke_spender(e: Env, account: Address, spender: Address, operator: Address);
     fn clawback_nonce(e: Env, account: Address) -> u32;
@@ -488,7 +480,7 @@ The seizure entry points add three variants to `ComplianceError`:
 |:---|:--|:---|
 | `AccountNotFrozen` | 3604 | the target of `clawback` or `force_revoke_spender`, or the source of `recover`, is not frozen |
 | `InvalidClawbackAmount` | 3605 | `amount <= 0` |
-| `InvalidClawbackDestination` | 3606 | `destination` is `Some` naming the contract's own address |
+| `InvalidClawbackDestination` | 3606 | `destination` is the contract's own address |
 
 The permissioned profile adds:
 
