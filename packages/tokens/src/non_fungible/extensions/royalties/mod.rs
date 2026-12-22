@@ -48,12 +48,14 @@ pub(crate) use storage::{
 /// royalty cannot be changed while the token does not exist. If the same
 /// `token_id` is minted again (for example with
 /// [`crate::non_fungible::Base::mint_with_id`]), the previous royalty applies
-/// to the new token. To reset it,
-/// [`NonFungibleRoyalties::set_token_royalty`] or
-/// [`NonFungibleRoyalties::remove_token_royalty`] should be called right after
-/// the mint. This matches OpenZeppelin Contracts for Solidity since v5.0,
-/// where keeping the royalty supports wrappers that burn and mint the same
-/// `token_id` again.
+/// to the new token. To reset it, the royalty should be replaced or removed in
+/// the same invocation that mints the token, by calling
+/// `Self::ContractType::set_token_royalty(...)` or
+/// `Self::ContractType::remove_token_royalty(e, token_id)` right after the
+/// mint. A reset in a later transaction leaves a window in which the new owner
+/// can sell the token under the previous royalty. This matches OpenZeppelin
+/// Contracts for Solidity since v5.0, where keeping the royalty supports
+/// wrappers that burn and mint the same `token_id` again.
 #[contracttrait]
 pub trait NonFungibleRoyalties: NonFungibleToken<ContractType: RoyaltySupport> {
     /// Sets the global default royalty information for the entire collection.
