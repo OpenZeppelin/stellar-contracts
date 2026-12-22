@@ -5,9 +5,10 @@
 /// Up to v0.7.x, `Base` tracked the total supply in `instance` storage. The
 /// current `Base` no longer tracks it: the opt-in `TotalSupply` contract type
 /// does, in a `persistent` entry. Right after the upgrade, that entry does not
-/// exist yet, so `total_supply()` returns `0` and burning panics, as the
-/// burned amount exceeds the recorded supply. `migrate()` moves the stored
-/// supply to its new place.
+/// exist yet, so `total_supply()` returns `0` at first, and burns panic once
+/// they exceed what was minted after the upgrade. `migrate()` moves the stored
+/// supply to its new place, and has to run in the same transaction as the
+/// upgrade, through the "upgrader" example.
 ///
 /// Balances, allowances, metadata, roles and the rest of the stored data keep
 /// their layout and need no migration.
@@ -40,9 +41,11 @@ impl ExampleContract {
     /// `persistent` entry read by the `TotalSupply` contract type. A schema
     /// version prevents this from running twice.
     ///
-    /// Tokens minted between the upgrade and this call stay accounted for,
-    /// but burns in that window panic, so upgrading and migrating in the same
-    /// transaction (see the "upgrader" example) is preferable.
+    /// Meant to run in the same transaction as the upgrade (see the "upgrader"
+    /// example). Until it runs, the supply leaves out the pre-upgrade tokens,
+    /// so burns panic once they exceed what was minted after the upgrade, and
+    /// a vault or capped token built this way would misprice shares or check
+    /// its cap against the wrong supply.
     #[only_role(operator, "migrator")]
     pub fn migrate(e: &Env, operator: Address) {
         assert!(upgradeable::get_schema_version(e) < 2, "already migrated");

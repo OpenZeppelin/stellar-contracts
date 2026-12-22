@@ -130,10 +130,14 @@
 //! }
 //! ```
 //!
-//! Migration must happen in a separate transaction after the upgrade completes,
-//! or atomically via a third-party upgrader contract that calls upgrade in one
-//! cross-contract call and migrate in a second (see `examples/upgradeable/
-//! upgrader`).
+//! The new code only runs from the next call to the contract, so `upgrade`
+//! cannot run the migration itself. The migration should run in the same
+//! transaction as the upgrade, through a separate upgrader contract that calls
+//! `upgrade` and then `migrate` (see `examples/upgradeable/upgrader`). If
+//! either call fails, both are rolled back. When the migration runs in a
+//! later transaction instead, every call in between runs the new code against
+//! data that has not been migrated yet, and code that relies on that data
+//! (such as prices or limits computed from it) can silently misbehave.
 //!
 //! ## Pattern 2: Lazy Migration (Unbounded Data)
 //!
