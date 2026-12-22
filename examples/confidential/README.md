@@ -9,7 +9,7 @@ The suite consists of 5 contracts plus the underlying asset; `permissioned-token
 | Directory             | Contract                       | Description                                                                                                  |
 | --------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------ |
 | `verifier/`           | `ConfidentialVerifierContract` | Registry of UltraHonk verification keys, one per circuit; verifies the proof attached to a token operation   |
-| `auditor/`            | `ConfidentialAuditorContract`  | Registry of Grumpkin auditor public keys, indexed by `auditor_id`                                            |
+| `auditor/`            | `ConfidentialAuditorContract`  | Registry of Grumpkin auditor public keys, indexed by `auditor_id` and owned by each id's auditor             |
 | `allowlist-policy/`   | `AllowlistPolicyContract`      | `Policy` contract that authorizes only the accounts a `manager` has listed                                   |
 | `compliant-token/`    | `CompliantTokenContract`       | Confidential token wired with `ComplianceHooks`: freeze, policy and SAC gates, config rotation, and clawback |
 | `permissioned-token/` | `PermissionedTokenContract`    | Confidential token wired with `PermissionedHooks`: the permissioned profile (designated auditor, approval gate, recovery); not part of the walkthrough below, see [Permissioned Profile](../../packages/confidential/docs/compliance.md#permissioned-profile) |
@@ -155,23 +155,49 @@ stellar contract deploy --alias auditor \
 
 #### Register an Auditor Key
 
-A key is a 64-byte Grumpkin point, `be(x) || be(y)`, that is on the curve and is not the identity. The key used in this example is the Grumpkin generator `G`:
-
-| Secret Key | Public Key                                                                                                                         |
-| ---------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `1`        | `083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d` |
-
-> **⚠️ Warning:** The secret key behind `G` is `1`, so anyone can decrypt every auditor ciphertext produced under this `auditor_id`. **Do not use it for any purpose beyond this example.** Generate the auditor's key pair with an auditor client ([Auditor Client](../../packages/confidential/docs/sdk/auditor-client.md)) and register its public key instead.
+The `manager` creates an `auditor_id` by binding it to the auditor's address. From then on only that address registers and rotates the key under the id, so the `manager` cannot take over the accounts bound to it ([Auditor Key Management and Rotation](../../packages/confidential/docs/protocol/auditing.md#auditor-key-management-and-rotation)). In this walkthrough `admin` plays both roles:
 
 ```bash
 stellar contract invoke --id auditor --source admin \
-    -- register_key \
+    -- bind_auditor \
     --auditor_id 0 \
-    --point 083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d \
+    --auditor admin \
     --operator admin
 ```
 
-`rotate_key` replaces a registered key. A rotation invalidates every in-flight proof that committed to the old key ([Auditor Key Management and Rotation](../../packages/confidential/docs/protocol/auditing.md#auditor-key-management-and-rotation)).
+A key is a 64-byte Grumpkin point, `be(x) || be(y)`, equal to `k·H` for the auditor's secret `k`, and is registered with a proof that the registrant knows `k` ([Key proof of possession](../../packages/confidential/docs/protocol/auditing.md#key-proof-of-possession)). The key used in this example is the generator `H` itself:
+
+| Secret Key | Public Key                                                                                                                         |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `1`        | `054aa86a73cb8a34525e5bbed6e43ba1198e860f5f3950268f71df4591bde402209dcfbf2cfb57f9f6046f44d71ac6faf87254afc7407c04eb621a6287cac126` |
+
+> **⚠️ Warning:** The secret key behind `H` is `1`, so anyone can decrypt every auditor ciphertext produced under this `auditor_id`, and the proof below uses the public nonce `1`. **Do not use either for any purpose beyond this example.** Generate the auditor's key pair and its proof with an auditor client ([Auditor Client](../../packages/confidential/docs/sdk/auditor-client.md)) instead.
+
+The proof binds the registry's address, so it is computed after the deployment. With `k = 1` and nonce `n = 1` the nonce point is `H` again, and the proof needs only SHA-256:
+
+```bash
+read PROOF_C PROOF_S < <(python3 - "$(stellar contract alias show auditor)" <<'EOF'
+import hashlib, sys
+q = 0x30644e72e131a029b85045b68181585d97816a916871ca8d3c208c16d87cfd47  # Grumpkin group order
+H = bytes.fromhex("054aa86a73cb8a34525e5bbed6e43ba1198e860f5f3950268f71df4591bde402"
+                  "209dcfbf2cfb57f9f6046f44d71ac6faf87254afc7407c04eb621a6287cac126")
+tag = b"openzeppelin/confidential-token/v1:auditor-key-possession"
+auditor_id = 0
+# c = SHA-256(tag || registry || be32(auditor_id) || K || R), with K = R = H
+c = hashlib.sha256(tag + sys.argv[1].encode() + auditor_id.to_bytes(4, "big") + H + H).digest()
+s = (1 + int.from_bytes(c, "big")) % q  # s = n + c*k mod q
+print(c.hex(), s.to_bytes(32, "big").hex())
+EOF
+)
+
+stellar contract invoke --id auditor --source admin \
+    -- register_key \
+    --auditor_id 0 \
+    --point 054aa86a73cb8a34525e5bbed6e43ba1198e860f5f3950268f71df4591bde402209dcfbf2cfb57f9f6046f44d71ac6faf87254afc7407c04eb621a6287cac126 \
+    --proof "{\"c\":\"$PROOF_C\",\"s\":\"$PROOF_S\"}"
+```
+
+`rotate_key` replaces a registered key with a new one, again with a proof, and only the bound auditor can call it. A rotation invalidates every in-flight proof that committed to the old key ([Auditor Key Management and Rotation](../../packages/confidential/docs/protocol/auditing.md#auditor-key-management-and-rotation)).
 
 ### 5. Deploy the Factory
 
@@ -333,7 +359,7 @@ Repeat for `bob`.
 
 - [ ] Underlying asset issued and its SAC deployed
 - [ ] Verifier deployed, all six verification keys registered
-- [ ] Auditor deployed, auditor key registered under the `auditor_id` holders will use
+- [ ] Auditor deployed, the `auditor_id` holders will use bound to its auditor, and the auditor's key registered under it
 - [ ] Token and allowlist wasms uploaded, factory deployed with their hashes
 - [ ] Allowlist and token deployed through the factory, token `compliance_config` names the allowlist
 - [ ] `freezer`, `config_manager`, and `clawback` roles granted on the token

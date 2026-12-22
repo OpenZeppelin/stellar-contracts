@@ -31,7 +31,7 @@ Table order is reading order.
 | [protocol/security.md](protocol/security.md) | Griefing resistance, merge safety, balance conservation, privacy properties, revert safety, replay protection |
 | [protocol/proof-system.md](protocol/proof-system.md) | Circuit set and costs, Noir primitives, verification flow, structured reference string, CAP-80, on-chain point arithmetic |
 | [protocol/interface.md](protocol/interface.md) | Entry points, payload encoding, authorization model, event schema, read methods |
-| [protocol/domain-separators.md](protocol/domain-separators.md) | The seventeen Poseidon2 domain tags |
+| [protocol/domain-separators.md](protocol/domain-separators.md) | The seventeen Poseidon2 domain tags and the byte-string tags |
 
 ### Companions
 

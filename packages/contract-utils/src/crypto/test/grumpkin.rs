@@ -287,7 +287,220 @@ fn mul_matches_reference_for_small_scalars() {
     }
 }
 
+// ################## UNIT TESTS: double scalar multiplication
+// ##################
+
+/// Grumpkin group order `q` in big-endian bytes, duplicated here so the test
+/// exercises a value independent of the production constant.
+const ORDER_BE: [u8; 32] = [
+    0x30, 0x64, 0x4e, 0x72, 0xe1, 0x31, 0xa0, 0x29, 0xb8, 0x50, 0x45, 0xb6, 0x81, 0x81, 0x58, 0x5d,
+    0x97, 0x81, 0x6a, 0x91, 0x68, 0x71, 0xca, 0x8d, 0x3c, 0x20, 0x8c, 0x16, 0xd8, 0x7c, 0xfd, 0x47,
+];
+
+/// Encodes an `ark-grumpkin` scalar as a 32-byte big-endian value.
+fn scalar_bytes(e: &Env, s: ArkScalar) -> BytesN<32> {
+    let mut bytes = [0u8; 32];
+    bytes.copy_from_slice(&s.into_bigint().to_bytes_be());
+    BytesN::from_array(e, &bytes)
+}
+
+/// `s1·p1 + s2·p2` computed by `ark-grumpkin`, with both scalars read as
+/// 256-bit big-endian integers and reduced modulo the group order.
+fn reference_double_mul(p1: &ArkPoint, s1: &[u8; 32], p2: &ArkPoint, s2: &[u8; 32]) -> ArkPoint {
+    let s1 = ArkScalar::from_be_bytes_mod_order(s1);
+    let s2 = ArkScalar::from_be_bytes_mod_order(s2);
+    (p1.into_group() * s1 + p2.into_group() * s2).into_affine()
+}
+
+#[test]
+fn order_constant_matches_reference() {
+    assert_eq!(ArkScalar::MODULUS.to_bytes_be(), ORDER_BE.to_vec());
+}
+
+#[test]
+fn is_canonical_scalar_bounds() {
+    let e = Env::default();
+    let mut below = ORDER_BE;
+    below[31] -= 1;
+    assert!(Grumpkin::is_canonical_scalar(&BytesN::from_array(&e, &[0u8; 32])));
+    assert!(Grumpkin::is_canonical_scalar(&BytesN::from_array(&e, &below)));
+    assert!(!Grumpkin::is_canonical_scalar(&BytesN::from_array(&e, &ORDER_BE)));
+    assert!(!Grumpkin::is_canonical_scalar(&BytesN::from_array(&e, &[0xff; 32])));
+}
+
+#[test]
+fn double_scalar_mul_matches_reference() {
+    let e = Env::default();
+    let p1_ark = scalar_mul_g(scalar_from_bytes(&[0x13; 32]));
+    let p2_ark = scalar_mul_g(scalar_from_bytes(&[0x37; 32]));
+    let s1 = [0xa5; 32];
+    let s2 = [0x5a; 32];
+
+    let got = Grumpkin::double_scalar_mul(
+        &e,
+        &to_point(&e, &p1_ark),
+        &BytesN::from_array(&e, &s1),
+        &to_point(&e, &p2_ark),
+        &BytesN::from_array(&e, &s2),
+    );
+    assert_eq!(
+        got.to_array(),
+        to_point(&e, &reference_double_mul(&p1_ark, &s1, &p2_ark, &s2)).to_array()
+    );
+}
+
+#[test]
+fn double_scalar_mul_with_zero_scalars() {
+    let e = Env::default();
+    let p1 = rand_point(&e, &[0x21; 32]);
+    let p2 = rand_point(&e, &[0x22; 32]);
+    let zero = BytesN::from_array(&e, &[0u8; 32]);
+    let five = scalar_bytes(&e, ArkScalar::from(5u64));
+
+    assert_eq!(Grumpkin::double_scalar_mul(&e, &p1, &zero, &p2, &zero).to_array(), [0u8; 64]);
+    assert_eq!(
+        Grumpkin::double_scalar_mul(&e, &p1, &five, &p2, &zero).to_array(),
+        Grumpkin::mul(&e, &p1, 5).to_array()
+    );
+    assert_eq!(
+        Grumpkin::double_scalar_mul(&e, &p1, &zero, &p2, &five).to_array(),
+        Grumpkin::mul(&e, &p2, 5).to_array()
+    );
+}
+
+#[test]
+fn double_scalar_mul_with_identity_points() {
+    let e = Env::default();
+    let p = rand_point(&e, &[0x23; 32]);
+    let o = Grumpkin::identity(&e);
+    let three = scalar_bytes(&e, ArkScalar::from(3u64));
+    let seven = scalar_bytes(&e, ArkScalar::from(7u64));
+
+    assert_eq!(
+        Grumpkin::double_scalar_mul(&e, &o, &three, &p, &seven).to_array(),
+        Grumpkin::mul(&e, &p, 7).to_array()
+    );
+    assert_eq!(
+        Grumpkin::double_scalar_mul(&e, &p, &three, &o, &seven).to_array(),
+        Grumpkin::mul(&e, &p, 3).to_array()
+    );
+    assert_eq!(Grumpkin::double_scalar_mul(&e, &o, &three, &o, &seven).to_array(), [0u8; 64]);
+}
+
+#[test]
+fn double_scalar_mul_of_one_point_adds_scalars() {
+    // p1 = p2 makes the precomputed `p1 + p2` a doubling.
+    let e = Env::default();
+    let p = rand_point(&e, &[0x24; 32]);
+    let s1 = scalar_from_bytes(&[0x61; 32]);
+    let s2 = scalar_from_bytes(&[0x62; 32]);
+
+    let got = Grumpkin::double_scalar_mul(&e, &p, &scalar_bytes(&e, s1), &p, &scalar_bytes(&e, s2));
+    let expected = Grumpkin::double_scalar_mul(
+        &e,
+        &p,
+        &scalar_bytes(&e, s1 + s2),
+        &Grumpkin::identity(&e),
+        &BytesN::from_array(&e, &[0u8; 32]),
+    );
+    assert_eq!(got.to_array(), expected.to_array());
+}
+
+#[test]
+fn double_scalar_mul_of_opposite_points_cancels() {
+    // p2 = -p1 makes the precomputed `p1 + p2` the identity, and equal
+    // scalars cancel the whole sum.
+    let e = Env::default();
+    let p_ark = scalar_mul_g(scalar_from_bytes(&[0x25; 32]));
+    let p = to_point(&e, &p_ark);
+    let neg_p = Grumpkin::neg(&e, &p);
+    let s = [0x7e; 32];
+    let t = [0x3c; 32];
+
+    let s_n = BytesN::from_array(&e, &s);
+    assert_eq!(Grumpkin::double_scalar_mul(&e, &p, &s_n, &neg_p, &s_n).to_array(), [0u8; 64]);
+
+    let got = Grumpkin::double_scalar_mul(&e, &p, &s_n, &neg_p, &BytesN::from_array(&e, &t));
+    let neg_p_ark = (-p_ark.into_group()).into_affine();
+    assert_eq!(
+        got.to_array(),
+        to_point(&e, &reference_double_mul(&p_ark, &s, &neg_p_ark, &t)).to_array()
+    );
+}
+
+#[test]
+fn double_scalar_mul_reduces_scalars_modulo_order() {
+    // `q + 5` and `5` multiply to the same point, and so do `2^256 - 1` and
+    // its residue.
+    let e = Env::default();
+    let p_ark = scalar_mul_g(scalar_from_bytes(&[0x26; 32]));
+    let p = to_point(&e, &p_ark);
+    let o = Grumpkin::identity(&e);
+    let zero = BytesN::from_array(&e, &[0u8; 32]);
+
+    let mut q_plus_5 = ORDER_BE;
+    q_plus_5[31] += 5;
+    assert_eq!(
+        Grumpkin::double_scalar_mul(&e, &p, &BytesN::from_array(&e, &q_plus_5), &o, &zero)
+            .to_array(),
+        Grumpkin::mul(&e, &p, 5).to_array()
+    );
+
+    let max = [0xff; 32];
+    let expected = reference_double_mul(&p_ark, &max, &p_ark, &[0u8; 32]);
+    assert_eq!(
+        Grumpkin::double_scalar_mul(&e, &p, &BytesN::from_array(&e, &max), &o, &zero).to_array(),
+        to_point(&e, &expected).to_array()
+    );
+}
+
+#[test]
+fn double_scalar_mul_by_order_is_identity() {
+    let e = Env::default();
+    let p = rand_point(&e, &[0x27; 32]);
+    let q = BytesN::from_array(&e, &ORDER_BE);
+    assert_eq!(Grumpkin::double_scalar_mul(&e, &p, &q, &p, &q).to_array(), [0u8; 64]);
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #1403)")]
+fn double_scalar_mul_rejects_off_curve_first_point() {
+    let e = Env::default();
+    let p = rand_point(&e, &[0x28; 32]);
+    let one = scalar_bytes(&e, ArkScalar::from(1u64));
+    let _ = Grumpkin::double_scalar_mul(&e, &off_curve_point(&e), &one, &p, &one);
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #1403)")]
+fn double_scalar_mul_rejects_non_canonical_second_point() {
+    let e = Env::default();
+    let p = rand_point(&e, &[0x29; 32]);
+    let zero = BytesN::from_array(&e, &[0u8; 32]);
+    let _ = Grumpkin::double_scalar_mul(&e, &p, &zero, &non_canonical_x_point(&e), &zero);
+}
+
 // ################## PROPERTY TESTS ##################
+
+#[test]
+fn prop_double_scalar_mul_matches_reference() {
+    let e = Env::default();
+    e.cost_estimate().budget().reset_unlimited();
+
+    proptest!(ProptestConfig::with_cases(32), |(k1: [u8; 32], k2: [u8; 32], s1: [u8; 32], s2: [u8; 32])| {
+        let p1_ark = scalar_mul_g(nonzero_scalar(&k1));
+        let p2_ark = scalar_mul_g(nonzero_scalar(&k2));
+        let got = Grumpkin::double_scalar_mul(
+            &e,
+            &to_point(&e, &p1_ark),
+            &BytesN::from_array(&e, &s1),
+            &to_point(&e, &p2_ark),
+            &BytesN::from_array(&e, &s2),
+        );
+        let expected = to_point(&e, &reference_double_mul(&p1_ark, &s1, &p2_ark, &s2));
+        prop_assert_eq!(got.to_array(), expected.to_array());
+    })
+}
 
 fn nonzero_scalar(seed: &[u8; 32]) -> ArkScalar {
     let mut s = scalar_from_bytes(seed);

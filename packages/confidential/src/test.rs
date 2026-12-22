@@ -10,7 +10,7 @@ use soroban_sdk::{
 use stellar_contract_utils::crypto::grumpkin::Grumpkin;
 
 use crate::{
-    auditor::{storage as auditor_storage, ConfidentialAuditor},
+    auditor::{storage as auditor_storage, AuditorStorageKey},
     storage as token_storage,
     verifier::{CircuitType, ConfidentialVerifier},
     ConfidentialAccount, ConfidentialToken, ConfidentialTokenClient, NoHooks, RegisterData,
@@ -189,17 +189,20 @@ impl ConfidentialVerifier for KeyRecordingVerifier {
     }
 }
 
+/// Stands in for the auditor registry. The token only reads keys through
+/// `get_key`, so the mock writes them directly, without the registry's
+/// auditor binding and proof of possession.
 #[contract]
 struct MockAuditor;
 
-#[contractimpl(contracttrait)]
-impl ConfidentialAuditor for MockAuditor {
-    fn register_key(e: &Env, auditor_id: u32, point: BytesN<64>, _operator: Address) {
-        auditor_storage::register_key(e, auditor_id, &point);
+#[contractimpl]
+impl MockAuditor {
+    pub fn set_key(e: &Env, auditor_id: u32, point: BytesN<64>) {
+        e.storage().persistent().set(&AuditorStorageKey::Key(auditor_id), &point);
     }
 
-    fn rotate_key(e: &Env, auditor_id: u32, new_point: BytesN<64>, _operator: Address) {
-        auditor_storage::rotate_key(e, auditor_id, &new_point);
+    pub fn get_key(e: &Env, auditor_id: u32) -> BytesN<64> {
+        auditor_storage::get_key(e, auditor_id)
     }
 }
 
@@ -237,10 +240,8 @@ fn setup_with_verifier_addr<'a>(e: Env, verifier_addr: Address) -> Harness<'a> {
 
     let auditor_addr = e.register(MockAuditor, ());
 
-    // Register an auditor key (id = 1) using the on-curve fixture so it
-    // passes the validator inside `register_key`.
-    let auditor_client = crate::auditor::ConfidentialAuditorClient::new(&e, &auditor_addr);
-    auditor_client.register_key(&1u32, &fixture_point(&e), &Address::generate(&e));
+    // Register an auditor key (id = 1) using the on-curve fixture.
+    MockAuditorClient::new(&e, &auditor_addr).set_key(&1u32, &fixture_point(&e));
 
     let token_addr =
         e.register(TokenContract, (sac_addr.clone(), verifier_addr.clone(), auditor_addr.clone()));
@@ -913,8 +914,7 @@ fn auditor_key_rotation_rescopes_the_escrowed_allowance_opening() {
     // Step 2 -- rotate the owner's auditor key. Nothing about the live
     // delegation changes: no event, no new ciphertext, and the on-chain C_a is
     // untouched. K2 holds no opening for it yet.
-    let auditor = crate::auditor::ConfidentialAuditorClient::new(&h.e, &h.auditor_addr);
-    auditor.rotate_key(&1u32, &k2, &Address::generate(&h.e));
+    MockAuditorClient::new(&h.e, &h.auditor_addr).set_key(&1u32, &k2);
     let before = h.token.get_spender_delegation(&alice, &spender);
 
     // Step 3 -- the first post-rotation state change re-anchors K2. O_a9's

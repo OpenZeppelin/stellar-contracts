@@ -9,7 +9,7 @@ use soroban_sdk::{
 };
 use stellar_access::access_control::AccessControlError;
 use stellar_confidential::{
-    auditor::{storage as auditor_storage, ConfidentialAuditor, ConfidentialAuditorClient},
+    auditor::{storage as auditor_storage, AuditorStorageKey},
     compliance::{
         storage::{recover_approval_args, transfer_approval_args},
         ClawbackData, ComplianceConfig, ComplianceError, PermissionedConfig, Policy, RecoverData,
@@ -40,16 +40,21 @@ impl ConfidentialVerifier for MockVerifier {
     }
 }
 
+/// Stands in for the auditor registry. The token only reads keys through
+/// `get_key`, so the mock writes them directly, without the registry's
+/// auditor binding and proof of possession.
 #[contract]
 struct MockAuditor;
 
-#[contractimpl(contracttrait)]
-impl ConfidentialAuditor for MockAuditor {
-    fn register_key(e: &Env, auditor_id: u32, point: BytesN<64>, _operator: Address) {
-        auditor_storage::register_key(e, auditor_id, &point);
+#[contractimpl]
+impl MockAuditor {
+    pub fn set_key(e: &Env, auditor_id: u32, point: BytesN<64>) {
+        e.storage().persistent().set(&AuditorStorageKey::Key(auditor_id), &point);
     }
 
-    fn rotate_key(_e: &Env, _auditor_id: u32, _new_point: BytesN<64>, _operator: Address) {}
+    pub fn get_key(e: &Env, auditor_id: u32) -> BytesN<64> {
+        auditor_storage::get_key(e, auditor_id)
+    }
 }
 
 #[contracttype]
@@ -102,11 +107,7 @@ fn deploy<'a>(e: Env, approver: Option<Address>) -> Harness<'a> {
 
     let verifier = e.register(MockVerifier, ());
     let auditor = e.register(MockAuditor, ());
-    ConfidentialAuditorClient::new(&e, &auditor).register_key(
-        &AUDITOR_ID,
-        &Grumpkin::generator(&e),
-        &Address::generate(&e),
-    );
+    MockAuditorClient::new(&e, &auditor).set_key(&AUDITOR_ID, &Grumpkin::generator(&e));
     let allowlist = MockAllowlistClient::new(&e, &e.register(MockAllowlist, ()));
 
     let admin = Address::generate(&e);
@@ -238,11 +239,7 @@ fn constructor_rejects_missing_eligibility_gate() {
     e.mock_all_auths();
     let sac = e.register_stellar_asset_contract_v2(Address::generate(&e));
     let auditor = e.register(MockAuditor, ());
-    ConfidentialAuditorClient::new(&e, &auditor).register_key(
-        &AUDITOR_ID,
-        &Grumpkin::generator(&e),
-        &Address::generate(&e),
-    );
+    MockAuditorClient::new(&e, &auditor).set_key(&AUDITOR_ID, &Grumpkin::generator(&e));
     e.register(
         PermissionedTokenContract,
         (

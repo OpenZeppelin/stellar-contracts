@@ -185,16 +185,21 @@ impl crate::verifier::ConfidentialVerifier for ClawbackReplayGuardVerifier {
     }
 }
 
+/// Stands in for the auditor registry. The token only reads keys through
+/// `get_key`, so the mock writes them directly, without the registry's
+/// auditor binding and proof of possession.
 #[contract]
 struct MockAuditor;
 
-#[contractimpl(contracttrait)]
-impl crate::auditor::ConfidentialAuditor for MockAuditor {
-    fn register_key(e: &Env, auditor_id: u32, point: BytesN<64>, _operator: Address) {
-        crate::auditor::storage::register_key(e, auditor_id, &point);
+#[contractimpl]
+impl MockAuditor {
+    pub fn set_key(e: &Env, auditor_id: u32, point: BytesN<64>) {
+        e.storage().persistent().set(&crate::auditor::AuditorStorageKey::Key(auditor_id), &point);
     }
 
-    fn rotate_key(_e: &Env, _auditor_id: u32, _new_point: BytesN<64>, _operator: Address) {}
+    pub fn get_key(e: &Env, auditor_id: u32) -> BytesN<64> {
+        crate::auditor::storage::get_key(e, auditor_id)
+    }
 }
 
 // ################## SETUP ##################
@@ -228,11 +233,7 @@ fn setup_with<'a>(register_verifier: impl FnOnce(&Env) -> Address) -> Harness<'a
     let admin = Address::generate(&e);
     // Auditor 0 is the `auditor_id` every account in this suite binds to;
     // `clawback` fetches its key for the public-input blob.
-    crate::auditor::ConfidentialAuditorClient::new(&e, &auditor).register_key(
-        &0,
-        &Grumpkin::generator(&e),
-        &admin,
-    );
+    MockAuditorClient::new(&e, &auditor).set_key(&0, &Grumpkin::generator(&e));
     let host = e.register(TokenHost, (sac_addr.clone(), verifier, auditor));
 
     Harness { e, host, sac_addr, sac: sac_client, admin }

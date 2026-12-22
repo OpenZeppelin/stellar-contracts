@@ -22,4 +22,7 @@ stellar-macros = { workspace = true }
 
 [dev-dependencies]
 soroban-sdk = { workspace = true, features = ["testutils"] }
-stellar-contract-utils = { workspace = true }
+ark-ec = { workspace = true }
+ark-ff = { workspace = true }
+ark-grumpkin = { workspace = true }
+stellar-test-utils = { workspace = true }

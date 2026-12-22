@@ -13,8 +13,26 @@
 //! - **Reuse**: one registry can serve many confidential tokens;
 //! - **Lifecycle**: registration and rotation can evolve (e.g. versioned keys,
 //!   activation ledgers) without redeploying the confidential token;
-//! - **Isolation**: key-management privileges are scoped to the registry admin,
-//!   distinct from token admin powers.
+//! - **Isolation**: binding ids (the registry operator) and managing keys (the
+//!   bound auditors) are privileges distinct from token admin powers.
+//!
+//! ## Ownership
+//!
+//! An account's `auditor_id` is fixed at registration, so whoever controls the
+//! key under that id reads the account's auditor ciphertexts and holds the
+//! auditor half of a clawback. The registry therefore splits the two powers:
+//!
+//! - the registry operator creates an id by binding it to the auditor's
+//!   [`Address`] ([`ConfidentialAuditor::bind_auditor`]), once;
+//! - only that address registers and rotates the key under the id
+//!   ([`ConfidentialAuditor::register_key`],
+//!   [`ConfidentialAuditor::rotate_key`]), so the operator cannot take over the
+//!   accounts bound to it.
+//!
+//! The binding is permanent. Ids registered by a registry that predates it
+//! hold a key and no auditor; binding one, to an address the operator
+//! chooses, is the one-time migration that gives it an owner
+//! (`docs/protocol/auditing.md#auditor-key-management-and-rotation`).
 //!
 //! ## Point Encoding
 //!
@@ -26,8 +44,8 @@
 //!
 //! ## Validation
 //!
-//! Every write path runs the same checks, delegated to
-//! [`stellar_contract_utils::crypto::grumpkin::Grumpkin`]:
+//! The key write paths, `register_key` and `rotate_key`, run the same checks,
+//! delegated to [`stellar_contract_utils::crypto::grumpkin::Grumpkin`]:
 //!
 //! 1. **Not identity**: `(x, y) ≠ (0, 0)`. The identity is a valid group
 //!    element, but using it as a public key would make every auditor ECDH
@@ -37,6 +55,14 @@
 //!    (Grumpkin: `a = 0`, `b = -17`). The two checks are fused because the
 //!    underlying validator rejects non-canonical encodings to keep byte
 //!    equality on validated points sound.
+//! 3. **Proof of possession**: a Schnorr proof that the registrant knows `k`
+//!    with `K = k·H` ([`storage::verify_key_possession`],
+//!    `docs/protocol/auditing.md#key-proof-of-possession`). It rejects keys the
+//!    registrant cannot open: copies of another party's public key, points
+//!    derived from public data, and points nobody knows the secret of, which
+//!    would silently switch auditing off and make clawback unprovable. It does
+//!    not stop a registrant who knowingly registers a key another party can
+//!    open; that party can prove it, and doing so appoints it as the auditor.
 
 pub mod storage;
 
@@ -44,19 +70,53 @@ pub mod storage;
 mod test;
 
 use soroban_sdk::{contracterror, contractevent, contracttrait, Address, BytesN, Env};
-pub use storage::{get_key, register_key, rotate_key, AuditorStorageKey};
+pub use storage::{
+    bind_auditor, get_auditor, get_key, possession_challenge, register_key, rotate_key,
+    verify_key_possession, AuditorStorageKey, KeyPossessionProof,
+};
 
 /// Trait for managing Grumpkin auditor public keys used by the confidential
 /// token.
 ///
 /// The confidential token queries [`ConfidentialAuditor::get_key`] on every
 /// operation that produces an auditor ciphertext (withdraw, transfer, spender
-/// transfer, set spender). [`ConfidentialAuditor::register_key`] and
-/// [`ConfidentialAuditor::rotate_key`] are privileged operations expected to be
-/// gated by the implementor's access-control scheme.
+/// transfer, set spender). [`ConfidentialAuditor::bind_auditor`] is a
+/// privileged operation expected to be gated by the implementor's
+/// access-control scheme; [`ConfidentialAuditor::register_key`] and
+/// [`ConfidentialAuditor::rotate_key`] are authorized by the auditor bound to
+/// the id.
 #[contracttrait]
 pub trait ConfidentialAuditor {
-    /// Registers a Grumpkin public key under a fresh `auditor_id`.
+    /// Binds `auditor_id` to the address allowed to register and rotate its
+    /// key.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `auditor_id` - The identifier to bind.
+    /// * `auditor` - The address that will own the key under `auditor_id`.
+    /// * `operator` - The address authorizing the invocation.
+    ///
+    /// # Errors
+    ///
+    /// * [`AuditorError::AuditorAlreadyBound`] - When `auditor_id` is already
+    ///   bound.
+    ///
+    /// # Events
+    ///
+    /// * topics - `["auditor_bound", auditor_id: u32]`
+    /// * data - `[auditor: Address]`
+    ///
+    /// # Notes
+    ///
+    /// No default implementation is provided because this is a privileged
+    /// operation that requires custom access control. Access control should be
+    /// enforced on `operator` before calling [`storage::bind_auditor`] for the
+    /// implementation.
+    fn bind_auditor(e: &Env, auditor_id: u32, auditor: Address, operator: Address);
+
+    /// Registers the first Grumpkin public key under `auditor_id`. Requires
+    /// the authorization of the auditor bound to the id.
     ///
     /// # Arguments
     ///
@@ -64,61 +124,55 @@ pub trait ConfidentialAuditor {
     /// * `auditor_id` - The identifier to register the key under.
     /// * `point` - The Grumpkin public key, encoded as 32 bytes of `x` followed
     ///   by 32 bytes of `y` (big-endian).
-    /// * `operator` - The address authorizing the invocation.
+    /// * `proof` - Proof that the auditor knows the secret key of `point`.
     ///
     /// # Errors
     ///
-    /// * [`AuditorError::AuditorAlreadyRegistered`] - When `auditor_id` is
-    ///   already in use.
+    /// * [`AuditorError::AuditorAlreadyRegistered`] - When a key is already
+    ///   registered under `auditor_id`.
+    /// * [`AuditorError::AuditorNotBound`] - When `auditor_id` has no bound
+    ///   auditor.
     /// * [`AuditorError::IdentityPoint`] - When the point is the identity.
     /// * [`AuditorError::PointNotOnCurve`] - When the point is non-canonical or
     ///   does not satisfy the Grumpkin curve equation.
+    /// * [`AuditorError::InvalidProof`] - When `proof` does not verify.
     ///
     /// # Events
     ///
     /// * topics - `["auditor_registered", auditor_id: u32]`
     /// * data - `[point: BytesN<64>]`
-    ///
-    /// # Notes
-    ///
-    /// No default implementation is provided because this is a privileged
-    /// operation that requires custom access control. Access control should be
-    /// enforced on `operator` before calling [`storage::register_key`] for the
-    /// implementation.
-    fn register_key(e: &Env, auditor_id: u32, point: BytesN<64>, operator: Address);
+    fn register_key(e: &Env, auditor_id: u32, point: BytesN<64>, proof: KeyPossessionProof) {
+        storage::register_key(e, auditor_id, &point, &proof);
+    }
 
     /// Replaces the Grumpkin public key registered under `auditor_id`.
-    ///
-    /// Only an operator with sufficient permissions should be able to call
-    /// this function.
+    /// Requires the authorization of the auditor bound to the id.
     ///
     /// # Arguments
     ///
     /// * `e` - Access to the Soroban environment.
     /// * `auditor_id` - The identifier whose key is being rotated.
     /// * `new_point` - The new Grumpkin public key.
-    /// * `operator` - The address authorizing the invocation.
+    /// * `proof` - Proof that the auditor knows the secret key of `new_point`.
     ///
     /// # Errors
     ///
     /// * [`AuditorError::AuditorNotRegistered`] - When `auditor_id` has no
     ///   registered key.
+    /// * [`AuditorError::AuditorNotBound`] - When `auditor_id` has no bound
+    ///   auditor.
     /// * [`AuditorError::IdentityPoint`] - When the point is the identity.
     /// * [`AuditorError::PointNotOnCurve`] - When the point is non-canonical or
     ///   does not satisfy the Grumpkin curve equation.
+    /// * [`AuditorError::InvalidProof`] - When `proof` does not verify.
     ///
     /// # Events
     ///
     /// * topics - `["auditor_rotated", auditor_id: u32]`
     /// * data - `[old_point: BytesN<64>, new_point: BytesN<64>]`
-    ///
-    /// # Notes
-    ///
-    /// No default implementation is provided because this is a privileged
-    /// operation that requires custom access control. Access control should be
-    /// enforced on `operator` before calling [`storage::rotate_key`] for the
-    /// implementation.
-    fn rotate_key(e: &Env, auditor_id: u32, new_point: BytesN<64>, operator: Address);
+    fn rotate_key(e: &Env, auditor_id: u32, new_point: BytesN<64>, proof: KeyPossessionProof) {
+        storage::rotate_key(e, auditor_id, &new_point, &proof);
+    }
 
     /// Returns the Grumpkin public key registered under `auditor_id`.
     ///
@@ -134,6 +188,17 @@ pub trait ConfidentialAuditor {
     fn get_key(e: &Env, auditor_id: u32) -> BytesN<64> {
         storage::get_key(e, auditor_id)
     }
+
+    /// Returns the auditor bound to `auditor_id`, or `None` if the id is not
+    /// bound.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `auditor_id` - The identifier whose auditor is requested.
+    fn get_auditor(e: &Env, auditor_id: u32) -> Option<Address> {
+        storage::get_auditor(e, auditor_id)
+    }
 }
 
 // ################## ERRORS ##################
@@ -142,7 +207,7 @@ pub trait ConfidentialAuditor {
 #[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
 #[repr(u32)]
 pub enum AuditorError {
-    /// Indicates the `auditor_id` is already registered.
+    /// Indicates a key is already registered under `auditor_id`.
     AuditorAlreadyRegistered = 3300,
     /// Indicates no key is registered under `auditor_id`.
     AuditorNotRegistered = 3301,
@@ -152,6 +217,12 @@ pub enum AuditorError {
     /// Indicates the point is non-canonical or does not satisfy
     /// `y² ≡ x³ - 17 (mod r)`.
     PointNotOnCurve = 3303,
+    /// Indicates the proof of possession of the key does not verify.
+    InvalidProof = 3304,
+    /// Indicates `auditor_id` is already bound to an auditor.
+    AuditorAlreadyBound = 3305,
+    /// Indicates `auditor_id` is not bound to an auditor.
+    AuditorNotBound = 3306,
 }
 
 // ################## CONSTANTS ##################
@@ -160,7 +231,32 @@ const DAY_IN_LEDGERS: u32 = 17280;
 pub const AUDITOR_KEY_EXTEND_AMOUNT: u32 = 30 * DAY_IN_LEDGERS;
 pub const AUDITOR_KEY_TTL_THRESHOLD: u32 = AUDITOR_KEY_EXTEND_AMOUNT - DAY_IN_LEDGERS;
 
+/// Domain-separation tag that opens the challenge preimage of a
+/// [`KeyPossessionProof`]
+/// (`docs/protocol/domain-separators.md#byte-string-tags`).
+pub const KEY_POSSESSION_TAG: &[u8] = b"openzeppelin/confidential-token/v1:auditor-key-possession";
+
 // ################## EVENTS ##################
+
+/// Event emitted when an `auditor_id` is bound to its auditor.
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AuditorBound {
+    #[topic]
+    pub auditor_id: u32,
+    pub auditor: Address,
+}
+
+/// Emits an event indicating an `auditor_id` has been bound to its auditor.
+///
+/// # Arguments
+///
+/// * `e` - Access to the Soroban environment.
+/// * `auditor_id` - The identifier that was bound.
+/// * `auditor` - The address that owns the key under `auditor_id`.
+pub fn emit_auditor_bound(e: &Env, auditor_id: u32, auditor: &Address) {
+    AuditorBound { auditor_id, auditor: auditor.clone() }.publish(e);
+}
 
 /// Event emitted when a new auditor key is registered.
 #[contractevent]
