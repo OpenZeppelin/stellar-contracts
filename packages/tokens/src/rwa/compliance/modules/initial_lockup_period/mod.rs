@@ -76,12 +76,13 @@ use crate::rwa::compliance::modules::ComplianceModule;
 /// are permitted only when the sender holds enough unlocked tokens to cover
 /// the amount. Burns are held to the same rule through the burn hook.
 ///
-/// Locks are consumed lazily: expired entries stay on the books until a
-/// transfer or burn dips into the locked region, at which point they are
-/// consumed oldest-first and removed. Each mint also prunes whatever has
-/// expired by then while appending its new lock, so a wallet's stored lock
-/// entries stay bounded by its active locks no matter how many mints it
-/// receives. Mints are blocked by this module only at that bound: a mint
+/// Expired locks are not removed by the passage of time. Standard and
+/// delegated transfers and burns consume them lazily, oldest-first, only when
+/// the amount dips into the locked region. Mints, forced transfers and
+/// recoveries prune all of the wallet's expired entries at once. Because each
+/// mint prunes before appending its new lock, a wallet's stored lock entries
+/// stay bounded by its active locks no matter how many mints it receives.
+/// Mints are blocked by this module only at that bound: a mint
 /// that would push a wallet past [`MAX_LOCKS`] active entries panics
 /// rather than record an oversized schedule (see the module docs for
 /// sizing guidance).
