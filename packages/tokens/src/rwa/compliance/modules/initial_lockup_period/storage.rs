@@ -422,7 +422,11 @@ pub fn debit_unlocked(e: &Env, token: &Address, wallet: &Address, balance: i128,
 /// balance is then consumed from the remaining (active) entries in stored
 /// order, which is not always release order: shortening the lockup period, a
 /// recovery, or a preset can store an earlier-releasing lock behind a later
-/// one.
+/// one. In that case the seizure can consume the later-releasing lock and
+/// leave the earlier-releasing one, so the wallet's remaining balance unlocks
+/// sooner than if locks were consumed in release order. The wallet still never
+/// has more to spend, at any ledger, than it would have had without the
+/// seizure.
 ///
 /// The lockup policy is an investor-facing rule the admin is consciously
 /// overriding, but the lock schedule must still shrink with the departing
@@ -449,15 +453,19 @@ pub fn debit_forced(e: &Env, token: &Address, wallet: &Address, balance: i128, a
     if details.total_locked > 0 {
         // Without this, an active lock stored ahead of an expired one would be
         // consumed while the wallet still holds spendable tokens.
+        let stored_locks = details.locks.len();
         prune_expired_locks(e, &mut details);
+        let pruned = details.locks.len() < stored_locks;
 
         let free = (balance - details.total_locked).max(0);
-        if amount > free {
+        let consumes_active = amount > free;
+        if consumes_active {
             let _ = consume_locks_forced(e, &mut details, sub_i128_or_panic(e, amount, free));
         }
-        // Written even when no active lock is consumed: pruning may have
-        // dropped entries.
-        set_locked_details(e, token, wallet, &details);
+
+        if pruned || consumes_active {
+            set_locked_details(e, token, wallet, &details);
+        }
     }
 }
 
