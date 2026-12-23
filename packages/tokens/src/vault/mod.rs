@@ -50,6 +50,12 @@ use crate::fungible::{total_supply::FungibleTotalSupply, FungibleToken};
 /// appropriate access controls, typically by combining with Ownable or Access
 /// Control patterns.
 ///
+/// The underlying asset must transfer exactly the requested amount. Every
+/// Stellar Asset Contract (XLM and classic assets) and standard SEP-41 token
+/// does. Assets that deduct a fee from transfers, or otherwise credit the vault
+/// less than the amount sent, are not supported: the vault mints shares for the
+/// full amount, so the missing part is taken from existing shareholders.
+///
 /// An issuer of an RWA asset should not partially freeze the vault's balance.
 /// The vault holds one balance for all shareholders, and prices shares on all
 /// of it, frozen part included. Redemptions are then paid at the full price
