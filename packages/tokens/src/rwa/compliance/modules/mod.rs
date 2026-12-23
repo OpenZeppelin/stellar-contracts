@@ -6,6 +6,14 @@
 //! The modular compliance contract dispatches transfer/mint/burn hooks to the
 //! modules registered for each hook type. Shared helpers, storage keys, and
 //! TTL constants live in [`storage`].
+//!
+//! Modules that read identity data (country, identity-level balances or
+//! counters) do not ask the token for its registry. Each keeps its own
+//! Identity Registry Storage binding per token, set with
+//! `set_identity_registry_storage`. That binding must point at the registry
+//! the token's identity verifier reads, and must be updated whenever the
+//! token's verifier or the verifier's registry changes; see
+//! [`storage::set_irs_address`].
 
 pub mod country_allow;
 pub mod country_restrict;

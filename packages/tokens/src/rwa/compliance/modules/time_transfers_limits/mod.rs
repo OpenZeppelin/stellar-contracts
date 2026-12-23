@@ -39,7 +39,9 @@ use crate::rwa::compliance::modules::ComplianceModule;
 /// identity's windows, while consumed allowances stay with the old
 /// identity. An identity replacement for the same investor should
 /// therefore wait out open transfer windows, since counters are not
-/// migrated.
+/// migrated. The same applies to rebinding the module to a new registry
+/// that maps holders to different identities; see
+/// [`crate::rwa::compliance::modules::storage::set_irs_address`].
 ///
 /// Only outgoing transfers are counted and checked. Mints and burns are
 /// exempt, as are privileged (forced and recovery) transfers: neither a
@@ -59,6 +61,10 @@ use crate::rwa::compliance::modules::ComplianceModule;
 #[contracttrait]
 pub trait TimeTransfersLimits: ComplianceModule {
     /// Configures the Identity Registry Storage contract for `token`.
+    ///
+    /// Must be the registry that the token's identity verifier reads, and
+    /// must be updated when that registry changes, see
+    /// [`crate::rwa::compliance::modules::storage::set_irs_address`].
     ///
     /// # Arguments
     ///
