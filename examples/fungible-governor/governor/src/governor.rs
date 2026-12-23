@@ -1,8 +1,9 @@
 use soroban_sdk::{
-    contract, contractimpl, panic_with_error, Address, BytesN, Env, String, Symbol, Val, Vec,
+    contract, contractimpl, panic_with_error, Address, BytesN, Env, String, Symbol, Vec,
 };
 use stellar_governance::governor::{
-    self as governor, Governor, GovernorError, GovernorQueries, GovernorSettings, ProposalState,
+    self as governor, Action, Governor, GovernorError, GovernorQueries, GovernorSettings,
+    ProposalState,
 };
 
 #[contract]
@@ -43,45 +44,31 @@ impl Governor for GovernorContract {
 
     fn execute(
         e: &Env,
-        targets: Vec<Address>,
-        functions: Vec<Symbol>,
-        args: Vec<Vec<Val>>,
+        actions: Vec<Action>,
         description_hash: BytesN<32>,
         executor: Address,
     ) -> BytesN<32> {
         // Open execution: any account can trigger a succeeded proposal,
         // as long as they authenticate themselves as `executor`.
         executor.require_auth();
-        let proposal_id =
-            governor::hash_proposal(e, &targets, &functions, &args, &description_hash);
+        let proposal_id = governor::hash_proposal(e, &actions, &description_hash);
         let state = Self::proposal_state(e, proposal_id);
-        governor::execute(
-            e,
-            targets,
-            functions,
-            args,
-            &description_hash,
-            Self::proposals_need_queuing(e),
-            state,
-        )
+        governor::execute(e, actions, &description_hash, Self::proposals_need_queuing(e), state)
     }
 
     fn cancel(
         e: &Env,
-        targets: Vec<Address>,
-        functions: Vec<Symbol>,
-        args: Vec<Vec<Val>>,
+        actions: Vec<Action>,
         description_hash: BytesN<32>,
         operator: Address,
     ) -> BytesN<32> {
         // Restricted cancellation: only the original proposer can cancel.
-        let proposal_id =
-            governor::hash_proposal(e, &targets, &functions, &args, &description_hash);
+        let proposal_id = governor::hash_proposal(e, &actions, &description_hash);
         let proposer = governor::get_proposal_proposer(e, &proposal_id);
         if operator != proposer {
             panic_with_error!(e, GovernorError::UnauthorizedCanceller);
         }
         operator.require_auth();
-        governor::cancel(e, targets, functions, args, &description_hash)
+        governor::cancel(e, actions, &description_hash)
     }
 }

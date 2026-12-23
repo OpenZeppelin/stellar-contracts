@@ -8,9 +8,9 @@ pub mod storage;
 #[cfg(test)]
 mod test;
 
-use soroban_sdk::{contracttrait, Address, BytesN, Env, Symbol, Val, Vec};
+use soroban_sdk::{contracttrait, Address, BytesN, Env, Vec};
 
-use crate::governor::{GovernorSettings, ProposalState};
+use crate::governor::{Action, GovernorSettings, ProposalState};
 
 /// Read-only information about individual proposals, including how the outcome
 /// of a vote is decided.
@@ -180,8 +180,9 @@ pub trait GovernorQueries: GovernorSettings {
 
     /// Returns the proposal ID computed from the proposal details.
     ///
-    /// The proposal ID is a deterministic keccak256 hash of the XDR-serialized
-    /// targets, functions, args, and description hash. This allows anyone to
+    /// The proposal ID is the keccak256 hash of the XDR-serialized actions
+    /// followed by the 32 bytes of the description hash. Every field of every
+    /// action is part of it, including the auth entries. This allows anyone to
     /// compute the ID without storing the full proposal data.
     ///
     /// The `description_hash` is computed as
@@ -193,19 +194,11 @@ pub trait GovernorQueries: GovernorSettings {
     /// # Arguments
     ///
     /// * `e` - Access to the Soroban environment.
-    /// * `targets` - The addresses of contracts to call.
-    /// * `functions` - The function names to invoke on each target.
-    /// * `args` - The arguments for each function call.
+    /// * `actions` - The calls the proposal makes (see [`Action`]).
     /// * `description_hash` - The keccak256 hash of the description's raw
     ///   bytes.
-    fn get_proposal_id(
-        e: &Env,
-        targets: Vec<Address>,
-        functions: Vec<Symbol>,
-        args: Vec<Vec<Val>>,
-        description_hash: BytesN<32>,
-    ) -> BytesN<32> {
-        storage::hash_proposal(e, &targets, &functions, &args, &description_hash)
+    fn get_proposal_id(e: &Env, actions: Vec<Action>, description_hash: BytesN<32>) -> BytesN<32> {
+        storage::hash_proposal(e, &actions, &description_hash)
     }
 
     /// Returns whether an account has voted on a proposal.

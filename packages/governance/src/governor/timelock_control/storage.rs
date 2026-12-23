@@ -3,13 +3,12 @@
 //! The storage key for the timelock address, its setter and getter, and the
 //! helpers that queue, execute and cancel proposals through the timelock.
 
-use soroban_sdk::{
-    contracttype, panic_with_error, Address, BytesN, Env, IntoVal, Symbol, Val, Vec,
-};
+use soroban_sdk::{contracttype, panic_with_error, Address, BytesN, Env, IntoVal, Symbol, Vec};
 
 use crate::{
     governor::{
-        get_proposal_core, hash_proposal, storage as governor_storage, GovernorError, ProposalState,
+        get_proposal_core, hash_proposal, storage as governor_storage, Action, GovernorError,
+        ProposalState,
     },
     timelock::{Operation, TimelockClient},
 };
@@ -93,9 +92,7 @@ pub fn set_timelock(e: &Env, timelock: &Address) {
 /// # Arguments
 ///
 /// * `e` - Access to the Soroban environment.
-/// * `targets` - The addresses of contracts to call.
-/// * `functions` - The function names to invoke on each target.
-/// * `args` - The arguments for each function call.
+/// * `actions` - The calls the proposal makes (see [`Action`]).
 /// * `description_hash` - The hash of the proposal description.
 /// * `delay` - The number of ledgers to wait before the proposal becomes
 ///   executable, counted from the ledger in which `queue` runs.
@@ -138,18 +135,15 @@ pub fn set_timelock(e: &Env, timelock: &Address) {
 /// outcome of the vote.
 pub fn queue(
     e: &Env,
-    targets: Vec<Address>,
-    functions: Vec<Symbol>,
-    args: Vec<Vec<Val>>,
+    actions: Vec<Action>,
     description_hash: &BytesN<32>,
     delay: u32,
     state: ProposalState,
 ) -> BytesN<32> {
     let timelock = get_timelock(e);
-    let operation = callback_operation(e, &targets, &functions, &args, description_hash, &timelock);
+    let operation = callback_operation(e, &actions, description_hash, &timelock);
 
-    let proposal_id =
-        governor_storage::queue(e, targets, functions, args, description_hash, delay, state);
+    let proposal_id = governor_storage::queue(e, actions, description_hash, delay, state);
 
     TimelockClient::new(e, &timelock).schedule(
         &operation.target,
@@ -181,9 +175,7 @@ pub fn queue(
 /// # Arguments
 ///
 /// * `e` - Access to the Soroban environment.
-/// * `targets` - The addresses of contracts to call.
-/// * `functions` - The function names to invoke on each target.
-/// * `args` - The arguments for each function call.
+/// * `actions` - The calls the proposal makes (see [`Action`]).
 /// * `description_hash` - The hash of the proposal description.
 /// * `executor` - The address executing the proposal. Must be the timelock.
 /// * `state` - The proposal's current state, as returned by
@@ -215,9 +207,7 @@ pub fn queue(
 /// of the vote.
 pub fn execute(
     e: &Env,
-    targets: Vec<Address>,
-    functions: Vec<Symbol>,
-    args: Vec<Vec<Val>>,
+    actions: Vec<Action>,
     description_hash: &BytesN<32>,
     executor: &Address,
     state: ProposalState,
@@ -232,7 +222,7 @@ pub fn execute(
 
     // Queueing is required here regardless of `proposals_need_queuing`, so the
     // timelock can only execute proposals that went through `queue`.
-    governor_storage::execute(e, targets, functions, args, description_hash, true, state)
+    governor_storage::execute(e, actions, description_hash, true, state)
 }
 
 /// Cancels a proposal, and its timelock operation if it is queued. Returns
@@ -255,9 +245,7 @@ pub fn execute(
 /// # Arguments
 ///
 /// * `e` - Access to the Soroban environment.
-/// * `targets` - The addresses of contracts to call.
-/// * `functions` - The function names to invoke on each target.
-/// * `args` - The arguments for each function call.
+/// * `actions` - The calls the proposal makes (see [`Action`]).
 /// * `description_hash` - The hash of the proposal description.
 ///
 /// # Errors
@@ -286,20 +274,13 @@ pub fn execute(
 /// It is the responsibility of the implementer to establish appropriate
 /// access controls to ensure that only authorized accounts can call this
 /// function.
-pub fn cancel(
-    e: &Env,
-    targets: Vec<Address>,
-    functions: Vec<Symbol>,
-    args: Vec<Vec<Val>>,
-    description_hash: &BytesN<32>,
-) -> BytesN<32> {
-    let proposal_id = hash_proposal(e, &targets, &functions, &args, description_hash);
+pub fn cancel(e: &Env, actions: Vec<Action>, description_hash: &BytesN<32>) -> BytesN<32> {
+    let proposal_id = hash_proposal(e, &actions, description_hash);
 
     // `Queued` is always stored, so the stored state is enough here.
     if get_proposal_core(e, &proposal_id).state == ProposalState::Queued {
         let timelock = get_timelock(e);
-        let operation =
-            callback_operation(e, &targets, &functions, &args, description_hash, &timelock);
+        let operation = callback_operation(e, &actions, description_hash, &timelock);
         let client = TimelockClient::new(e, &timelock);
         let operation_id = client.hash_operation(
             &operation.target,
@@ -311,7 +292,7 @@ pub fn cancel(
         client.cancel(&operation_id, &e.current_contract_address());
     }
 
-    governor_storage::cancel(e, targets, functions, args, description_hash)
+    governor_storage::cancel(e, actions, description_hash)
 }
 
 // ################## LOW-LEVEL HELPERS ##################
@@ -325,30 +306,19 @@ pub fn cancel(
 /// # Arguments
 ///
 /// * `e` - Access to the Soroban environment.
-/// * `targets` - The addresses of contracts to call.
-/// * `functions` - The function names to invoke on each target.
-/// * `args` - The arguments for each function call.
+/// * `actions` - The calls the proposal makes (see [`Action`]).
 /// * `description_hash` - The hash of the proposal description.
 /// * `timelock` - The address of the timelock contract, passed as `executor`.
 fn callback_operation(
     e: &Env,
-    targets: &Vec<Address>,
-    functions: &Vec<Symbol>,
-    args: &Vec<Vec<Val>>,
+    actions: &Vec<Action>,
     description_hash: &BytesN<32>,
     timelock: &Address,
 ) -> Operation {
     Operation {
         target: e.current_contract_address(),
         function: Symbol::new(e, "execute"),
-        args: (
-            targets.clone(),
-            functions.clone(),
-            args.clone(),
-            description_hash.clone(),
-            timelock.clone(),
-        )
-            .into_val(e),
+        args: (actions.clone(), description_hash.clone(), timelock.clone()).into_val(e),
         predecessor: BytesN::from_array(e, &[0u8; 32]),
         salt: description_hash.clone(),
     }

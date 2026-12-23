@@ -1,4 +1,5 @@
 use soroban_sdk::{
+    auth::{ContractContext, InvokerContractAuthEntry, SubContractInvocation},
     contract, contractimpl,
     testutils::{Address as _, Events, Ledger},
     vec, Address, BytesN, Env, Event, IntoVal, String, Symbol, Val, Vec,
@@ -8,10 +9,10 @@ use crate::{
     governor::{
         get_proposal_core, hash_proposal, set_proposal_threshold, set_quorum, set_timelock,
         set_token_contract, set_voting_delay, set_voting_period,
-        test::{set_mock_voting_power, setup_env, MockTokenContract},
-        timelock_control, Governor, GovernorQueries, GovernorSettings, GovernorTimelockControl,
-        GovernorTimelockStorageKey, ProposalCancelled, ProposalCore, ProposalExecuted,
-        ProposalQueued, ProposalState, ProposalStorageKey, VOTE_FOR,
+        test::{action, set_mock_voting_power, setup_env, MockTokenContract},
+        timelock_control, Action, Governor, GovernorQueries, GovernorSettings,
+        GovernorTimelockControl, GovernorTimelockStorageKey, ProposalCancelled, ProposalCore,
+        ProposalExecuted, ProposalQueued, ProposalState, ProposalStorageKey, VOTE_FOR,
     },
     timelock::{
         cancel_operation, execute_operation, schedule_operation, set_min_delay, Operation,
@@ -111,40 +112,34 @@ impl GovernorTimelockControl for TimelockGovernor {}
 impl Governor for TimelockGovernor {
     fn queue(
         e: &Env,
-        targets: Vec<Address>,
-        functions: Vec<Symbol>,
-        args: Vec<Vec<Val>>,
+        actions: Vec<Action>,
         description_hash: BytesN<32>,
         delay: u32,
         _operator: Address,
     ) -> BytesN<32> {
-        let proposal_id = hash_proposal(e, &targets, &functions, &args, &description_hash);
+        let proposal_id = hash_proposal(e, &actions, &description_hash);
         let state = Self::proposal_state(e, proposal_id);
-        timelock_control::queue(e, targets, functions, args, &description_hash, delay, state)
+        timelock_control::queue(e, actions, &description_hash, delay, state)
     }
 
     fn execute(
         e: &Env,
-        targets: Vec<Address>,
-        functions: Vec<Symbol>,
-        args: Vec<Vec<Val>>,
+        actions: Vec<Action>,
         description_hash: BytesN<32>,
         executor: Address,
     ) -> BytesN<32> {
-        let proposal_id = hash_proposal(e, &targets, &functions, &args, &description_hash);
+        let proposal_id = hash_proposal(e, &actions, &description_hash);
         let state = Self::proposal_state(e, proposal_id);
-        timelock_control::execute(e, targets, functions, args, &description_hash, &executor, state)
+        timelock_control::execute(e, actions, &description_hash, &executor, state)
     }
 
     fn cancel(
         e: &Env,
-        targets: Vec<Address>,
-        functions: Vec<Symbol>,
-        args: Vec<Vec<Val>>,
+        actions: Vec<Action>,
         description_hash: BytesN<32>,
         _operator: Address,
     ) -> BytesN<32> {
-        timelock_control::cancel(e, targets, functions, args, &description_hash)
+        timelock_control::cancel(e, actions, &description_hash)
     }
 }
 
@@ -182,14 +177,24 @@ impl Target {
     }
 }
 
+/// Calls `target.guarded(caller)`, so `caller`'s authorization is needed one
+/// level below the call to `forward`.
+#[contract]
+struct Forwarder;
+
+#[contractimpl]
+impl Forwarder {
+    pub fn forward(e: &Env, target: Address, caller: Address) {
+        TargetClient::new(e, &target).guarded(&caller);
+    }
+}
+
 // ################## HELPERS ##################
 
 /// The parameters of a proposal, as passed to `queue`, `execute` and `cancel`.
 #[derive(Clone)]
 struct Proposal {
-    targets: Vec<Address>,
-    functions: Vec<Symbol>,
-    args: Vec<Vec<Val>>,
+    actions: Vec<Action>,
     description: String,
     description_hash: BytesN<32>,
     id: BytesN<32>,
@@ -234,13 +239,7 @@ impl Setup<'_> {
 
     /// The `execute` arguments of a proposal's callback operation.
     fn callback_args(&self, p: &Proposal) -> Vec<Val> {
-        (
-            p.targets.clone(),
-            p.functions.clone(),
-            p.args.clone(),
-            p.description_hash.clone(),
-            self.timelock.address.clone(),
-        )
+        (p.actions.clone(), p.description_hash.clone(), self.timelock.address.clone())
             .into_val(&self.e)
     }
 
@@ -256,14 +255,7 @@ impl Setup<'_> {
     }
 
     fn queue(&self, p: &Proposal, delay: u32) {
-        self.governor.queue(
-            &p.targets,
-            &p.functions,
-            &p.args,
-            &p.description_hash,
-            &delay,
-            &Address::generate(&self.e),
-        );
+        self.governor.queue(&p.actions, &p.description_hash, &delay, &Address::generate(&self.e));
     }
 
     /// Runs a proposal's callback operation on the timelock.
@@ -294,13 +286,7 @@ impl Setup<'_> {
     }
 
     fn cancel(&self, p: &Proposal) {
-        self.governor.cancel(
-            &p.targets,
-            &p.functions,
-            &p.args,
-            &p.description_hash,
-            &Address::generate(&self.e),
-        );
+        self.governor.cancel(&p.actions, &p.description_hash, &Address::generate(&self.e));
     }
 
     fn state(&self, p: &Proposal) -> ProposalState {
@@ -328,13 +314,11 @@ fn propose(
     call_args: Vec<Val>,
     description: &str,
 ) -> Proposal {
-    let targets = vec![e, target.clone()];
-    let functions = vec![e, Symbol::new(e, function)];
-    let args: Vec<Vec<Val>> = vec![e, call_args];
+    let actions = vec![e, action(e, target, function, call_args)];
     let description = String::from_str(e, description);
     let description_hash = e.crypto().keccak256(&description.to_bytes()).to_bytes();
-    let id = governor.propose(&targets, &functions, &args, &description, &Address::generate(e));
-    Proposal { targets, functions, args, description, description_hash, id }
+    let id = governor.propose(&actions, &description, &Address::generate(e));
+    Proposal { actions, description, description_hash, id }
 }
 
 /// Registers the contracts with a timelock of `min_delay`, and creates the
@@ -377,14 +361,8 @@ fn setup(pass: bool) -> Setup<'static> {
 
 /// Stores a proposal with the given parameters and state directly, for tests
 /// that call the helpers inside a contract.
-fn store_proposal(
-    e: &Env,
-    targets: &Vec<Address>,
-    functions: &Vec<Symbol>,
-    args: &Vec<Vec<Val>>,
-    state: ProposalState,
-) -> BytesN<32> {
-    let id = hash_proposal(e, targets, functions, args, &zero(e));
+fn store_proposal(e: &Env, actions: &Vec<Action>, state: ProposalState) -> BytesN<32> {
+    let id = hash_proposal(e, actions, &zero(e));
     let core =
         ProposalCore { proposer: Address::generate(e), vote_snapshot: 0, vote_end: 0, state };
     e.storage().persistent().set(&ProposalStorageKey::Proposal(id.clone()), &core);
@@ -433,15 +411,7 @@ fn get_timelock_fails_when_not_set() {
 fn queue_fails_when_timelock_not_set() {
     let (e, contract) = setup_env();
     e.as_contract(&contract, || {
-        timelock_control::queue(
-            &e,
-            Vec::new(&e),
-            Vec::new(&e),
-            Vec::new(&e),
-            &zero(&e),
-            1000,
-            ProposalState::Succeeded,
-        );
+        timelock_control::queue(&e, Vec::new(&e), &zero(&e), 1000, ProposalState::Succeeded);
     });
 }
 
@@ -452,8 +422,6 @@ fn execute_fails_when_timelock_not_set() {
     e.as_contract(&contract, || {
         timelock_control::execute(
             &e,
-            Vec::new(&e),
-            Vec::new(&e),
             Vec::new(&e),
             &zero(&e),
             &Address::generate(&e),
@@ -466,12 +434,10 @@ fn execute_fails_when_timelock_not_set() {
 fn cancel_works_without_timelock_when_not_queued() {
     let (e, contract) = setup_env();
     e.as_contract(&contract, || {
-        let targets = vec![&e, Address::generate(&e)];
-        let functions = vec![&e, Symbol::new(&e, "f")];
-        let args: Vec<Vec<Val>> = vec![&e, Vec::new(&e)];
-        let id = store_proposal(&e, &targets, &functions, &args, ProposalState::Pending);
+        let actions = vec![&e, action(&e, &Address::generate(&e), "f", Vec::new(&e))];
+        let id = store_proposal(&e, &actions, ProposalState::Pending);
 
-        timelock_control::cancel(&e, targets, functions, args, &zero(&e));
+        timelock_control::cancel(&e, actions, &zero(&e));
 
         assert_eq!(get_proposal_core(&e, &id).state, ProposalState::Canceled);
     });
@@ -488,13 +454,7 @@ fn execute_fails_when_executor_is_not_the_timelock() {
     s.e.ledger().set_sequence_number(eta);
 
     // `mock_all_auths` is on, so only the address comparison can reject this.
-    s.governor.execute(
-        &s.p.targets,
-        &s.p.functions,
-        &s.p.args,
-        &s.p.description_hash,
-        &Address::generate(&s.e),
-    );
+    s.governor.execute(&s.p.actions, &s.p.description_hash, &Address::generate(&s.e));
 }
 
 #[test]
@@ -508,13 +468,7 @@ fn execute_fails_when_timelock_does_not_authorize() {
     // Passing the timelock's address directly, without the timelock making
     // the call, must fail its authorization.
     s.e.set_auths(&[]);
-    s.governor.execute(
-        &s.p.targets,
-        &s.p.functions,
-        &s.p.args,
-        &s.p.description_hash,
-        &s.timelock.address,
-    );
+    s.governor.execute(&s.p.actions, &s.p.description_hash, &s.timelock.address);
 }
 
 #[test]
@@ -538,13 +492,7 @@ fn full_lifecycle_needs_no_signatures() {
 #[should_panic(expected = "Error(Contract, #4207)")] // GovernorError::ProposalNotQueued
 fn execute_fails_when_not_queued() {
     let s = setup(true);
-    s.governor.execute(
-        &s.p.targets,
-        &s.p.functions,
-        &s.p.args,
-        &s.p.description_hash,
-        &s.timelock.address,
-    );
+    s.governor.execute(&s.p.actions, &s.p.description_hash, &s.timelock.address);
 }
 
 #[test]
@@ -554,21 +502,11 @@ fn execute_helper_fails_when_succeeded_but_not_queued() {
     e.as_contract(&contract, || {
         let timelock = Address::generate(&e);
         set_timelock(&e, &timelock);
-        let targets = vec![&e, Address::generate(&e)];
-        let functions = vec![&e, Symbol::new(&e, "f")];
-        let args: Vec<Vec<Val>> = vec![&e, Vec::new(&e)];
-        store_proposal(&e, &targets, &functions, &args, ProposalState::Pending);
+        let actions = vec![&e, action(&e, &Address::generate(&e), "f", Vec::new(&e))];
+        store_proposal(&e, &actions, ProposalState::Pending);
 
         // The helper requires `Queued` whatever state it is given.
-        timelock_control::execute(
-            &e,
-            targets,
-            functions,
-            args,
-            &zero(&e),
-            &timelock,
-            ProposalState::Succeeded,
-        );
+        timelock_control::execute(&e, actions, &zero(&e), &timelock, ProposalState::Succeeded);
     });
 }
 
@@ -757,9 +695,7 @@ fn queue_counts_delay_from_the_queuing_ledger() {
 fn queue_failure_leaves_proposal_succeeded() {
     let s = setup(true);
     let result = s.governor.try_queue(
-        &s.p.targets,
-        &s.p.functions,
-        &s.p.args,
+        &s.p.actions,
         &s.p.description_hash,
         &(MIN_DELAY - 1),
         &Address::generate(&s.e),
@@ -885,13 +821,8 @@ fn cancel_failure_leaves_proposal_queued() {
     s.queue(&s.p, MIN_DELAY);
     s.timelock.cancel(&s.operation_id(&s.p), &Address::generate(&s.e));
 
-    let result = s.governor.try_cancel(
-        &s.p.targets,
-        &s.p.functions,
-        &s.p.args,
-        &s.p.description_hash,
-        &Address::generate(&s.e),
-    );
+    let result =
+        s.governor.try_cancel(&s.p.actions, &s.p.description_hash, &Address::generate(&s.e));
     assert!(result.is_err());
     assert_eq!(s.state(&s.p), ProposalState::Queued);
 }
@@ -909,27 +840,92 @@ fn cancelled_proposal_cannot_be_revived() {
     // It can't be queued again.
     assert!(s
         .governor
-        .try_queue(
-            &s.p.targets,
-            &s.p.functions,
-            &s.p.args,
-            &s.p.description_hash,
-            &MIN_DELAY,
-            &Address::generate(&s.e),
-        )
+        .try_queue(&s.p.actions, &s.p.description_hash, &MIN_DELAY, &Address::generate(&s.e),)
         .is_err());
     // The same proposal can't be created again.
     assert!(s
         .governor
-        .try_propose(
-            &s.p.targets,
-            &s.p.functions,
-            &s.p.args,
-            &s.p.description,
-            &Address::generate(&s.e),
-        )
+        .try_propose(&s.p.actions, &s.p.description, &Address::generate(&s.e),)
         .is_err());
     assert_eq!(s.state(&s.p), ProposalState::Canceled);
+}
+
+// ################## AUTH ENTRIES ##################
+
+/// Creates and passes a proposal calling `forwarder.forward(target, governor)`
+/// with the given auth entries. The proposal is `Succeeded`, and no
+/// authorization is mocked from here on.
+fn pass_forward_proposal(s: &Setup, auth_entries: Vec<InvokerContractAuthEntry>) -> Proposal {
+    let forwarder = s.e.register(Forwarder, ());
+    let mut forward = action(
+        &s.e,
+        &forwarder,
+        "forward",
+        (s.target.address.clone(), s.governor.address.clone()).into_val(&s.e),
+    );
+    forward.auth_entries = auth_entries;
+    let actions = vec![&s.e, forward];
+    let description = String::from_str(&s.e, "Forward through the timelock");
+    let description_hash = s.e.crypto().keccak256(&description.to_bytes()).to_bytes();
+    let id = s.governor.propose(&actions, &description, &Address::generate(&s.e));
+    let p = Proposal { actions, description, description_hash, id };
+    s.pass(&[&p]);
+    s.e.set_auths(&[]);
+    p
+}
+
+/// The entry authorizing `target.guarded(governor)`.
+fn guarded_entry(s: &Setup) -> InvokerContractAuthEntry {
+    InvokerContractAuthEntry::Contract(SubContractInvocation {
+        context: ContractContext {
+            contract: s.target.address.clone(),
+            fn_name: Symbol::new(&s.e, "guarded"),
+            args: vec![&s.e, s.governor.address.clone().into_val(&s.e)],
+        },
+        sub_invocations: vec![&s.e],
+    })
+}
+
+#[test]
+fn timelock_path_applies_auth_entries() {
+    let s = setup(false);
+    let p = pass_forward_proposal(&s, vec![&s.e, guarded_entry(&s)]);
+
+    let eta = s.now() + MIN_DELAY;
+    s.queue(&p, MIN_DELAY);
+    s.e.ledger().set_sequence_number(eta);
+    s.execute_through_timelock(&p);
+
+    assert_eq!(s.state(&p), ProposalState::Executed);
+    assert_eq!(s.target.calls(), 1);
+}
+
+#[test]
+fn timelock_path_fails_without_auth_entries() {
+    let s = setup(false);
+    let p = pass_forward_proposal(&s, vec![&s.e]);
+
+    let eta = s.now() + MIN_DELAY;
+    s.queue(&p, MIN_DELAY);
+    s.e.ledger().set_sequence_number(eta);
+
+    assert!(s.try_execute_through_timelock(&p));
+    assert_eq!(s.state(&p), ProposalState::Queued);
+    assert_eq!(s.operation_state(&p), OperationState::Ready);
+    assert_eq!(s.target.calls(), 0);
+}
+
+#[test]
+fn cancel_queued_proposal_with_auth_entries() {
+    let s = setup(false);
+    let p = pass_forward_proposal(&s, vec![&s.e, guarded_entry(&s)]);
+    s.queue(&p, MIN_DELAY);
+    assert_eq!(s.operation_state(&p), OperationState::Waiting);
+
+    s.cancel(&p);
+
+    assert_eq!(s.state(&p), ProposalState::Canceled);
+    assert_eq!(s.operation_state(&p), OperationState::Unset);
 }
 
 // ################## CHANGING THE TIMELOCK ##################
