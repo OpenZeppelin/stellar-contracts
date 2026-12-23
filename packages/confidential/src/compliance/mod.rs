@@ -458,7 +458,7 @@ pub trait ConfidentialPermissioned:
 /// 3. SAC: when `config.sac_passthrough = true`, calls the underlying SAC's
 ///    `authorized` view (a Stellar Asset Contract interface, not SEP-41; see
 ///    [`storage::check_sac`]) and fails with
-///    [`ComplianceError::NotAuthorizedBySac`] on `false`.
+///    [`ComplianceError::NotAuthorizedBySac`] on `false` or a failed call.
 ///
 /// Which parties pass which gates:
 ///
@@ -725,8 +725,8 @@ pub enum ComplianceError {
     /// account.
     NotAuthorizedByPolicy = 3602,
     /// Indicates the underlying SAC's `authorized()` view returned `false`
-    /// for the target account (only reachable when `sac_passthrough` is
-    /// enabled).
+    /// or failed for the target account, e.g. a classic account without a
+    /// trustline (only reachable when `sac_passthrough` is enabled).
     NotAuthorizedBySac = 3603,
     /// Indicates the clawback target is not frozen.
     AccountNotFrozen = 3604,

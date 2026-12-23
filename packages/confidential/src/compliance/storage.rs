@@ -35,11 +35,11 @@ pub struct ComplianceConfig {
     /// When `true`, the gates additionally consult the underlying SAC's
     /// `authorized()` view. Requires the underlying token to be a Stellar
     /// Asset Contract — `authorized` is not part of SEP-41, and enabling
-    /// this flag over a non-SAC underlying makes every gated operation trap
-    /// (see [`check_sac`]). The permissioned profile accepts it as an
-    /// eligibility gate, an effective one only over a credit asset whose
-    /// issuer sets `AUTH_REQUIRED`, which no setter checks
-    /// (`docs/compliance.md#permissioned-profile`).
+    /// this flag over a non-SAC underlying makes every gated operation revert
+    /// with [`ComplianceError::NotAuthorizedBySac`] (see [`check_sac`]). The
+    /// permissioned profile accepts it as an eligibility gate, an effective
+    /// one only over a credit asset whose issuer sets `AUTH_REQUIRED`, which
+    /// no setter checks (`docs/compliance.md#permissioned-profile`).
     pub sac_passthrough: bool,
 }
 
@@ -883,10 +883,13 @@ pub fn check_policy(e: &Env, account: &Address, config: &ComplianceConfig) {
 ///
 /// The `authorized` view belongs to the Stellar Asset Contract admin
 /// interface, not to generic SEP-41
-/// (`docs/protocol/system-model.md#underlying-token-assumptions`). Enabling
-/// `sac_passthrough` over a non-SAC underlying (e.g. a plain SEP-41 token)
-/// makes this call — and with it every gated operation — trap on the
-/// missing function.
+/// (`docs/protocol/system-model.md#underlying-token-assumptions`). A failed
+/// call counts as a rejection: over a credit asset the view fails with
+/// `TrustlineMissingError` for a classic account without a trustline, so
+/// classic accounts need a trustline under passthrough, and over a non-SAC
+/// underlying (e.g. a plain SEP-41 token) it fails on the missing function,
+/// so every gated operation reverts. The underlying error stays visible in
+/// the diagnostic events.
 ///
 /// # Arguments
 ///
@@ -897,11 +900,11 @@ pub fn check_policy(e: &Env, account: &Address, config: &ComplianceConfig) {
 /// # Errors
 ///
 /// * [`ComplianceError::NotAuthorizedBySac`] - When the SAC's `authorized` view
-///   returns `false` for `account`.
+///   returns `false` for `account` or the call fails.
 pub fn check_sac(e: &Env, account: &Address, config: &ComplianceConfig) {
     if config.sac_passthrough {
         let sac = token::StellarAssetClient::new(e, &get_underlying_asset(e));
-        if !sac.authorized(account) {
+        if !matches!(sac.try_authorized(account), Ok(Ok(true))) {
             panic_with_error!(e, ComplianceError::NotAuthorizedBySac);
         }
     }

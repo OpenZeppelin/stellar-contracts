@@ -663,6 +663,31 @@ fn panics_when_sac_unauthorized() {
 }
 
 #[test]
+#[should_panic(expected = "Error(Contract, #3603)")]
+fn panics_when_classic_account_has_no_trustline() {
+    let h = setup();
+    let classic =
+        Address::from_str(&h.e, "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF");
+    h.e.as_contract(&h.host, || {
+        set_compliance_config(&h.e, &ComplianceConfig { sac_passthrough: true, ..base_config() });
+        ComplianceHooks::on_merge(&h.e, &classic);
+    });
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #3603)")]
+fn panics_when_underlying_is_not_a_sac() {
+    let h = setup();
+    let plain = h.e.register(MockAuditor, ());
+    let host = h.e.register(TokenHost, (plain.clone(), plain.clone(), plain));
+    let alice = Address::generate(&h.e);
+    h.e.as_contract(&host, || {
+        set_compliance_config(&h.e, &ComplianceConfig { sac_passthrough: true, ..base_config() });
+        ComplianceHooks::on_merge(&h.e, &alice);
+    });
+}
+
+#[test]
 fn on_spender_transfer_when_spender_sac_unauthorized() {
     // The SAC gate targets fund ownership; the spender holds no funds and is
     // intentionally exempt.
