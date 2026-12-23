@@ -149,6 +149,15 @@
 //!   0.
 //! - Token-side failures are not mapped to vesting errors: the release reverts
 //!   unchanged and can be retried once the cause is fixed.
+//! - For a token with voting power (the `Votes` extension), a balance counts as
+//!   votes only once its holder delegates. The holder here is the vesting
+//!   contract, which has no function that delegates, so unreleased tokens carry
+//!   no voting power. They still count in the total supply, and so raise a
+//!   quorum that is a share of it. If the receiver should vote with unreleased
+//!   tokens, the vesting contract needs an owner-only function that calls the
+//!   token's `delegate` with the vesting contract's own address as the account.
+//!   It has to be part of the contract before deployment, unless the contract
+//!   is upgradeable.
 //!
 //! ### Stellar Asset Contract tokens
 //!
