@@ -146,7 +146,7 @@ impl ConfidentialClawback for PermissionedTokenContract {
         e: &Env,
         account: Address,
         amount: i128,
-        destination: Option<Address>,
+        destination: Address,
         data: Bytes,
         operator: Address,
     ) {

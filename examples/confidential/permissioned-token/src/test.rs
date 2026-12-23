@@ -301,7 +301,7 @@ fn compliance_entry_points_require_their_roles() {
     );
     assert_eq!(
         h.token
-            .try_clawback(&account, &1, &None, &proof_data(&h.e), &outsider)
+            .try_clawback(&account, &1, &outsider, &proof_data(&h.e), &outsider)
             .unwrap_err()
             .unwrap(),
         unauthorized
@@ -313,7 +313,7 @@ fn compliance_entry_points_require_their_roles() {
     // The config_manager role does not carry the clawback duty.
     assert_eq!(
         h.token
-            .try_clawback(&account, &1, &None, &proof_data(&h.e), &h.config_manager)
+            .try_clawback(&account, &1, &outsider, &proof_data(&h.e), &h.config_manager)
             .unwrap_err()
             .unwrap(),
         unauthorized
@@ -324,16 +324,18 @@ fn compliance_entry_points_require_their_roles() {
 fn freeze_clawback_and_unfreeze_by_their_roles() {
     let h = setup(None);
     let account = h.investor();
+    let destination = h.investor();
     h.sac.mint(&account, &100);
     h.token.deposit(&account, &account, &100);
 
     h.token.freeze(&account, &h.freezer);
     assert!(h.token.is_frozen(&account));
-    h.token.clawback(&account, &40, &None, &proof_data(&h.e), &h.clawback);
+    h.token.clawback(&account, &40, &destination, &proof_data(&h.e), &h.clawback);
     assert_eq!(
         h.token.confidential_balance(&account).spendable_commitment,
         Grumpkin::mul(&h.e, &Grumpkin::generator(&h.e), 60)
     );
+    assert_eq!(h.sac.balance(&destination), 40);
     h.token.unfreeze(&account, &h.freezer);
     assert!(!h.token.is_frozen(&account));
 }
@@ -701,7 +703,7 @@ fn role_holders_must_authorize() {
         unsigned.set_permissioned_config(&AUDITOR_ID, &None, &h.config_manager)
     });
     assert_auth_failure("clawback", || {
-        unsigned.clawback(&a, &1, &None, &proof_data(&h.e), &h.clawback)
+        unsigned.clawback(&a, &1, &b, &proof_data(&h.e), &h.clawback)
     });
     assert_auth_failure("force_revoke_spender", || {
         unsigned.force_revoke_spender(&a, &b, &h.clawback)
