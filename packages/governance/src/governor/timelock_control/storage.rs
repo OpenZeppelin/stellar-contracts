@@ -161,9 +161,22 @@ pub fn queue(
 /// [`GovernorSettings::proposals_need_queuing`](crate::governor::GovernorSettings::proposals_need_queuing)
 /// returns; a contract using this helper is expected to return `true` there.
 ///
-/// The authorization check relies on the timelock not authorizing calls to
-/// the governor that it did not make itself. The timelock controller
-/// example only authorizes calls to its own functions.
+/// The authorization check only proves that the timelock approved this call,
+/// not that the call comes from the operation scheduled by [`queue`]. The
+/// timelock can approve a call to the governor in three ways:
+///
+/// - by making it directly, for any scheduled operation that targets the
+///   governor's `execute`;
+/// - through the
+///   [`Operation::auth_entries`](crate::timelock::Operation::auth_entries) of
+///   an operation on another target, which can list the governor's `execute` as
+///   a deeper call;
+/// - through its own `__check_auth`, if it has one. It must approve only calls
+///   to the timelock itself, as in the timelock controller example.
+///
+/// The first two depend on who can schedule operations, so the governor must be
+/// the timelock's only proposer (see "Timelock Roles" in the
+/// [module docs](crate::governor::timelock_control)).
 ///
 /// # Arguments
 ///
