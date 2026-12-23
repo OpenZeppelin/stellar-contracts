@@ -133,12 +133,21 @@
 //!
 //! - Any SEP-41 token whose `transfer` takes exactly the sent amount from the
 //!   sender is supported. This includes every Stellar Asset Contract (XLM and
-//!   classic assets) and standard SEP-41 tokens. A fee deducted from the sent
-//!   amount only reduces what the receiver gets; rebasing tokens follow the
+//!   classic assets) and standard SEP-41 tokens. Rebasing tokens follow the
 //!   live balance.
+//! - A fee deducted from the sent amount only reduces what the receiver gets.
+//!   If that fee is fixed, has a minimum, or is rounded up, the total paid in
+//!   fees grows with the number of releases. Since anyone can call `release` at
+//!   any time, a third party can split the payout into many small transfers and
+//!   reduce what the receiver gets in total. Such tokens should not be vested
+//!   with this module unless that loss is acceptable.
 //! - Tokens that take more than the sent amount from the sender (a fee charged
 //!   on top) are not supported: every release then shrinks the allocation, and
 //!   from `end` on `release` cannot pay the fee, so it reverts.
+//! - Tokens whose balances can be moved through more than one contract address
+//!   are not supported: the released amount is tracked per address, so
+//!   releasing through a second address pays out tokens that have not vested
+//!   yet.
 //! - A balance reduced outside `release` (an issuer clawback, a negative
 //!   rebase) can bring the vested amount below the amount already released.
 //!   Before `end`, `release` then panics with
