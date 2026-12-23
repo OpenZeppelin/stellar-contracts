@@ -63,11 +63,13 @@ Because $$\sigma$$ is sampled fresh via CSPRNG for every operation, a retry afte
 
 ## Replay Protection
 
-**Proposition 5** (Proof non-replayability). *A valid proof cannot be replayed to execute the same operation twice.*
+**Proposition 5** (Proof non-replayability). *If every salt is fresh ([Salt freshness](../sdk/wallet.md#salt-freshness), [Pad freshness](primitives.md#pad-freshness)), a valid proof cannot be replayed to execute the same operation twice.*
 
-*Proof.* Every spending proof includes the current on-chain commitment ($$C\_{\text{spend}}$$ or $$C\_a$$) as a public input. Upon successful verification, the contract replaces this commitment with the proof's output commitment ($$C\_{\text{spend}}'$$ or $$C\_a'$$). A replayed proof references the old commitment, which no longer matches the stored state, so verification fails. The same argument applies to spender transfers via $$C\_a$$. A recovery (compliance extension) resets both commitments of an account to $$\mathcal{O}$$, from which an earlier commitment can recur, and the account no longer spends: it stays frozen for good ([Recovery](../compliance.md#recovery)). $$\square$$
+*Proof.* Every spending proof includes the current on-chain commitment ($$C\_{\text{spend}}$$ or $$C\_a$$) as a public input. Upon successful verification, the contract replaces this commitment with the proof's output commitment ($$C\_{\text{spend}}'$$ or $$C\_a'$$), whose blinding is a Poseidon output of the proof's salt. A replayed proof references the consumed commitment, which a later proof writes again only under the same salt and the proofless folds bring back only by cancelling a Poseidon-derived blinding, so verification fails. A recovery (compliance extension) resets both commitments of an account to $$\mathcal{O}$$, from which an earlier commitment can recur, and the account no longer spends: it stays frozen for good ([Recovery](../compliance.md#recovery)). $$\square$$
 
-**Corollary.** No explicit nullifier or nonce is needed. State binding through commitment chaining provides replay protection as an inherent property of the protocol.
+When a salt repeats, a consumed commitment can return: a zero-amount withdrawal under the salt of the checkpoint that wrote the current $$C\_{\text{spend}}$$ writes it back unchanged (W5, W6). The proof that consumed it then replays with the authorization of the address its entry point authenticates (`from`, `account` or `spender`) and without $$sk$$.
+
+**Corollary.** The core operations need no nullifier or nonce: commitment chaining protects them against replay. Clawback and recovery advance a nonce ([Anti-Replay and the Freeze](../compliance.md#anti-replay-and-the-freeze)).
 
 ---
 

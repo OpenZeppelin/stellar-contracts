@@ -11,8 +11,8 @@
 //! configured — requires its authorization for deposits and transfers. The
 //! contract implements [`ConfidentialCompliance`], [`ConfidentialClawback`] and
 //! [`ConfidentialPermissioned`] on top. `recover`, which moves a frozen
-//! account's whole balance into a new account without revealing it, requires
-//! an approver.
+//! account's whole balance into a new account with the amount kept out of the
+//! public inputs, requires an approver.
 //!
 //! Wiring [`PermissionedHooks`] is what satisfies the deployment obligation of
 //! [`ConfidentialClawback`]: a frozen account cannot move its balance between
@@ -65,7 +65,9 @@ impl PermissionedTokenContract {
     /// * `verifier` - The confidential verifier registry.
     /// * `auditor` - The confidential auditor registry.
     /// * `compliance` - The initial compliance configuration. It must keep an
-    ///   eligibility gate: a policy, SAC passthrough, or both.
+    ///   eligibility gate: a policy, SAC passthrough, or both. Passthrough is
+    ///   an effective gate only over a credit asset whose issuer sets
+    ///   `AUTH_REQUIRED`, which the constructor does not check.
     /// * `auditor_id` - The designated auditor every account binds to. It
     ///   cannot be changed afterwards.
     /// * `approver` - The address whose authorization deposits, transfers and

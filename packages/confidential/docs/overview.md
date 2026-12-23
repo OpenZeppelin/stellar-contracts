@@ -27,7 +27,7 @@ The system provides **confidentiality**, not anonymity.
 | **Spendable balance** | The portion of an account's funds available for sending or withdrawing. Only the account owner can modify it. |
 | **Receiving balance** | A separate accumulator where incoming deposits and transfers land. |
 | **Merge** | An owner-authorized action that folds the receiving balance into the spendable balance via on-chain point addition. No zero-knowledge proof is required. |
-| **Zero-knowledge proof** | A cryptographic artifact attached to a transaction that proves the operation is valid (sufficient funds, correct balance updates, honest encryption) without revealing any amounts. Generated client-side by the sender's wallet. |
+| **Zero-knowledge proof** | A cryptographic artifact attached to a transaction that proves the operation is valid (sufficient funds, correct balance updates, honest encryption) without publishing balances or transfer amounts. Generated client-side by the sender's wallet; [Zero-knowledge setting](../README.md#zero-knowledge-setting) states what the deployed verifier's proofs reveal. |
 | **Spender** | A separate address explicitly authorized by an account owner to spend from a capped, time-limited allowance — enabling automated services, custodians, or DeFi integrations without sharing the owner's spending key. |
 | **Wallet** | A client-side tooling responsible for key management, proof generation, encryption/decryption, and local state tracking. In most cases this is a client library embedded directly inside the application the account holder is using. |
 

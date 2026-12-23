@@ -406,7 +406,8 @@ pub trait ConfidentialPermissioned:
     }
 
     /// Moves the whole committed balance of the frozen `from` to `to`, whose
-    /// owner opens it as an incoming transfer. The amount is not revealed.
+    /// owner opens it as an incoming transfer. The amount is not among the
+    /// public inputs.
     ///
     /// Recovers a holder that lost its spending key into an account
     /// registered under a new one. The approver must authorize the arguments
@@ -588,6 +589,9 @@ impl Hooks for ComplianceHooks {
 /// 1. **Fails closed.** Every callback reverts unless both the
 ///    [`ComplianceConfig`] and the [`PermissionedConfig`] are set and the
 ///    former keeps an eligibility gate (a policy or SAC passthrough).
+///    Passthrough is an effective gate only over a credit asset whose issuer
+///    sets `AUTH_REQUIRED`, which the hooks do not check
+///    (`docs/compliance.md#permissioned-profile`).
 /// 2. **Designated auditor.** `on_register` accepts only the designated auditor
 ///    id. Because the hooks fail closed and the id is fixed, every account
 ///    registered under them is bound to it; the other callbacks do not check
