@@ -105,9 +105,25 @@
 //!
 //! An optional external admin can be provided during deployment to aid with
 //! initial configuration of roles after deployment without being subject to
-//! delay. However, this role should be subsequently renounced in favor of
-//! administration through timelocked proposals to ensure all administrative
-//! actions have proper oversight and transparency.
+//! delay. While it is set, the external admin is the only admin: the timelock
+//! does not administer itself.
+//!
+//! After the initial configuration, the admin role should be transferred to the
+//! timelock, so that all administrative actions go through timelocked
+//! proposals:
+//!
+//! 1. The external admin calls `transfer_admin_role` with the timelock's own
+//!    address as `new_admin`, and a `live_until_ledger` that leaves enough time
+//!    for the next two steps, including the delay
+//! 2. Proposer schedules `accept_admin_transfer` targeting the timelock
+//!    contract itself
+//! 3. After the delay passes, `accept_admin_transfer` is called directly, like
+//!    any other self-administration operation
+//!
+//! **Warning**: The external admin should not call `renounce_admin` instead.
+//! That leaves the timelock without any admin, permanently: the minimum delay
+//! can no longer be changed, and roles can no longer be granted or revoked, not
+//! even through a timelocked proposal.
 //!
 //! When this timelock is used with a governor through
 //! `stellar_governance::governor::timelock_control`, the governor must be the
@@ -118,8 +134,7 @@
 //! timelock cannot administer itself: every change would have to go through the
 //! governor, which runs proposals from inside the timelock's own `execute`, so
 //! the call back into the timelock is rejected as re-entry. If the timelock's
-//! configuration may need to change later, the external admin is better kept
-//! than renounced.
+//! configuration may need to change later, the external admin should be kept.
 
 use soroban_sdk::{
     auth::{Context, ContractContext, CustomAccountInterface},
@@ -262,16 +277,18 @@ impl TimelockController {
     /// * `executors` - Accounts to be granted executor role.
     /// * `admin` - Optional account to be granted admin role for initial setup.
     ///   If provided, this admin can configure roles without delay but should
-    ///   renounce the role after setup to enforce timelock governance.
+    ///   transfer the role to the timelock after setup to enforce timelock
+    ///   governance. If `None`, the contract itself is the admin.
     ///
     /// # Notes
     ///
-    /// - The contract itself is always granted the admin role for
-    ///   self-administration.
+    /// - There is a single admin: the contract administers itself only when no
+    ///   external admin is provided, or once the external admin has transferred
+    ///   the role to it.
     /// - Proposers are automatically granted the canceller role.
-    /// - If an external admin is provided, they should renounce their admin
-    ///   role after initial configuration to ensure all admin actions go
-    ///   through the timelock.
+    /// - An external admin should not renounce the role, as this permanently
+    ///   freezes the minimum delay and the roles. See "Optional External Admin"
+    ///   in the module docs for how to transfer it to the timelock.
     pub fn __constructor(
         e: &Env,
         min_delay: u32,

@@ -46,7 +46,8 @@
 //! - **Quorum**: Sum of `for` and `abstain` votes meets or exceeds the quorum
 //!   value in effect at the proposal's `vote_snapshot` ledger (see
 //!   [`GovernorSettings::quorum`]). Quorum values are stored as checkpoints, so
-//!   updates do not retroactively affect existing proposals
+//!   updates do not retroactively affect existing proposals. The first quorum
+//!   should be set in the constructor (see [`crate::governor::set_quorum`]).
 //!
 //! Both criteria are checked by [`GovernorQueries::proposal_succeeded`], which
 //! can be overridden to change them.

@@ -60,20 +60,31 @@
 //!
 //! Up to `stellar-tokens` v0.7.x, the supply was tracked by
 //! [`crate::fungible::Base`] in `instance` storage. A token upgraded in place
-//! from such a version has to move it with [`migrate_total_supply`] right
-//! after the upgrade, otherwise its supply reads as `0` and burns panic. The
-//! `examples/upgradeable` `v1` / `v2` contracts show the full upgrade.
+//! from such a version has to move it with [`migrate_total_supply`] in the
+//! same transaction as the upgrade. Until the migration runs, the supply only
+//! counts what was minted after the upgrade (`0` at first), and everything
+//! built on it breaks:
+//!
+//! - burns panic once they exceed what was minted after the upgrade;
+//! - a `Vault` leaves the pre-upgrade shares out of its share price, so a
+//!   deposit receives far too few shares, and an existing shareholder can
+//!   redeem against it and withdraw the deposited assets;
+//! - a `Capped` token checks the cap against the post-upgrade supply only, and
+//!   can end up above the cap once the migration adds the old supply.
+//!
+//! The `examples/upgradeable` `v1` / `v2` contracts show the full upgrade, and
+//! `examples/upgradeable/upgrader` shows how to run it in one transaction.
 //!
 //! The same gap appears when a deployed token that never tracked the supply
 //! (e.g. one on `Base`, `AllowList` or `FungibleVotes`) is upgraded to a
 //! supply-tracking contract type (`TotalSupply`, a `TotalSupply`
 //! combination, or `Capped`). Nothing records the balances that already
 //! exist, so `total_supply()` reads `0` (or only what was minted after the
-//! upgrade), burning a pre-upgrade balance panics with
-//! [`crate::fungible::FungibleTokenError::MathOverflow`], and a `Capped`
-//! token can mint past its cap. Such an upgrade has to seed the counter with
-//! the circulating supply (e.g. through [`increase_total_supply`]) in the
-//! same transaction.
+//! upgrade), burns panic with
+//! [`crate::fungible::FungibleTokenError::MathOverflow`] once they exceed what
+//! was minted after the upgrade, and a `Capped` token can mint past its cap.
+//! Such an upgrade has to seed the counter with the circulating supply (e.g.
+//! through [`increase_total_supply`]) in the same transaction.
 
 pub mod storage;
 

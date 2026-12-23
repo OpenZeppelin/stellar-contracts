@@ -819,3 +819,52 @@ fn self_admin_through_host_rejects_nested_ready_operation() {
     assert_eq!(client.get_operation_state(&revoke_id), OperationState::Done);
     assert!(client.has_role(&proposer, &proposer_role).is_none());
 }
+
+#[test]
+fn external_admin_hands_over_to_timelock() {
+    let e = Env::default();
+
+    let proposer = Address::generate(&e);
+    let admin = Address::generate(&e);
+
+    let timelock = e.register(
+        TimelockController,
+        (10u32, vec![&e, proposer.clone()], Vec::<Address>::new(&e), Some(admin.clone())),
+    );
+    let client = TimelockControllerClient::new(&e, &timelock);
+
+    let schedule = |op: &Operation| {
+        e.mock_all_auths();
+        client.schedule(op, &10, &proposer)
+    };
+    // The timelock's own approval of `op`, checked by the real `__check_auth`
+    let approve = |op: &Operation, nonce: i64| {
+        [self_admin_entry(&e, &timelock, nonce, 1, self_admin_call(&e, op, &[]))]
+    };
+
+    e.mock_all_auths();
+    client.transfer_admin_role(&timelock, &(e.ledger().sequence() + 100));
+
+    let accept = operation(&e, &timelock, Symbol::new(&e, "accept_admin_transfer"), &Vec::new(&e));
+    let accept_id = schedule(&accept);
+
+    // The transfer can't be accepted before the delay passes
+    assert!(client.set_auths(&approve(&accept, 1)).try_accept_admin_transfer().is_err());
+    assert_eq!(client.get_admin(), Some(admin.clone()));
+
+    e.ledger().with_mut(|li| li.sequence_number += 10);
+
+    client.set_auths(&approve(&accept, 2)).accept_admin_transfer();
+    assert_eq!(client.get_operation_state(&accept_id), OperationState::Done);
+    assert_eq!(client.get_admin(), Some(timelock.clone()));
+
+    // The timelock can now change its own configuration
+    let delay_args: Vec<Val> = vec![&e, 42u32.into_val(&e), proposer.into_val(&e)];
+    let delay = operation(&e, &timelock, Symbol::new(&e, "update_delay"), &delay_args);
+    let delay_id = schedule(&delay);
+    e.ledger().with_mut(|li| li.sequence_number += 10);
+
+    client.set_auths(&approve(&delay, 3)).update_delay(&42, &proposer);
+    assert_eq!(client.get_operation_state(&delay_id), OperationState::Done);
+    assert_eq!(client.get_min_delay(), 42);
+}

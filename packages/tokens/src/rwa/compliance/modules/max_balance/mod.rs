@@ -18,6 +18,13 @@
 //! [`storage::mark_preset_completed`]. Subsequent preset calls panic with
 //! [`crate::rwa::compliance::modules::ComplianceModuleError::PresetAlreadyCompleted`].
 //!
+//! The module does not see balance changes that happen before it is registered.
+//! The token should therefore stay paused from the first preset until the
+//! module is registered on all of its hooks, with no forced transfers,
+//! recoveries or burns in between, since these work while the token is paused.
+//! The preset phase should be finalized only after that, because the tracked
+//! balances cannot be corrected afterwards.
+//!
 //! [trex-src]: https://github.com/TokenySolutions/T-REX/blob/main/contracts/compliance/modular/modules/MaxBalanceModule.sol
 
 pub mod storage;
@@ -54,6 +61,12 @@ use crate::rwa::compliance::modules::ComplianceModule;
 /// Privileged (forced and recovery) transfers are exempt from the cap but
 /// still update the books.
 ///
+/// The balances are keyed by the identity address the bound registry
+/// returns. Rebinding to a registry that maps a holder's wallet to a
+/// different identity leaves that identity at zero, so transfers and burns
+/// out of the wallet fail until the module is replaced; see
+/// [`crate::rwa::compliance::modules::storage::set_irs_address`].
+///
 /// For migration scenarios, the trait exposes preset functions
 /// ([`MaxBalance::preset_id_balance`],
 /// [`MaxBalance::batch_preset_id_balances`],
@@ -65,6 +78,10 @@ use crate::rwa::compliance::modules::ComplianceModule;
 #[contracttrait]
 pub trait MaxBalance: ComplianceModule {
     /// Configures the Identity Registry Storage contract for `token`.
+    ///
+    /// Must be the registry that the token's identity verifier reads, and
+    /// must be updated when that registry changes, see
+    /// [`crate::rwa::compliance::modules::storage::set_irs_address`].
     ///
     /// # Arguments
     ///

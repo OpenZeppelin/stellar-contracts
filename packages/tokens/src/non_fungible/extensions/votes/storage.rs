@@ -12,7 +12,8 @@ use crate::non_fungible::{
 ///
 /// See the "Checkpoint Storage and Transaction Footprints" section of
 /// [`stellar_governance::votes`] for how transfers by other accounts can make
-/// prepared transactions fail.
+/// prepared transactions fail. Its "Adding Votes to a Deployed Token" and
+/// "Upgrading from v0.8.x" sections cover upgrades.
 pub struct NonFungibleVotes;
 
 impl ContractOverrides for NonFungibleVotes {

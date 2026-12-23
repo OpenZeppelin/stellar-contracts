@@ -3,16 +3,16 @@ extern crate std;
 use std::vec::Vec as StdVec;
 
 use soroban_sdk::{
-    contract, contractimpl,
+    contract, contractimpl, contracttype,
     testutils::{storage::Persistent as _, Address as _, Events, Ledger},
     Address, Env,
 };
 
 use crate::votes::{
     delegate, get_checkpoint, get_delegate, get_total_supply, get_total_supply_at_checkpoint,
-    get_votes, get_votes_at_checkpoint, get_voting_units, num_checkpoints, transfer_voting_units,
-    CheckpointType, VotesStorageKey, CHECKPOINTS_PER_CHUNK, VOTES_EXTEND_AMOUNT,
-    VOTES_TTL_THRESHOLD,
+    get_votes, get_votes_at_checkpoint, get_voting_units, migrate_checkpoint_chunk,
+    num_checkpoints, transfer_voting_units, Checkpoint, CheckpointType, VotesStorageKey,
+    CHECKPOINTS_PER_CHUNK, VOTES_EXTEND_AMOUNT, VOTES_TTL_THRESHOLD,
 };
 
 #[contract]
@@ -1072,4 +1072,223 @@ fn transferring_a_full_balance_writes_as_many_bytes_as_a_partial_one() {
     };
 
     assert_eq!(write_bytes(100), write_bytes(101));
+}
+
+// ################## MIGRATION FROM v0.8.x ##################
+
+/// The storage keys of the v0.8.x votes module, spelled as in v0.8.x.
+#[allow(dead_code)]
+#[contracttype]
+enum V08VotesStorageKey {
+    Delegatee(Address),
+    NumCheckpoints(Address),
+    DelegateCheckpoint(Address, u32),
+    NumTotalSupplyCheckpoints,
+    TotalSupplyCheckpoint(u32),
+    VotingUnits(Address),
+}
+
+/// The ledger and votes of checkpoint `i` in the legacy histories.
+fn legacy_checkpoint(i: u32) -> Checkpoint {
+    Checkpoint { ledger: 10 * (i + 1), votes: u128::from(i) * 7 + 1 }
+}
+
+/// The votes recorded at `ledger` in a legacy history of `count` checkpoints.
+fn legacy_votes_at(count: u32, ledger: u32) -> u128 {
+    (0..count).map(legacy_checkpoint).rfind(|cp| cp.ledger <= ledger).map_or(0, |cp| cp.votes)
+}
+
+/// Writes a history of `count` checkpoints the way v0.8.x stored it, for
+/// `account` and for the total supply.
+fn write_legacy_history(e: &Env, account: &Address, count: u32) {
+    let persistent = e.storage().persistent();
+    for i in 0..count {
+        persistent.set(
+            &V08VotesStorageKey::DelegateCheckpoint(account.clone(), i),
+            &legacy_checkpoint(i),
+        );
+        persistent.set(&V08VotesStorageKey::TotalSupplyCheckpoint(i), &legacy_checkpoint(i));
+    }
+    persistent.set(&V08VotesStorageKey::NumCheckpoints(account.clone()), &count);
+    e.storage().instance().set(&V08VotesStorageKey::NumTotalSupplyCheckpoints, &count);
+    let last = legacy_checkpoint(count - 1).votes;
+    persistent.set(&V08VotesStorageKey::Delegatee(account.clone()), account);
+    persistent.set(&V08VotesStorageKey::VotingUnits(account.clone()), &last);
+}
+
+fn migrate_all(e: &Env, account: &Address, count: u32) {
+    for chunk_index in (0..=(count - 1) / CHECKPOINTS_PER_CHUNK).rev() {
+        migrate_checkpoint_chunk(e, &CheckpointType::TotalSupply, chunk_index);
+        migrate_checkpoint_chunk(e, &CheckpointType::Account(account.clone()), chunk_index);
+    }
+}
+
+#[test]
+fn migration_preserves_every_lookup() {
+    for count in [1, 9, 10, 11, 25, 30] {
+        let (e, contract_address) = setup_env();
+        let alice = Address::generate(&e);
+        e.ledger().set_sequence_number(10 * (count + 2));
+        e.as_contract(&contract_address, || {
+            write_legacy_history(&e, &alice, count);
+            migrate_all(&e, &alice, count);
+
+            let last = legacy_checkpoint(count - 1).votes;
+            assert_eq!(num_checkpoints(&e, &alice), count);
+            assert_eq!(get_votes(&e, &alice), last);
+            assert_eq!(get_total_supply(&e), last);
+            for i in 0..count {
+                assert_eq!(
+                    get_checkpoint(&e, &CheckpointType::Account(alice.clone()), i),
+                    legacy_checkpoint(i)
+                );
+                assert_eq!(
+                    get_checkpoint(&e, &CheckpointType::TotalSupply, i),
+                    legacy_checkpoint(i)
+                );
+            }
+            for ledger in 0..10 * (count + 1) {
+                let expected = legacy_votes_at(count, ledger);
+                assert_eq!(get_votes_at_checkpoint(&e, &alice, ledger), expected);
+                assert_eq!(get_total_supply_at_checkpoint(&e, ledger), expected);
+            }
+        });
+    }
+}
+
+#[test]
+fn migrated_histories_keep_growing() {
+    // A full last chunk (a new chunk is started) and a partial one
+    for count in [20, 25] {
+        let (e, contract_address) = setup_env();
+        let alice = Address::generate(&e);
+        let bob = Address::generate(&e);
+        e.ledger().set_sequence_number(10 * (count + 2));
+        e.as_contract(&contract_address, || {
+            write_legacy_history(&e, &alice, count);
+            migrate_all(&e, &alice, count);
+
+            let last = legacy_checkpoint(count - 1).votes;
+            transfer_voting_units(&e, None, Some(&alice), 5);
+            transfer_voting_units(&e, Some(&alice), Some(&bob), 2);
+
+            assert_eq!(num_checkpoints(&e, &alice), count + 1);
+            assert_eq!(get_votes(&e, &alice), last + 3);
+            assert_eq!(get_total_supply(&e), last + 5);
+            assert_eq!(get_voting_units(&e, &alice), last + 3);
+            assert_eq!(get_voting_units(&e, &bob), 2);
+
+            e.ledger().set_sequence_number(e.ledger().sequence() + 1);
+            let ledger = 10 * count;
+            assert_eq!(get_votes_at_checkpoint(&e, &alice, ledger), last);
+            assert_eq!(
+                get_votes_at_checkpoint(&e, &alice, ledger - 10),
+                legacy_votes_at(count, ledger - 10)
+            );
+        });
+    }
+}
+
+#[test]
+fn migrating_a_chunk_again_does_nothing() {
+    let (e, contract_address) = setup_env();
+    let alice = Address::generate(&e);
+    let count = 15;
+    e.ledger().set_sequence_number(10 * (count + 2));
+    e.as_contract(&contract_address, || {
+        write_legacy_history(&e, &alice, count);
+        migrate_all(&e, &alice, count);
+
+        // A checkpoint added after the migration is kept
+        transfer_voting_units(&e, None, Some(&alice), 5);
+        migrate_all(&e, &alice, count);
+
+        let last = legacy_checkpoint(count - 1).votes;
+        assert_eq!(num_checkpoints(&e, &alice), count + 1);
+        assert_eq!(get_votes(&e, &alice), last + 5);
+        assert_eq!(get_total_supply(&e), last + 5);
+    });
+}
+
+#[test]
+fn migrating_the_last_chunks_unblocks_writes_and_current_reads() {
+    let (e, contract_address) = setup_env();
+    let alice = Address::generate(&e);
+    let count = 25;
+    e.ledger().set_sequence_number(10 * (count + 2));
+    e.as_contract(&contract_address, || {
+        write_legacy_history(&e, &alice, count);
+        migrate_checkpoint_chunk(&e, &CheckpointType::TotalSupply, 2);
+        migrate_checkpoint_chunk(&e, &CheckpointType::Account(alice.clone()), 2);
+
+        let last = legacy_checkpoint(count - 1).votes;
+        assert_eq!(get_votes(&e, &alice), last);
+        transfer_voting_units(&e, None, Some(&alice), 5);
+        assert_eq!(get_votes(&e, &alice), last + 5);
+        assert_eq!(get_total_supply(&e), last + 5);
+        // Lookups that end in the last chunk work too
+        assert_eq!(get_votes_at_checkpoint(&e, &alice, 10 * count), last);
+    });
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #4104)")]
+fn historical_lookup_into_an_unmigrated_chunk_fails() {
+    let (e, contract_address) = setup_env();
+    let alice = Address::generate(&e);
+    let count = 25;
+    e.ledger().set_sequence_number(10 * (count + 2));
+    e.as_contract(&contract_address, || {
+        write_legacy_history(&e, &alice, count);
+        migrate_checkpoint_chunk(&e, &CheckpointType::Account(alice.clone()), 2);
+        get_votes_at_checkpoint(&e, &alice, 10);
+    });
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #4104)")]
+fn minting_before_the_total_supply_migration_fails() {
+    let (e, contract_address) = setup_env();
+    let alice = Address::generate(&e);
+    let bob = Address::generate(&e);
+    e.ledger().set_sequence_number(1000);
+    e.as_contract(&contract_address, || {
+        write_legacy_history(&e, &alice, 5);
+        transfer_voting_units(&e, None, Some(&bob), 1);
+    });
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #4104)")]
+fn migrating_a_chunk_past_the_history_fails() {
+    let (e, contract_address) = setup_env();
+    let alice = Address::generate(&e);
+    e.ledger().set_sequence_number(1000);
+    e.as_contract(&contract_address, || {
+        write_legacy_history(&e, &alice, 10);
+        migrate_checkpoint_chunk(&e, &CheckpointType::TotalSupply, 1);
+    });
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #4104)")]
+fn migrating_an_empty_history_fails() {
+    let (e, contract_address) = setup_env();
+    let alice = Address::generate(&e);
+    e.as_contract(&contract_address, || {
+        migrate_checkpoint_chunk(&e, &CheckpointType::Account(alice), 0);
+    });
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #4104)")]
+fn migrating_with_a_missing_legacy_entry_fails() {
+    let (e, contract_address) = setup_env();
+    let alice = Address::generate(&e);
+    e.ledger().set_sequence_number(1000);
+    e.as_contract(&contract_address, || {
+        write_legacy_history(&e, &alice, 5);
+        e.storage().persistent().remove(&V08VotesStorageKey::TotalSupplyCheckpoint(3));
+        migrate_checkpoint_chunk(&e, &CheckpointType::TotalSupply, 0);
+    });
 }

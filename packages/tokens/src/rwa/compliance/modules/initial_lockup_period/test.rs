@@ -456,7 +456,7 @@ fn on_transfer_forced_uses_free_portion_first() {
 }
 
 #[test]
-fn debit_forced_consumes_oldest_first_across_expiry() {
+fn debit_forced_consumes_active_locks_in_stored_order() {
     let e = Env::default();
     let module_id = e.register(TestInitialLockupPeriodContract, ());
     let token = Address::generate(&e);
@@ -464,18 +464,49 @@ fn debit_forced_consumes_oldest_first_across_expiry() {
     let to = Address::generate(&e);
 
     e.as_contract(&module_id, || {
+        set_lockup_period(&e, &token, 1_000);
+        on_created(&e, &from, 50, &token); // releases at t=1000
         set_lockup_period(&e, &token, 100);
         on_created(&e, &from, 50, &token); // releases at t=100
-        e.ledger().with_mut(|li| li.sequence_number = 10);
-        on_created(&e, &from, 50, &token); // releases at t=110
 
-        // Neither lock has released; forced debit still consumes
-        // oldest-first.
+        // Neither lock has released: the first stored one is consumed first,
+        // even though it releases later.
         on_transfer(&e, &from, &to, 100, 70, &TransferKind::Forced, &token);
 
         let details = get_locked_details(&e, &token, &from);
         assert_eq!(details.total_locked, 30);
-        assert_eq!(details.locks, vec![&e, LockedTokens { amount: 30, release_ledger: 110 }]);
+        assert_eq!(details.locks, vec![&e, LockedTokens { amount: 30, release_ledger: 100 }]);
+    });
+}
+
+#[test]
+fn debit_forced_takes_expired_locks_before_active_ones() {
+    let e = Env::default();
+    let module_id = e.register(TestInitialLockupPeriodContract, ());
+    let token = Address::generate(&e);
+    let from = Address::generate(&e);
+    let to = Address::generate(&e);
+
+    e.as_contract(&module_id, || {
+        // Shortening the period between two mints stores the later-releasing
+        // lock ahead of the earlier-releasing one.
+        set_lockup_period(&e, &token, 1_000);
+        on_created(&e, &from, 100, &token); // releases at t=1000
+        set_lockup_period(&e, &token, 100);
+        on_created(&e, &from, 100, &token); // releases at t=100
+
+        // Only the second lock has released: 100 of the 200 is spendable, and
+        // the seizure takes exactly that part.
+        e.ledger().with_mut(|li| li.sequence_number = 200);
+        on_transfer(&e, &from, &to, 200, 100, &TransferKind::Forced, &token);
+
+        let active = vec![&e, LockedTokens { amount: 100, release_ledger: 1_000 }];
+        assert_eq!(get_locked_amount(&e, &token, &from), 100);
+        assert_eq!(get_locked_details(&e, &token, &from).locks, active);
+
+        // A further seizure has only the active lock left to consume.
+        on_transfer(&e, &from, &to, 100, 30, &TransferKind::Forced, &token);
+        assert_eq!(get_locked_amount(&e, &token, &from), 70);
     });
 }
 
