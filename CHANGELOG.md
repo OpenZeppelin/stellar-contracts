@@ -18,7 +18,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
   proposal along with the proposal. New `GovernorError` variants: `TimelockNotSet` (4224),
   `TimelockAlreadySet` (4225) and `UnauthorizedExecutor` (4226)
   ([#1026](https://github.com/OpenZeppelin/stellar-contracts/pull/1026)).
-- `GovernorError::UnauthorizedCanceller` (4227), for a caller that is not allowed to cancel a
+- `GovernorError::UnauthorizedCanceller` (4204), for a caller that is not allowed to cancel a
   proposal
   ([#1026](https://github.com/OpenZeppelin/stellar-contracts/pull/1026)).
 
