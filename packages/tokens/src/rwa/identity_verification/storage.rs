@@ -216,6 +216,11 @@ pub fn set_claim_topics_and_issuers(e: &Env, claim_topics_and_issuers: &Address)
 
 /// Sets the identity registry storage contract of the token.
 ///
+/// Compliance modules that read identity data keep their own registry
+/// binding per token, which this function does not update. Each such module
+/// must be rebound to the new registry, see
+/// [`crate::rwa::compliance::modules::storage::set_irs_address`].
+///
 /// # Arguments
 ///
 /// * `e` - Access to the Soroban environment.

@@ -43,6 +43,20 @@ pub(crate) use storage::{
 /// 1000 USDC goes to the creator. To preserve compatibility across
 /// Non-Fungible and Fungible tokens, `i128` is used instead of `u128` for the
 /// `sale_price`, due to SEP-41.
+///
+/// Burning a token does not remove its token-specific royalty, and that
+/// royalty cannot be changed while the token does not exist. If the same
+/// `token_id` is minted again (for example with
+/// `Self::ContractType::mint_with_id`, see
+/// [`crate::non_fungible::MintWithIdOverrides::mint_with_id`]), the previous
+/// royalty applies to the new token. To reset it, the royalty should be
+/// replaced or removed in the same invocation that mints the token, by calling
+/// `Self::ContractType::set_token_royalty(...)` or
+/// `Self::ContractType::remove_token_royalty(e, token_id)` right after the
+/// mint. A reset in a later transaction leaves a window in which the new owner
+/// can sell the token under the previous royalty. This matches OpenZeppelin
+/// Contracts for Solidity since v5.0, where keeping the royalty supports
+/// wrappers that burn and mint the same `token_id` again.
 #[contracttrait]
 pub trait NonFungibleRoyalties: NonFungibleToken<ContractType: RoyaltySupport> {
     /// Sets the global default royalty information for the entire collection.

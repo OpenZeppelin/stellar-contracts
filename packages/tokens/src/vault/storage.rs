@@ -337,7 +337,9 @@ pub enum VaultStorageKey {
 /// help developers mitigate the risk. The decimals offset (accessible via
 /// [`Vault::get_decimals_offset()`]) corresponds to an offset in the decimal
 /// representation between the underlying asset's decimals and the vault
-/// decimals.
+/// decimals. It is set with [`Vault::set_decimals_offset()`], which accepts it
+/// only while no vault shares exist. Combined with the initial deposit above,
+/// the offset is therefore set before the dead shares are minted.
 ///
 /// The virtual shares and assets do not fully prevent the attack. With the
 /// default offset (0), diluting a single deposit costs the attacker at least
@@ -961,8 +963,21 @@ impl Vault {
     ///
     /// The decimals offset adds extra precision to vault share calculations,
     /// helping to prevent rounding errors and improve the accuracy of
-    /// share-to-asset conversions. This should typically be set once during
-    /// contract initialization and remain immutable thereafter.
+    /// share-to-asset conversions. It can be set only once, and only while no
+    /// vault shares exist, so it is best set in the constructor.
+    ///
+    /// The offset is read on every conversion, and a vault whose offset was
+    /// never set converts with an offset of 0. Setting it while shares exist
+    /// would add `10^offset` virtual shares to the supply at once, cutting the
+    /// value of every existing share and handing that value to later
+    /// depositors. A constructor that mints initial ("dead") shares therefore
+    /// has to call this function before minting them.
+    ///
+    /// The shares are counted through the total supply. On a vault upgraded
+    /// in place from `stellar-tokens` v0.7.x, that supply leaves out the
+    /// pre-upgrade shares until
+    /// [`crate::fungible::total_supply::migrate_total_supply`] runs, so the
+    /// migration has to call that function before this one.
     ///
     /// To enforce a reasonable value that maximizes security and UX at the
     /// same time, this value is bounded to a maximum of 10.
@@ -987,6 +1002,8 @@ impl Vault {
     /// * [`VaultTokenError::VaultMaxDecimalsOffsetExceeded`] - When attempting
     ///   to set the offset to a value higher than the suggested maximum
     ///   allowed.
+    /// * [`VaultTokenError::VaultSharesOutstanding`] - When the total supply of
+    ///   vault shares is not zero.
     ///
     /// # Security Warning
     ///
@@ -995,7 +1012,7 @@ impl Vault {
     /// It is the responsibility of the implementer to establish appropriate
     /// access controls to ensure that only authorized accounts can set the
     /// decimals offset. This function is best used in the constructor of the
-    /// smart contract or combined with the Ownable or Access Control pattern.
+    /// smart contract, before any shares are minted.
     pub fn set_decimals_offset(e: &Env, offset: u32) {
         if offset > MAX_DECIMALS_OFFSET {
             panic_with_error!(e, VaultTokenError::VaultMaxDecimalsOffsetExceeded);
@@ -1003,6 +1020,12 @@ impl Vault {
         // Check if virtual decimals offset is already set
         if e.storage().instance().has(&VaultStorageKey::VirtualDecimalsOffset) {
             panic_with_error!(e, VaultTokenError::VaultVirtualDecimalsOffsetAlreadySet);
+        }
+        // Existing shares would be repriced by the new virtual shares. The
+        // supply is checked rather than the asset balance, because anyone can
+        // transfer assets to the vault and block the setter that way.
+        if Self::total_supply(e) != 0 {
+            panic_with_error!(e, VaultTokenError::VaultSharesOutstanding);
         }
         e.storage().instance().set(&VaultStorageKey::VirtualDecimalsOffset, &offset);
     }

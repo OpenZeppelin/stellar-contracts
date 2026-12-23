@@ -308,9 +308,9 @@ pub fn set_voting_delay(e: &Env, delay: u32) {
 /// proposal would move straight from
 /// [`crate::governor::ProposalState::Pending`] to
 /// [`crate::governor::ProposalState::Defeated`] without ever accepting a vote.
-/// Since this setter is typically reachable only through a passing proposal, or
-/// only from the constructor, such a governor would in practice be beyond
-/// recovery.
+/// If this setter is reachable only from the constructor, or by an admin that
+/// acts only on passed proposals, such a governor would be beyond recovery,
+/// because no new proposal could pass to set a valid period again.
 ///
 /// Any non-zero value is accepted, and it remains the responsibility of the
 /// implementer to ensure that the period is appropriate (e.g., enough time
@@ -372,6 +372,14 @@ pub fn set_token_contract(e: &Env, token_contract: &Address) {
 }
 
 /// Sets the quorum value.
+///
+/// The first quorum should be set in the constructor, together with the
+/// other governor settings. [`crate::governor::Governor::propose`] does not
+/// check that a quorum exists, and a quorum set later applies only to
+/// proposals whose `vote_snapshot` is at or after the ledger of that call. A
+/// proposal created earlier, with its `vote_snapshot` before the first
+/// quorum, panics on every state lookup once voting ends, so it cannot be
+/// queued or executed. It can only be canceled.
 ///
 /// # Arguments
 ///
