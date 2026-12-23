@@ -56,6 +56,14 @@ use crate::fungible::{total_supply::FungibleTotalSupply, FungibleToken};
 /// less than the amount sent, are not supported: the vault mints shares for the
 /// full amount, so the missing part is taken from existing shareholders.
 ///
+/// An issuer of an RWA asset should not partially freeze the vault's balance.
+/// The vault holds one balance for all shareholders, and prices shares on all
+/// of it, frozen part included. Redemptions are then paid at the full price
+/// until the unfrozen part runs out, and later ones fail. If the frozen tokens
+/// are seized, only the shareholders who did not redeem in time bear the loss.
+/// To restrict a vault, its address should be frozen entirely, which blocks
+/// every exit alike.
+///
 /// # Compatibility
 ///
 /// This implementation follows the ERC-4626 standard for tokenized vaults,

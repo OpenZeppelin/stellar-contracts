@@ -4,7 +4,12 @@ use soroban_sdk::{
     auth::{Context, ContractContext},
     contract, contractimpl, symbol_short,
     testutils::{Address as _, BytesN as _, Ledger, MockAuth, MockAuthInvoke},
-    vec, Address, BytesN, Env, IntoVal, Symbol, Vec,
+    vec,
+    xdr::{
+        InvokeContractArgs, ScVal, SorobanAddressCredentials, SorobanAuthorizationEntry,
+        SorobanAuthorizedFunction, SorobanAuthorizedInvocation, SorobanCredentials,
+    },
+    Address, BytesN, Env, IntoVal, Symbol, TryFromVal, Val, Vec,
 };
 use stellar_governance::timelock::{OperationState, TimelockError};
 
@@ -13,6 +18,38 @@ use crate::{OperationMeta, TimelockController, TimelockControllerClient};
 // Helper function to create empty BytesN<32>
 fn empty(e: &Env) -> BytesN<32> {
     BytesN::<32>::from_array(e, &[0u8; 32])
+}
+
+// Helper function to create the timelock's own authorization entry for a
+// scheduled self-administration operation. Unlike mocked auths, it makes the
+// host run the real `__check_auth`.
+fn self_admin_auth(
+    e: &Env,
+    timelock: &Address,
+    fn_name: &str,
+    args: &Vec<Val>,
+    nonce: i64,
+) -> SorobanAuthorizationEntry {
+    let signature: Val =
+        vec![e, OperationMeta { predecessor: empty(e), salt: empty(e), executor: None }]
+            .into_val(e);
+
+    SorobanAuthorizationEntry {
+        credentials: SorobanCredentials::Address(SorobanAddressCredentials {
+            address: timelock.into(),
+            nonce,
+            signature_expiration_ledger: e.ledger().sequence() + 1,
+            signature: ScVal::try_from_val(e, &signature).unwrap(),
+        }),
+        root_invocation: SorobanAuthorizedInvocation {
+            function: SorobanAuthorizedFunction::ContractFn(InvokeContractArgs {
+                contract_address: timelock.into(),
+                function_name: fn_name.try_into().unwrap(),
+                args: args.clone().into(),
+            }),
+            sub_invocations: std::vec![].try_into().unwrap(),
+        },
+    }
 }
 
 // Mock target contract for testing
@@ -370,4 +407,59 @@ fn execute_before_ready() {
         &empty(&e),
         &Some(executor),
     );
+}
+
+#[test]
+fn external_admin_hands_over_to_timelock() {
+    let e = Env::default();
+
+    let proposer = Address::generate(&e);
+    let admin = Address::generate(&e);
+
+    let timelock = e.register(
+        TimelockController,
+        (10u32, vec![&e, proposer.clone()], Vec::<Address>::new(&e), Some(admin.clone())),
+    );
+    let client = TimelockControllerClient::new(&e, &timelock);
+
+    let schedule = |fn_name: &str, args: &Vec<Val>| {
+        e.mock_all_auths();
+        client.schedule(
+            &timelock,
+            &Symbol::new(&e, fn_name),
+            args,
+            &empty(&e),
+            &empty(&e),
+            &10,
+            &proposer,
+        )
+    };
+
+    e.mock_all_auths();
+    client.transfer_admin_role(&timelock, &(e.ledger().sequence() + 100));
+
+    let accept_args = Vec::<Val>::new(&e);
+    let accept_id = schedule("accept_admin_transfer", &accept_args);
+
+    // The transfer can't be accepted before the delay passes
+    let entry = self_admin_auth(&e, &timelock, "accept_admin_transfer", &accept_args, 1);
+    assert!(client.set_auths(&[entry]).try_accept_admin_transfer().is_err());
+    assert_eq!(client.get_admin(), Some(admin.clone()));
+
+    e.ledger().with_mut(|li| li.sequence_number += 10);
+
+    let entry = self_admin_auth(&e, &timelock, "accept_admin_transfer", &accept_args, 2);
+    client.set_auths(&[entry]).accept_admin_transfer();
+    assert_eq!(client.get_operation_state(&accept_id), OperationState::Done);
+    assert_eq!(client.get_admin(), Some(timelock.clone()));
+
+    // The timelock can now change its own configuration
+    let delay_args: Vec<Val> = vec![&e, 42u32.into_val(&e), proposer.into_val(&e)];
+    let delay_id = schedule("update_delay", &delay_args);
+    e.ledger().with_mut(|li| li.sequence_number += 10);
+
+    let entry = self_admin_auth(&e, &timelock, "update_delay", &delay_args, 3);
+    client.set_auths(&[entry]).update_delay(&42, &proposer);
+    assert_eq!(client.get_operation_state(&delay_id), OperationState::Done);
+    assert_eq!(client.get_min_delay(), 42);
 }

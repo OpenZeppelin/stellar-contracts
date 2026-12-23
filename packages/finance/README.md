@@ -28,7 +28,7 @@ The `vesting` module implements a trustless vesting contract. A SEP-41 token sen
 
 - **Receiver**: the `Ownable` owner of the vesting contract. Ownership can be transferred in two steps; the examples disable renouncing.
 - **Release**: `release(token)` is permissionless and always pays the current owner.
-- **Supported tokens**: every Stellar Asset Contract and standard SEP-41 token. Not supported: tokens that take more than the sent amount from the sender (a fee charged on top), and tokens whose balances can be moved through more than one contract address. See "Token behavior" in the `vesting` module docs.
+- **Supported tokens**: every Stellar Asset Contract and standard SEP-41 token. Not supported: tokens that take more than the sent amount from the sender (a fee charged on top), and tokens whose balances can be moved through more than one contract address. Not recommended: tokens that deduct a fixed, minimum or rounded-up fee from each transfer, since anyone can multiply that fee by releasing often. See "Token behavior" in the `vesting` module docs.
 - **Custom schedules**: overriding the single `vesting_curve` method of the `VestingCurve` trait; the library still applies the cliff, the end, and the bounds checks.
 
 #### How a vesting contract works
