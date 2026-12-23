@@ -36,7 +36,10 @@ pub struct ComplianceConfig {
     /// `authorized()` view. Requires the underlying token to be a Stellar
     /// Asset Contract — `authorized` is not part of SEP-41, and enabling
     /// this flag over a non-SAC underlying makes every gated operation trap
-    /// (see [`check_sac`]).
+    /// (see [`check_sac`]). The permissioned profile accepts it as an
+    /// eligibility gate, an effective one only over a credit asset whose
+    /// issuer sets `AUTH_REQUIRED`, which no setter checks
+    /// (`docs/compliance.md#permissioned-profile`).
     pub sac_passthrough: bool,
 }
 
@@ -836,6 +839,12 @@ pub fn recover_approval_args(
 
 /// Returns whether `config` keeps an eligibility gate: an external policy or
 /// the SAC `authorized()` passthrough.
+///
+/// The passthrough is an effective gate only over a credit asset whose issuer
+/// sets `AUTH_REQUIRED`, never over native XLM, where `authorized()` approves
+/// every address. Since an issuer without `AUTH_IMMUTABLE` can clear the flag
+/// at any time, this function does not check it and the requirement rests with
+/// the deployer (`docs/compliance.md#permissioned-profile`).
 fn has_eligibility_gate(config: &ComplianceConfig) -> bool {
     config.policy.is_some() || config.sac_passthrough
 }
