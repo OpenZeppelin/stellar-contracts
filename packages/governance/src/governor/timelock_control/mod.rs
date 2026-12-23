@@ -68,12 +68,12 @@
 //!   its inputs are public once the proposal exists). The governor's `queue`
 //!   then fails, and the proposal can never be queued.
 //! - Another proposer can also schedule the same call to the governor's
-//!   `execute` under a different salt, while the vote is still running, and let
-//!   its delay pass early. Once the proposal is `Queued`, that operation
-//!   executes it immediately: the call comes from the timelock and the proposal
-//!   is `Queued`, so the governor's [`execute`] accepts it. The proposal still
-//!   had to pass the vote, but it skips the delay that lets token holders react
-//!   before it takes effect.
+//!   `execute` as a separate operation (under a different salt, for example),
+//!   while the vote is still running, and let its delay pass early. Once the
+//!   proposal is `Queued`, that operation executes it immediately: the call
+//!   comes from the timelock and the proposal is `Queued`, so the governor's
+//!   [`execute`] accepts it. The proposal still had to pass the vote, but it
+//!   skips the delay that lets token holders react before it takes effect.
 //! - If the timelock allows any address other than the governor to call
 //!   `cancel`, the timelock and governor states can drift apart, and they're no
 //!   longer guaranteed to stay in sync. An operation cancelled directly in the

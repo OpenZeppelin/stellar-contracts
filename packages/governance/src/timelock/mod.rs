@@ -10,7 +10,8 @@
 //!
 //! # Core Concepts
 //!
-//! - **Operations**: Actions to be executed on target contracts
+//! - **Operations**: Calls to be executed on target contracts, with the deeper
+//!   calls each may authorize as the timelock (see [`Operation`])
 //! - **Scheduling**: Proposing an operation with a delay period
 //! - **Execution**: Running the operation after the delay has passed
 //! - **Cancellation**: Removing a scheduled operation before execution
@@ -34,7 +35,10 @@
 //! A proposer schedules an operation that targets the timelock itself, and
 //! once it is ready, the admin function is called directly. The contract's
 //! `__check_auth` accepts that call only for a ready operation (see
-//! [`set_execute_operation`] and `examples/timelock-controller`).
+//! [`set_execute_operation`] and `examples/timelock-controller`). Such an
+//! operation is scheduled with an empty `auth_entries`, and its
+//! `__check_auth` must approve nothing else (see the security warning on
+//! [`Timelock`]).
 //!
 //! This does not work when the timelock is used with a governor through
 //! [`crate::governor::timelock_control`]. There the governor must be the only
@@ -47,6 +51,45 @@
 //! back into the timelock is rejected as re-entry. In that setup, keeping an
 //! external admin (e.g. a multisig) is recommended if the timelock's
 //! configuration may need to change later.
+//!
+//! # Upgrading a Deployed Timelock
+//!
+//! An operation is found by its ID, which is a hash of the whole [`Operation`]
+//! (see [`hash_operation`]). Earlier versions of this module had no
+//! `auth_entries` and hashed the fields one by one instead. A timelock upgraded
+//! from such a version still reads its stored operations, but it computes a
+//! different ID for the same call, so an operation scheduled before the
+//! upgrade can no longer be executed. A standalone timelock can still cancel it
+//! by its ID. A governor using the timelock through
+//! [`crate::governor::timelock_control`] cannot: it cancels by recomputing the
+//! ID with the new hash, which matches no pending operation, so its `cancel`
+//! fails. A proposal still `Queued` at the upgrade can then be neither executed
+//! nor cancelled.
+//!
+//! The `OperationScheduled` and `OperationExecuted` events now carry
+//! `auth_entries`, and `schedule`, `execute` and `hash_operation` take an
+//! [`Operation`]. Off-chain clients that read or call these need updating, and
+//! so does a governor that uses the timelock: one built on an earlier version
+//! calls these functions with the old arguments, so its `queue` and `cancel`
+//! fail against the upgraded timelock. The governor and the timelock must be
+//! upgraded together.
+//!
+//! Before upgrading, every pending operation must be executed or cancelled.
+//!
+//! On a standalone timelock, whatever still has to run is scheduled again after
+//! the upgrade. An operation that is scheduled again gets a new ID. Operations
+//! linked by `predecessor` therefore have to be scheduled again in dependency
+//! order, each with the new ID of its predecessor. An operation that names the
+//! old ID of a cancelled predecessor can never be executed. A predecessor
+//! executed before the upgrade stays done under its old ID, so that ID can
+//! still be used.
+//!
+//! With a governor, every `Queued` proposal must be executed or cancelled
+//! through the governor. It should be executed where possible, because a
+//! cancelled proposal can't be queued again and its vote is lost. If its calls
+//! are still wanted, they have to be proposed and voted on again. Before the
+//! upgrade, that also takes a different description, because the governor
+//! rejects a proposal with the same actions and description as an existing one.
 //!
 //! # Examples
 //!
@@ -63,7 +106,8 @@ mod storage;
 mod test;
 
 use soroban_sdk::{
-    contracterror, contractevent, contracttrait, Address, BytesN, Env, Symbol, Val, Vec,
+    auth::InvokerContractAuthEntry, contracterror, contractevent, contracttrait, Address, BytesN,
+    Env, Symbol, Val, Vec,
 };
 
 pub use crate::timelock::storage::{
@@ -90,6 +134,23 @@ pub use crate::timelock::storage::{
 /// - [`Timelock::execute`]
 /// - [`Timelock::cancel`]
 /// - [`Timelock::update_delay`]
+///
+/// # Security Warning
+///
+/// The timelock's address can authorize a call by making it directly, through
+/// the [`Operation::auth_entries`] of an executed operation, or through its own
+/// `__check_auth` if the contract implements one (is a custom account), as
+/// `examples/timelock-controller` does for self-administration. Such a
+/// `__check_auth` must approve only calls to the timelock contract itself
+/// that match a scheduled operation that is ready, and must reject every other
+/// call. If it approved anything else, for example a token transfer from the
+/// timelock, whoever satisfies it could move the timelock's assets or act as
+/// the timelock without waiting for the delay. It must also accept exactly one
+/// call per authorization entry: the host passes every call listed in the
+/// entry, including nested calls that are never made, and an operation approved
+/// for such a call would be marked as executed without running. Deeper calls of
+/// an operation are authorized through [`Operation::auth_entries`], never by
+/// widening `__check_auth`.
 #[contracttrait]
 pub trait Timelock {
     /// Returns the minimum delay in ledgers required for operations.
@@ -106,25 +167,13 @@ pub trait Timelock {
         storage::get_min_delay(e)
     }
 
-    /// Computes the unique identifier for an operation from its parameters.
+    /// Computes the unique identifier of an operation (see [`hash_operation`]).
     ///
     /// # Arguments
     ///
     /// * `e` - Access to the Soroban environment.
-    /// * `target` - The target contract address.
-    /// * `function` - The function name to invoke.
-    /// * `args` - The arguments to pass to the function.
-    /// * `predecessor` - The predecessor operation ID.
-    /// * `salt` - The salt for uniqueness.
-    fn hash_operation(
-        e: &Env,
-        target: Address,
-        function: Symbol,
-        args: Vec<Val>,
-        predecessor: BytesN<32>,
-        salt: BytesN<32>,
-    ) -> BytesN<32> {
-        let operation = Operation { target, function, args, predecessor, salt };
+    /// * `operation` - The operation to hash.
+    fn hash_operation(e: &Env, operation: Operation) -> BytesN<32> {
         storage::hash_operation(e, &operation)
     }
 
@@ -154,13 +203,10 @@ pub trait Timelock {
     /// # Arguments
     ///
     /// * `e` - Access to the Soroban environment.
-    /// * `target` - The target contract address.
-    /// * `function` - The function name to invoke on the target.
-    /// * `args` - The arguments to pass to the function.
-    /// * `predecessor` - The predecessor operation ID. Use
-    ///   `BytesN::<32>::from_array(e, &[0u8; 32])` for no predecessor.
-    /// * `salt` - A salt value for uniqueness. Allows scheduling the same
-    ///   operation multiple times with different IDs.
+    /// * `operation` - The operation to schedule. Its `predecessor` is
+    ///   `BytesN::<32>::from_array(e, &[0u8; 32])` for no predecessor, and its
+    ///   `salt` allows scheduling the same call multiple times with different
+    ///   IDs.
     /// * `delay` - The delay in ledgers before the operation can be executed.
     /// * `proposer` - The address proposing the operation.
     ///
@@ -176,45 +222,26 @@ pub trait Timelock {
     /// # Events
     ///
     /// * topics - `["operation_scheduled", id: BytesN<32>, target: Address]`
-    /// * data - `[function: Symbol, args: Vec<Val>, predecessor: BytesN<32>,
-    ///   salt: BytesN<32>, delay: u32]`
+    /// * data - `[function: Symbol, args: Vec<Val>, auth_entries:
+    ///   Vec<InvokerContractAuthEntry>, predecessor: BytesN<32>, salt:
+    ///   BytesN<32>, delay: u32]`
     ///
     /// # Notes
     ///
     /// * Authorization for `proposer` is required.
-    /// * The implementer must verify that `proposer` has the appropriate role,
-    ///   construct an [`Operation`], and call [`schedule_operation`].
+    /// * The implementer must verify that `proposer` has the appropriate role
+    ///   and call [`schedule_operation`].
     ///
     /// # Example
     ///
     /// ```ignore
-    /// fn schedule(
-    ///     e: &Env,
-    ///     target: Address,
-    ///     function: Symbol,
-    ///     args: Vec<Val>,
-    ///     predecessor: BytesN<32>,
-    ///     salt: BytesN<32>,
-    ///     delay: u32,
-    ///     proposer: Address,
-    /// ) -> BytesN<32> {
+    /// fn schedule(e: &Env, operation: Operation, delay: u32, proposer: Address) -> BytesN<32> {
     ///     proposer.require_auth();
     ///     ensure_role(e, &PROPOSER_ROLE, &proposer);
-    ///     let operation = Operation { target, function, args, predecessor, salt };
     ///     schedule_operation(e, &operation, delay)
     /// }
     /// ```
-    #[allow(clippy::too_many_arguments)]
-    fn schedule(
-        e: &Env,
-        target: Address,
-        function: Symbol,
-        args: Vec<Val>,
-        predecessor: BytesN<32>,
-        salt: BytesN<32>,
-        delay: u32,
-        proposer: Address,
-    ) -> BytesN<32>;
+    fn schedule(e: &Env, operation: Operation, delay: u32, proposer: Address) -> BytesN<32>;
 
     /// Executes a scheduled operation that is ready and returns the result of
     /// the target contract invocation.
@@ -222,11 +249,7 @@ pub trait Timelock {
     /// # Arguments
     ///
     /// * `e` - Access to the Soroban environment.
-    /// * `target` - The target contract address.
-    /// * `function` - The function name to invoke on the target.
-    /// * `args` - The arguments to pass to the function.
-    /// * `predecessor` - The predecessor operation ID.
-    /// * `salt` - The salt value used when scheduling.
+    /// * `operation` - The operation to execute, exactly as it was scheduled.
     /// * `executor` - The address executing the operation, or `None` if open
     ///   execution is allowed.
     ///
@@ -240,45 +263,28 @@ pub trait Timelock {
     /// # Events
     ///
     /// * topics - `["operation_executed", id: BytesN<32>, target: Address]`
-    /// * data - `[function: Symbol, args: Vec<Val>, predecessor: BytesN<32>,
-    ///   salt: BytesN<32>]`
+    /// * data - `[function: Symbol, args: Vec<Val>, auth_entries:
+    ///   Vec<InvokerContractAuthEntry>, predecessor: BytesN<32>, salt:
+    ///   BytesN<32>]`
     ///
     /// # Notes
     ///
     /// * Authorization for `executor` is optional (open execution is allowed
     ///   when `executor` is `None`).
-    /// * The implementer must construct an [`Operation`] and call
-    ///   [`execute_operation`].
+    /// * The implementer must call [`execute_operation`].
     ///
     /// # Example
     ///
     /// ```ignore
-    /// fn execute(
-    ///     e: &Env,
-    ///     target: Address,
-    ///     function: Symbol,
-    ///     args: Vec<Val>,
-    ///     predecessor: BytesN<32>,
-    ///     salt: BytesN<32>,
-    ///     executor: Option<Address>,
-    /// ) -> Val {
+    /// fn execute(e: &Env, operation: Operation, executor: Option<Address>) -> Val {
     ///     if let Some(ref exec) = executor {
     ///         exec.require_auth();
     ///         ensure_role(e, &EXECUTOR_ROLE, exec);
     ///     }
-    ///     let operation = Operation { target, function, args, predecessor, salt };
     ///     execute_operation(e, &operation)
     /// }
     /// ```
-    fn execute(
-        e: &Env,
-        target: Address,
-        function: Symbol,
-        args: Vec<Val>,
-        predecessor: BytesN<32>,
-        salt: BytesN<32>,
-        executor: Option<Address>,
-    ) -> Val;
+    fn execute(e: &Env, operation: Operation, executor: Option<Address>) -> Val;
 
     /// Cancels a pending operation.
     ///
@@ -290,10 +296,9 @@ pub trait Timelock {
     ///
     /// # Errors
     ///
-    /// * [`TimelockError::OperationNotScheduled`] - If the operation has not
-    ///   been scheduled.
     /// * [`TimelockError::InvalidOperationState`] - If the operation is not in
-    ///   a pending state.
+    ///   a pending state (it was never scheduled, or it was already executed or
+    ///   cancelled).
     ///
     /// # Events
     ///
@@ -400,7 +405,7 @@ pub fn emit_min_delay_changed(e: &Env, old_delay: u32, new_delay: u32) {
 
 /// Event emitted when an operation is scheduled.
 #[contractevent]
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Eq, PartialEq)]
 pub struct OperationScheduled {
     #[topic]
     pub id: BytesN<32>,
@@ -408,9 +413,27 @@ pub struct OperationScheduled {
     pub target: Address,
     pub function: Symbol,
     pub args: Vec<Val>,
+    pub auth_entries: Vec<InvokerContractAuthEntry>,
     pub predecessor: BytesN<32>,
     pub salt: BytesN<32>,
     pub delay: u32,
+}
+
+// `InvokerContractAuthEntry` does not implement `Debug`, so `Debug` can't be
+// derived. Only the number of auth entries is shown.
+impl core::fmt::Debug for OperationScheduled {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("OperationScheduled")
+            .field("id", &self.id)
+            .field("target", &self.target)
+            .field("function", &self.function)
+            .field("args", &self.args)
+            .field("auth_entries", &self.auth_entries.len())
+            .field("predecessor", &self.predecessor)
+            .field("salt", &self.salt)
+            .field("delay", &self.delay)
+            .finish()
+    }
 }
 
 /// Emits an event when an operation is scheduled.
@@ -419,30 +442,17 @@ pub struct OperationScheduled {
 ///
 /// * `e` - Access to Soroban environment.
 /// * `id` - The unique identifier of the operation.
-/// * `target` - The target contract address.
-/// * `function` - The function name to invoke.
-/// * `args` - The arguments to pass to the function.
-/// * `predecessor` - The predecessor operation ID.
-/// * `salt` - The salt for uniqueness.
+/// * `operation` - The scheduled operation.
 /// * `delay` - The delay in ledgers.
-#[allow(clippy::too_many_arguments)]
-pub fn emit_operation_scheduled(
-    e: &Env,
-    id: &BytesN<32>,
-    target: &Address,
-    function: &Symbol,
-    args: &Vec<Val>,
-    predecessor: &BytesN<32>,
-    salt: &BytesN<32>,
-    delay: u32,
-) {
+pub fn emit_operation_scheduled(e: &Env, id: &BytesN<32>, operation: &Operation, delay: u32) {
     OperationScheduled {
         id: id.clone(),
-        target: target.clone(),
-        function: function.clone(),
-        args: args.clone(),
-        predecessor: predecessor.clone(),
-        salt: salt.clone(),
+        target: operation.target.clone(),
+        function: operation.function.clone(),
+        args: operation.args.clone(),
+        auth_entries: operation.auth_entries.clone(),
+        predecessor: operation.predecessor.clone(),
+        salt: operation.salt.clone(),
         delay,
     }
     .publish(e);
@@ -450,7 +460,7 @@ pub fn emit_operation_scheduled(
 
 /// Event emitted when an operation is executed.
 #[contractevent]
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Eq, PartialEq)]
 pub struct OperationExecuted {
     #[topic]
     pub id: BytesN<32>,
@@ -458,8 +468,25 @@ pub struct OperationExecuted {
     pub target: Address,
     pub function: Symbol,
     pub args: Vec<Val>,
+    pub auth_entries: Vec<InvokerContractAuthEntry>,
     pub predecessor: BytesN<32>,
     pub salt: BytesN<32>,
+}
+
+// `InvokerContractAuthEntry` does not implement `Debug`, so `Debug` can't be
+// derived. Only the number of auth entries is shown.
+impl core::fmt::Debug for OperationExecuted {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("OperationExecuted")
+            .field("id", &self.id)
+            .field("target", &self.target)
+            .field("function", &self.function)
+            .field("args", &self.args)
+            .field("auth_entries", &self.auth_entries.len())
+            .field("predecessor", &self.predecessor)
+            .field("salt", &self.salt)
+            .finish()
+    }
 }
 
 /// Emits an event when an operation is executed.
@@ -468,27 +495,16 @@ pub struct OperationExecuted {
 ///
 /// * `e` - Access to Soroban environment.
 /// * `id` - The unique identifier of the operation.
-/// * `target` - The target contract address.
-/// * `function` - The function name to invoke.
-/// * `args` - The arguments to pass to the function.
-/// * `predecessor` - The predecessor operation ID.
-/// * `salt` - The salt for uniqueness.
-pub fn emit_operation_executed(
-    e: &Env,
-    id: &BytesN<32>,
-    target: &Address,
-    function: &Symbol,
-    args: &Vec<Val>,
-    predecessor: &BytesN<32>,
-    salt: &BytesN<32>,
-) {
+/// * `operation` - The executed operation.
+pub fn emit_operation_executed(e: &Env, id: &BytesN<32>, operation: &Operation) {
     OperationExecuted {
         id: id.clone(),
-        target: target.clone(),
-        function: function.clone(),
-        args: args.clone(),
-        predecessor: predecessor.clone(),
-        salt: salt.clone(),
+        target: operation.target.clone(),
+        function: operation.function.clone(),
+        args: operation.args.clone(),
+        auth_entries: operation.auth_entries.clone(),
+        predecessor: operation.predecessor.clone(),
+        salt: operation.salt.clone(),
     }
     .publish(e);
 }

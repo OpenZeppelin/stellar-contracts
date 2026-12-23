@@ -713,10 +713,13 @@ pub enum ProposalState {
 /// A call made by a proposal.
 ///
 /// When the proposal is executed, the governor calls `target.function(args)`.
-/// The governor's authorization covers that call: if `target` calls
-/// `require_auth` on the governor's address, the check passes. It does not
-/// reach the calls that `target` makes in turn. Those are authorized only by
-/// the entries in `auth_entries`.
+/// In Soroban, a contract automatically approves the calls it makes itself, so
+/// if `target` asks for the governor's approval (calls `require_auth` on the
+/// governor's address), that check passes. But `target` may in turn call other
+/// contracts that also ask for the governor's approval, for example a token
+/// transfer from the governor. The governor did not make those calls, so they
+/// are not approved automatically. `auth_entries` lists them, so that the
+/// governor approves them in advance.
 ///
 /// # Authorizing Deeper Calls
 ///

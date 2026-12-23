@@ -78,7 +78,7 @@ The `timelock` module provides functionality for time-delayed execution of opera
 
 #### Core Concepts
 
-- **Operations**: Actions to be executed on target contracts
+- **Operations**: Calls to be executed on target contracts, with the deeper calls each may authorize as the timelock (`auth_entries`)
 - **Scheduling**: Proposing an operation with a delay period
 - **Execution**: Running the operation after the delay has passed
 - **Cancellation**: Removing a scheduled operation before execution
@@ -87,7 +87,7 @@ The `timelock` module provides functionality for time-delayed execution of opera
 #### Usage Example
 
 ```rust
-use soroban_sdk::{contract, contractimpl, Address, BytesN, Env, Symbol, Val, Vec};
+use soroban_sdk::{contract, contractimpl, BytesN, Env};
 use stellar_governance::timelock::{
     schedule_operation, execute_operation, cancel_operation,
     get_operation_state, set_min_delay, Operation, OperationState,
@@ -102,42 +102,13 @@ impl TimelockController {
         set_min_delay(e, min_delay);
     }
 
-    pub fn schedule(
-        e: &Env,
-        target: Address,
-        function: Symbol,
-        args: Vec<Val>,
-        predecessor: BytesN<32>,
-        salt: BytesN<32>,
-        delay: u32,
-    ) -> BytesN<32> {
+    pub fn schedule(e: &Env, operation: Operation, delay: u32) -> BytesN<32> {
         // Add authorization checks here
-        let operation = Operation {
-            target,
-            function,
-            args,
-            predecessor,
-            salt,
-        };
         schedule_operation(e, &operation, delay)
     }
 
-    pub fn execute(
-        e: &Env,
-        target: Address,
-        function: Symbol,
-        args: Vec<Val>,
-        predecessor: BytesN<32>,
-        salt: BytesN<32>,
-    ) {
+    pub fn execute(e: &Env, operation: Operation) {
         // Add authorization checks here
-        let operation = Operation {
-            target,
-            function,
-            args,
-            predecessor,
-            salt,
-        };
         execute_operation(e, &operation);
     }
 

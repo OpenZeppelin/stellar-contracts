@@ -84,10 +84,11 @@ pub fn set_timelock(e: &Env, timelock: &Address) {
 /// [`crate::governor::queue`]. Then a single timelock operation is scheduled
 /// that calls back into this governor's `execute` with the proposal's
 /// parameters and the timelock's address as `executor`. The operation uses a
-/// zero predecessor and `description_hash` as salt, and is scheduled with
-/// `delay`. Both the timelock and the governor count the delay from the ledger
-/// in which `queue` runs, so the operation becomes ready at the `eta` the
-/// governor emits. The timelock rejects a delay below its minimum delay.
+/// zero predecessor, `description_hash` as salt and no auth entries, and is
+/// scheduled with `delay`. Both the timelock and the governor count the delay
+/// from the ledger in which `queue` runs, so the operation becomes ready at the
+/// `eta` the governor emits. The timelock rejects a delay below its minimum
+/// delay.
 ///
 /// # Arguments
 ///
@@ -145,15 +146,7 @@ pub fn queue(
 
     let proposal_id = governor_storage::queue(e, actions, description_hash, delay, state);
 
-    TimelockClient::new(e, &timelock).schedule(
-        &operation.target,
-        &operation.function,
-        &operation.args,
-        &operation.predecessor,
-        &operation.salt,
-        &delay,
-        &e.current_contract_address(),
-    );
+    TimelockClient::new(e, &timelock).schedule(&operation, &delay, &e.current_contract_address());
 
     proposal_id
 }
@@ -168,9 +161,22 @@ pub fn queue(
 /// [`GovernorSettings::proposals_need_queuing`](crate::governor::GovernorSettings::proposals_need_queuing)
 /// returns; a contract using this helper is expected to return `true` there.
 ///
-/// The authorization check relies on the timelock not authorizing calls to
-/// the governor that it did not make itself. The timelock controller
-/// example only authorizes calls to its own functions.
+/// The authorization check only proves that the timelock approved this call,
+/// not that the call comes from the operation scheduled by [`queue`]. The
+/// timelock can approve a call to the governor in three ways:
+///
+/// - by making it directly, for any scheduled operation that targets the
+///   governor's `execute`;
+/// - through the
+///   [`Operation::auth_entries`](crate::timelock::Operation::auth_entries) of
+///   an operation on another target, which can list the governor's `execute` as
+///   a deeper call;
+/// - through its own `__check_auth`, if it has one. It must approve only calls
+///   to the timelock itself, as in the timelock controller example.
+///
+/// The first two depend on who can schedule operations, so the governor must be
+/// the timelock's only proposer (see "Timelock Roles" in the
+/// [module docs](crate::governor::timelock_control)).
 ///
 /// # Arguments
 ///
@@ -282,13 +288,7 @@ pub fn cancel(e: &Env, actions: Vec<Action>, description_hash: &BytesN<32>) -> B
         let timelock = get_timelock(e);
         let operation = callback_operation(e, &actions, description_hash, &timelock);
         let client = TimelockClient::new(e, &timelock);
-        let operation_id = client.hash_operation(
-            &operation.target,
-            &operation.function,
-            &operation.args,
-            &operation.predecessor,
-            &operation.salt,
-        );
+        let operation_id = client.hash_operation(&operation);
         client.cancel(&operation_id, &e.current_contract_address());
     }
 
@@ -302,6 +302,11 @@ pub fn cancel(e: &Env, actions: Vec<Action>, description_hash: &BytesN<32>) -> B
 ///
 /// [`queue`] schedules this operation and [`cancel`] recomputes its ID from
 /// it, so the two always agree on the operation.
+///
+/// Its `auth_entries` is empty: the timelock's only direct call is the one to
+/// `execute`, which is authorized automatically. The deeper calls of the
+/// proposal are authorized by the governor itself, through each
+/// [`Action::auth_entries`].
 ///
 /// # Arguments
 ///
@@ -319,6 +324,7 @@ fn callback_operation(
         target: e.current_contract_address(),
         function: Symbol::new(e, "execute"),
         args: (actions.clone(), description_hash.clone(), timelock.clone()).into_val(e),
+        auth_entries: Vec::new(e),
         predecessor: BytesN::from_array(e, &[0u8; 32]),
         salt: description_hash.clone(),
     }

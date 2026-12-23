@@ -41,31 +41,13 @@ impl MockTimelock {
 
 #[contractimpl(contracttrait)]
 impl Timelock for MockTimelock {
-    #[allow(clippy::too_many_arguments)]
-    fn schedule(
-        e: &Env,
-        target: Address,
-        function: Symbol,
-        args: Vec<Val>,
-        predecessor: BytesN<32>,
-        salt: BytesN<32>,
-        delay: u32,
-        proposer: Address,
-    ) -> BytesN<32> {
+    fn schedule(e: &Env, operation: Operation, delay: u32, proposer: Address) -> BytesN<32> {
         proposer.require_auth();
-        schedule_operation(e, &Operation { target, function, args, predecessor, salt }, delay)
+        schedule_operation(e, &operation, delay)
     }
 
-    fn execute(
-        e: &Env,
-        target: Address,
-        function: Symbol,
-        args: Vec<Val>,
-        predecessor: BytesN<32>,
-        salt: BytesN<32>,
-        _executor: Option<Address>,
-    ) -> Val {
-        execute_operation(e, &Operation { target, function, args, predecessor, salt })
+    fn execute(e: &Env, operation: Operation, _executor: Option<Address>) -> Val {
+        execute_operation(e, &operation)
     }
 
     fn cancel(e: &Env, operation_id: BytesN<32>, canceller: Address) {
@@ -243,15 +225,21 @@ impl Setup<'_> {
             .into_val(&self.e)
     }
 
+    /// A proposal's callback operation, built independently of the helper.
+    fn callback_operation(&self, p: &Proposal) -> Operation {
+        Operation {
+            target: self.governor.address.clone(),
+            function: Symbol::new(&self.e, "execute"),
+            args: self.callback_args(p),
+            auth_entries: Vec::new(&self.e),
+            predecessor: zero(&self.e),
+            salt: p.description_hash.clone(),
+        }
+    }
+
     /// The ID of a proposal's callback operation, as the timelock computes it.
     fn operation_id(&self, p: &Proposal) -> BytesN<32> {
-        self.timelock.hash_operation(
-            &self.governor.address,
-            &Symbol::new(&self.e, "execute"),
-            &self.callback_args(p),
-            &zero(&self.e),
-            &p.description_hash,
-        )
+        self.timelock.hash_operation(&self.callback_operation(p))
     }
 
     fn queue(&self, p: &Proposal, delay: u32) {
@@ -260,29 +248,13 @@ impl Setup<'_> {
 
     /// Runs a proposal's callback operation on the timelock.
     fn execute_through_timelock(&self, p: &Proposal) {
-        self.timelock.execute(
-            &self.governor.address,
-            &Symbol::new(&self.e, "execute"),
-            &self.callback_args(p),
-            &zero(&self.e),
-            &p.description_hash,
-            &None,
-        );
+        self.timelock.execute(&self.callback_operation(p), &None);
     }
 
     /// Like `execute_through_timelock`, but returns whether the call failed
     /// instead of panicking.
     fn try_execute_through_timelock(&self, p: &Proposal) -> bool {
-        self.timelock
-            .try_execute(
-                &self.governor.address,
-                &Symbol::new(&self.e, "execute"),
-                &self.callback_args(p),
-                &zero(&self.e),
-                &p.description_hash,
-                &None,
-            )
-            .is_err()
+        self.timelock.try_execute(&self.callback_operation(p), &None).is_err()
     }
 
     fn cancel(&self, p: &Proposal) {
@@ -534,6 +506,7 @@ fn queue_emits_events_and_schedules_recomputable_id() {
             target: s.governor.address.clone(),
             function: Symbol::new(&s.e, "execute"),
             args: s.callback_args(&s.p),
+            auth_entries: Vec::new(&s.e),
             predecessor: zero(&s.e),
             salt: s.p.description_hash.clone(),
             delay: MIN_DELAY,
@@ -564,6 +537,7 @@ fn execute_emits_events() {
             target: s.governor.address.clone(),
             function: Symbol::new(&s.e, "execute"),
             args: s.callback_args(&s.p),
+            auth_entries: Vec::new(&s.e),
             predecessor: zero(&s.e),
             salt: s.p.description_hash.clone(),
         }
