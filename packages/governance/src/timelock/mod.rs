@@ -75,15 +75,21 @@
 //! upgraded together.
 //!
 //! Before upgrading, every pending operation must be executed or cancelled.
-//! With a governor, this means every `Queued` proposal must be executed or
-//! cancelled through the governor. Whatever still has to run is scheduled
-//! again after the upgrade.
 //!
-//! An operation that is scheduled again gets a new ID. Operations linked by
-//! `predecessor` therefore have to be scheduled again in dependency order, each
-//! with the new ID of its predecessor. An operation that names the old ID of a
-//! cancelled predecessor can never be executed. A predecessor executed before
-//! the upgrade stays done under its old ID, so that ID can still be used.
+//! On a standalone timelock, whatever still has to run is scheduled again after
+//! the upgrade. An operation that is scheduled again gets a new ID. Operations
+//! linked by `predecessor` therefore have to be scheduled again in dependency
+//! order, each with the new ID of its predecessor. An operation that names the
+//! old ID of a cancelled predecessor can never be executed. A predecessor
+//! executed before the upgrade stays done under its old ID, so that ID can
+//! still be used.
+//!
+//! With a governor, every `Queued` proposal must be executed or cancelled
+//! through the governor. It should be executed where possible, because a
+//! cancelled proposal can't be queued again and its vote is lost. If its calls
+//! are still wanted, they have to be proposed and voted on again. Before the
+//! upgrade, that also takes a different description, because the governor
+//! rejects a proposal with the same actions and description as an existing one.
 //!
 //! # Examples
 //!
