@@ -179,6 +179,13 @@ impl CustomAccountInterface for TimelockController {
     /// - The predecessor and salt match the scheduled operation
     /// - The executor (if any) has role and has authorized the invocation
     ///
+    /// Exactly one call is accepted per authorization entry. The host passes
+    /// every call listed in the entry, including nested calls that are never
+    /// made, so accepting more would mark an operation as executed without
+    /// running it. A valid entry never has a nested call, because Soroban
+    /// rejects a call back into the timelock as re-entry. Several operations
+    /// can still run in one transaction, each with its own entry.
+    ///
     /// The caller must construct an `OperationMeta` signature containing the
     /// `predecessor` and `salt` values that were used when scheduling the
     /// operation, allowing this function to validate and mark the operation as
@@ -190,51 +197,54 @@ impl CustomAccountInterface for TimelockController {
         context_meta: Vec<OperationMeta>,
         auth_contexts: Vec<Context>,
     ) -> Result<(), Self::Error> {
-        if auth_contexts.len() != context_meta.len() {
+        // Approving a call marks its operation as executed, so only the call
+        // being made may be approved. The host also passes the nested calls
+        // listed in the authorization entry, whether or not they are ever made.
+        if auth_contexts.len() != 1 || context_meta.len() != 1 {
             panic_with_error!(&e, TimelockControllerError::Mismatch);
         }
-        for (context, meta) in auth_contexts.iter().zip(context_meta) {
-            match context.clone() {
-                Context::Contract(ContractContext { contract, fn_name, args }) => {
-                    // Allow only for self-administration
-                    if contract != e.current_contract_address() {
-                        panic_with_error!(&e, TimelockError::Unauthorized)
-                    }
+        let meta = context_meta.get_unchecked(0);
 
-                    // If no accounts have EXECUTOR_ROLE, anyone can execute a
-                    // ready operation
-                    if get_role_member_count(&e, &EXECUTOR_ROLE) != 0 {
-                        // Check the role and the authorization of the executor
-                        let args_for_auth = (
-                            // adding an additional symbol argument so that
-                            // intention for the authorizer is more explicit
-                            Symbol::new(&e, "execute_op"),
-                            contract.clone(),
-                            fn_name.clone(),
-                            args.clone(),
-                            meta.predecessor.clone(),
-                            meta.salt.clone(),
-                        )
-                            .into_val(&e);
-
-                        let executor = meta.executor.expect("Executor must be present");
-
-                        ensure_role(&e, &EXECUTOR_ROLE, &executor);
-                        executor.require_auth_for_args(args_for_auth);
-                    }
-
-                    let op = Operation {
-                        target: contract,
-                        function: fn_name,
-                        args,
-                        auth_entries: Vec::new(&e),
-                        predecessor: meta.predecessor,
-                        salt: meta.salt,
-                    };
-                    set_execute_operation(&e, &op);
+        match auth_contexts.get_unchecked(0) {
+            Context::Contract(ContractContext { contract, fn_name, args }) => {
+                // Allow only for self-administration
+                if contract != e.current_contract_address() {
+                    panic_with_error!(&e, TimelockError::Unauthorized)
                 }
-                _ => panic_with_error!(&e, TimelockError::Unauthorized),
+
+                // If no accounts have EXECUTOR_ROLE, anyone can execute a
+                // ready operation
+                if get_role_member_count(&e, &EXECUTOR_ROLE) != 0 {
+                    // Check the role and the authorization of the executor
+                    let args_for_auth = (
+                        // adding an additional symbol argument so that
+                        // intention for the authorizer is more explicit
+                        Symbol::new(&e, "execute_op"),
+                        contract.clone(),
+                        fn_name.clone(),
+                        args.clone(),
+                        meta.predecessor.clone(),
+                        meta.salt.clone(),
+                    )
+                        .into_val(&e);
+
+                    let executor = meta.executor.expect("Executor must be present");
+
+                    ensure_role(&e, &EXECUTOR_ROLE, &executor);
+                    executor.require_auth_for_args(args_for_auth);
+                }
+
+                let op = Operation {
+                    target: contract,
+                    function: fn_name,
+                    args,
+                    auth_entries: Vec::new(&e),
+                    predecessor: meta.predecessor,
+                    salt: meta.salt,
+                };
+                set_execute_operation(&e, &op);
             }
+            _ => panic_with_error!(&e, TimelockError::Unauthorized),
         }
         Ok(())
     }

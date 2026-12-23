@@ -9,9 +9,9 @@ use soroban_sdk::{
     testutils::{Address as _, BytesN as _, Events, Ledger, MockAuth, MockAuthInvoke},
     vec,
     xdr::{
-        InvokeContractArgs, ScAddress, ScErrorCode, ScErrorType, ScVal, SorobanAddressCredentials,
-        SorobanAuthorizationEntry, SorobanAuthorizedFunction, SorobanAuthorizedInvocation,
-        SorobanCredentials,
+        InvokeContractArgs, ScAddress, ScErrorCode, ScErrorType, ScSymbol, ScVal,
+        SorobanAddressCredentials, SorobanAuthorizationEntry, SorobanAuthorizedFunction,
+        SorobanAuthorizedInvocation, SorobanCredentials,
     },
     Address, BytesN, ContractExecutable, Env, Event, IntoVal, Symbol, TryFromVal, Val, Vec,
 };
@@ -680,6 +680,53 @@ fn execute_fails_for_account_without_executor_role() {
     assert_eq!(s.timelock.get_operation_state(&id), OperationState::Ready);
 }
 
+/// The call of `operation` as a node of an authorization entry, with `nested`
+/// listed under it.
+fn self_admin_call(
+    e: &Env,
+    operation: &Operation,
+    nested: &[SorobanAuthorizedInvocation],
+) -> SorobanAuthorizedInvocation {
+    let args: std::vec::Vec<ScVal> =
+        operation.args.iter().map(|arg| ScVal::try_from_val(e, &arg).unwrap()).collect();
+    SorobanAuthorizedInvocation {
+        function: SorobanAuthorizedFunction::ContractFn(InvokeContractArgs {
+            contract_address: ScAddress::from(&operation.target),
+            function_name: ScSymbol::try_from_val(e, &operation.function.to_symbol_val()).unwrap(),
+            args: args.try_into().unwrap(),
+        }),
+        sub_invocations: nested.to_vec().try_into().unwrap(),
+    }
+}
+
+/// The timelock's approval of `root`, checked by its `__check_auth`. The
+/// signature is a list with one `OperationMeta` per call in the entry.
+fn self_admin_entry(
+    e: &Env,
+    timelock: &Address,
+    nonce: i64,
+    calls: u32,
+    root: SorobanAuthorizedInvocation,
+) -> SorobanAuthorizationEntry {
+    let mut signature: Vec<OperationMeta> = Vec::new(e);
+    for _ in 0..calls {
+        signature.push_back(OperationMeta {
+            predecessor: empty(e),
+            salt: empty(e),
+            executor: None,
+        });
+    }
+    SorobanAuthorizationEntry {
+        credentials: SorobanCredentials::Address(SorobanAddressCredentials {
+            address: ScAddress::from(timelock),
+            nonce,
+            signature_expiration_ledger: e.ledger().sequence() + 100,
+            signature: ScVal::try_from_val(e, &signature.to_val()).unwrap(),
+        }),
+        root_invocation: root,
+    }
+}
+
 // Pins branch: __check_auth / self-administration called through the host /
 // ready operation with an empty auth_entries / it approves update_delay, marks
 // the operation Done and emits OperationExecuted with an empty auth_entries
@@ -699,28 +746,7 @@ fn self_admin_through_host_emits_executed_event_with_empty_list() {
     let id = client.schedule(&op, &MIN_DELAY, &proposer);
     e.ledger().with_mut(|li| li.sequence_number += MIN_DELAY);
 
-    // The timelock's approval comes from a signed entry whose signature is the
-    // `OperationMeta` list, checked by its `__check_auth`.
-    let signature: Vec<OperationMeta> =
-        vec![&e, OperationMeta { predecessor: empty(&e), salt: empty(&e), executor: None }];
-    e.set_auths(&[SorobanAuthorizationEntry {
-        credentials: SorobanCredentials::Address(SorobanAddressCredentials {
-            address: ScAddress::from(&timelock),
-            nonce: 1,
-            signature_expiration_ledger: e.ledger().sequence() + 100,
-            signature: ScVal::try_from_val(&e, &signature.to_val()).unwrap(),
-        }),
-        root_invocation: SorobanAuthorizedInvocation {
-            function: SorobanAuthorizedFunction::ContractFn(InvokeContractArgs {
-                contract_address: ScAddress::from(&timelock),
-                function_name: "update_delay".try_into().unwrap(),
-                args: std::vec![ScVal::U32(42), ScVal::Address(ScAddress::from(&timelock)),]
-                    .try_into()
-                    .unwrap(),
-            }),
-            sub_invocations: Default::default(),
-        },
-    }]);
+    e.set_auths(&[self_admin_entry(&e, &timelock, 1, 1, self_admin_call(&e, &op, &[]))]);
 
     client.update_delay(&42, &timelock);
 
@@ -740,4 +766,56 @@ fn self_admin_through_host_emits_executed_event_with_empty_list() {
     ));
     assert_eq!(client.get_min_delay(), 42);
     assert_eq!(client.get_operation_state(&id), OperationState::Done);
+}
+
+/// The host passes every call listed in an authorization entry to
+/// `__check_auth`, even a nested one that is never made. Approving it would
+/// mark its operation as executed without running it.
+#[test]
+fn self_admin_through_host_rejects_nested_ready_operation() {
+    let e = Env::default();
+    let proposer = Address::generate(&e);
+    // No executors, so anyone can submit the entry.
+    let timelock = e.register(
+        TimelockController,
+        (MIN_DELAY, vec![&e, proposer.clone()], Vec::<Address>::new(&e), None::<Address>),
+    );
+    let client = TimelockControllerClient::new(&e, &timelock);
+    let proposer_role = symbol_short!("proposer");
+    let update = operation(
+        &e,
+        &timelock,
+        Symbol::new(&e, "update_delay"),
+        &(42u32, timelock.clone()).into_val(&e),
+    );
+    let revoke = operation(
+        &e,
+        &timelock,
+        Symbol::new(&e, "revoke_role"),
+        &(proposer.clone(), proposer_role.clone(), timelock.clone()).into_val(&e),
+    );
+    e.mock_all_auths();
+    let update_id = client.schedule(&update, &MIN_DELAY, &proposer);
+    let revoke_id = client.schedule(&revoke, &MIN_DELAY, &proposer);
+    e.ledger().with_mut(|li| li.sequence_number += MIN_DELAY);
+
+    // `revoke_role` is listed under `update_delay`, which never calls it.
+    let nested = self_admin_call(&e, &revoke, &[]);
+    let root = self_admin_call(&e, &update, &[nested]);
+    e.set_auths(&[self_admin_entry(&e, &timelock, 1, 2, root)]);
+    assert_eq!(client.try_update_delay(&42, &timelock), Err(Ok(failed_auth())));
+
+    assert_eq!(client.get_min_delay(), MIN_DELAY);
+    assert_eq!(client.get_operation_state(&update_id), OperationState::Ready);
+    assert_eq!(client.get_operation_state(&revoke_id), OperationState::Ready);
+
+    // Each operation runs with an entry of its own.
+    e.set_auths(&[self_admin_entry(&e, &timelock, 2, 1, self_admin_call(&e, &update, &[]))]);
+    client.update_delay(&42, &timelock);
+    e.set_auths(&[self_admin_entry(&e, &timelock, 3, 1, self_admin_call(&e, &revoke, &[]))]);
+    client.revoke_role(&proposer, &proposer_role, &timelock);
+
+    assert_eq!(client.get_operation_state(&update_id), OperationState::Done);
+    assert_eq!(client.get_operation_state(&revoke_id), OperationState::Done);
+    assert!(client.has_role(&proposer, &proposer_role).is_none());
 }

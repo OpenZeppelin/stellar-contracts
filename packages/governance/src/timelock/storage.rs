@@ -60,6 +60,11 @@ use crate::timelock::{
 /// - An entry authorizes a deeper call only if the contract, the function name
 ///   and every argument are equal. A transfer of another amount, or to another
 ///   recipient, is not authorized.
+/// - The arguments compared are the ones the called contract asks the timelock
+///   to authorize. With `require_auth()` these are all the arguments of the
+///   call. With `require_auth_for_args()` the contract chooses them and can
+///   leave some of the call's arguments out, so one entry can match calls that
+///   differ in the arguments left out.
 /// - Each entry authorizes one call. A target that makes the same deeper call
 ///   twice needs the entry listed twice.
 /// - Entries that no call uses are ignored.

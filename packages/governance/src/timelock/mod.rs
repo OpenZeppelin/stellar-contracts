@@ -79,6 +79,12 @@
 //! cancelled through the governor. Whatever still has to run is scheduled
 //! again after the upgrade.
 //!
+//! An operation that is scheduled again gets a new ID. Operations linked by
+//! `predecessor` therefore have to be scheduled again in dependency order, each
+//! with the new ID of its predecessor. An operation that names the old ID of a
+//! cancelled predecessor can never be executed. A predecessor executed before
+//! the upgrade stays done under its old ID, so that ID can still be used.
+//!
 //! # Examples
 //!
 //! - `examples/timelock-controller`: A standalone role-based timelock
@@ -133,9 +139,12 @@ pub use crate::timelock::storage::{
 /// that match a scheduled operation that is ready, and must reject every other
 /// call. If it approved anything else, for example a token transfer from the
 /// timelock, whoever satisfies it could move the timelock's assets or act as
-/// the timelock without waiting for the delay. Deeper calls of an operation
-/// are authorized through [`Operation::auth_entries`], never by widening
-/// `__check_auth`.
+/// the timelock without waiting for the delay. It must also accept exactly one
+/// call per authorization entry: the host passes every call listed in the
+/// entry, including nested calls that are never made, and an operation approved
+/// for such a call would be marked as executed without running. Deeper calls of
+/// an operation are authorized through [`Operation::auth_entries`], never by
+/// widening `__check_auth`.
 #[contracttrait]
 pub trait Timelock {
     /// Returns the minimum delay in ledgers required for operations.
