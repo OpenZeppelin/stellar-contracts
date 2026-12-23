@@ -206,11 +206,24 @@
 //!
 //! ### Mitigation
 //!
-//! Before upgrading, let every open proposal finish (execute it, or let it be
-//! defeated or expire) or cancel it. With a timelock, every `Queued` proposal
-//! has to be executed or cancelled through the governor, whose `cancel` also
-//! cancels the operation on the timelock. Proposals created after the upgrade
-//! work normally.
+//! Before upgrading, as many open proposals as possible should be finished:
+//! executed, defeated in the vote, or cancelled. With a timelock, `Queued`
+//! proposals have to be executed or cancelled through the governor, whose
+//! `cancel` also cancels the operation on the timelock.
+//!
+//! Some proposals can still be open at the upgrade:
+//!
+//! - A proposal that passed but whose calls always fail can't be executed, and
+//!   it stays open unless someone allowed to cancel it does so (in the
+//!   examples, only its proposer). The library never moves a proposal to
+//!   `Expired` by itself.
+//! - `propose` stays available until the upgrade, so a new proposal can be
+//!   created right before it.
+//!
+//! Such a proposal can never be executed or cancelled after the upgrade. If its
+//! calls are still wanted, it has to be proposed again with the new `actions`
+//! format and voted on again. Proposals created after the upgrade work
+//! normally.
 
 pub mod queries;
 pub mod settings;
