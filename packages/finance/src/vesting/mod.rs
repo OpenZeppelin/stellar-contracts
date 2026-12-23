@@ -153,7 +153,14 @@
 //!   Before `end`, `release` then panics with
 //!   [`VestingError::ClawbackOrDecreasingCurve`] until the schedule catches up;
 //!   from `end` on, the whole remaining balance is releasable. This is a stall,
-//!   not a loss.
+//!   not a loss. A clawback before `end` also lowers the vested amount, so
+//!   tokens that were vested but not yet released can become unvested again,
+//!   and vest by `end`. To claw back only unvested tokens, `release` should be
+//!   called first (anyone can). If the whole remaining balance is then clawed
+//!   back, the vested amount stays below the released amount for the rest of
+//!   the schedule: with the linear curve, `release` and `releasable` panic with
+//!   the same error until `end`, and return 0 from then on. A clawback from
+//!   `end` on has neither effect, since everything is already vested.
 //! - A token that reports a negative balance is treated as having a balance of
 //!   0.
 //! - `release` is all-or-nothing: if part of the balance is frozen by the token
