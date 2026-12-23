@@ -64,6 +64,21 @@ use crate::fungible::{total_supply::FungibleTotalSupply, FungibleToken};
 /// To restrict a vault, its address should be frozen entirely, which blocks
 /// every exit alike.
 ///
+/// Every withdrawal and redemption is a transfer of the underlying asset
+/// sent by the vault. The vault does not know the rules of the underlying
+/// asset, so `max_withdraw` and `max_redeem` only reflect the owner's share
+/// balance, not restrictions the asset places on transfers (a pause, a
+/// frozen vault address, or compliance rules of an RWA token). For example,
+/// with an RWA asset using the time-window transfer limits module (refer to
+/// [`crate::rwa::compliance::modules::time_transfers_limits`]), all exits
+/// count against the vault's single identity, so shareholders share one
+/// quota per window. A shareholder holding at least a window's limit can use
+/// it up every window by redeeming and depositing again, blocking the exits
+/// of all other shareholders for as long as it continues. A vault that needs
+/// these views to account for such restrictions overrides them, and a vault
+/// that needs a per-shareholder limit enforces it in its own `withdraw` and
+/// `redeem`.
+///
 /// # Compatibility
 ///
 /// This implementation follows the ERC-4626 standard for tokenized vaults,
