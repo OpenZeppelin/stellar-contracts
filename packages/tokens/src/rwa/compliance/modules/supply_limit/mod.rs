@@ -24,6 +24,12 @@
 //! supply exceed the cap by the pre-existing amount, and would block burns
 //! of pre-existing tokens on underflow.
 //!
+//! The module does not see supply changes that happen before it is registered.
+//! The token should therefore stay paused from the preset until the module is
+//! registered on both of its hooks, with no burns in between, since burns work
+//! while the token is paused. The preset phase should be finalized only after
+//! that, because the counter cannot be corrected afterwards.
+//!
 //! [trex-src]: https://github.com/TokenySolutions/T-REX/blob/main/contracts/compliance/modular/modules/SupplyLimitModule.sol
 
 pub mod storage;

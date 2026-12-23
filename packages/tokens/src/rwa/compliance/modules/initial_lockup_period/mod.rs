@@ -76,14 +76,16 @@ use crate::rwa::compliance::modules::ComplianceModule;
 /// are permitted only when the sender holds enough unlocked tokens to cover
 /// the amount. Burns are held to the same rule through the burn hook.
 ///
-/// Locks are consumed lazily: expired entries stay on the books until a
-/// transfer or burn dips into the locked region, at which point they are
-/// consumed oldest-first and removed. Each mint also prunes whatever has
-/// expired by then while appending its new lock, so a wallet's stored lock
-/// entries stay bounded by its active locks no matter how many mints it
-/// receives. Mints are blocked by this module only at that bound: a mint
-/// that would push a wallet past [`MAX_LOCKS`] active entries panics
-/// rather than record an oversized schedule (see the module docs for
+/// Expired locks are not removed by the passage of time. Standard and
+/// delegated transfers and burns consume them lazily, oldest-first, only when
+/// the amount dips into the locked region. A forced transfer or a recovery
+/// prunes all expired entries of the wallet the tokens leave, and a recovery
+/// also prunes the destination when it moves active locks there. A mint
+/// prunes the recipient's expired entries when it appends a lock, so a
+/// wallet's stored lock entries stay bounded by its active locks no matter
+/// how many mints it receives. Mints are blocked by this module only at that
+/// bound: a mint that would push a wallet past [`MAX_LOCKS`] active entries
+/// panics rather than record an oversized schedule (see the module docs for
 /// sizing guidance).
 ///
 /// The module **maintains its own state**: per-wallet lock entries that
@@ -92,12 +94,13 @@ use crate::rwa::compliance::modules::ComplianceModule;
 /// [`crate::rwa::compliance::ComplianceHook::Transferred`],
 /// [`crate::rwa::compliance::ComplianceHook::Created`], and
 /// [`crate::rwa::compliance::ComplianceHook::Destroyed`]: `Created` appends
-/// a lock on every mint, while `Transferred` and `Destroyed` enforce the
-/// lockup (by panicking when the spend exceeds the unlocked holdings) and
-/// consume expired locks as the wallet spends, keeping the recorded total
-/// in step with what the wallet actually holds. Missing a hook leaves stale
-/// locks on the books. Privileged transfers are not rejected: a forced
-/// transfer (seizure) consumes locks oldest-first, expired or not, so the
+/// a lock on every mint while a lockup period is set, and `Transferred` and
+/// `Destroyed` enforce the lockup (by panicking when the spend exceeds the
+/// unlocked holdings) and consume expired locks as the wallet spends, keeping
+/// the recorded total in step with what the wallet actually holds. Missing a
+/// hook leaves stale locks on the books. Privileged transfers are not rejected:
+/// a forced transfer (seizure) drops the wallet's expired entries, takes its
+/// free balance first, and consumes active locks only for the remainder, so the
 /// schedule shrinks with the seized tokens. A recovery drops the lost
 /// wallet's expired entries and migrates only its active locks to the
 /// destination wallet, with their release times preserved, so the
