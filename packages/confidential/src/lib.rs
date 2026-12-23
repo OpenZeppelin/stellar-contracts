@@ -85,9 +85,8 @@
 //! confidential receiving balance with `amount · G` after the SEP-41
 //! transfer, [`storage::withdraw`] debits the confidential
 //! spendable balance by `amount` before transferring the same amount out,
-//! and [`compliance::storage::clawback`] does the same on its
-//! `Some(destination)` branch; none of the three re-measures the contract's
-//! own balance. With a
+//! and [`compliance::storage::clawback`] does the same with the seized
+//! amount; none of the three re-measures the contract's own balance. With a
 //! fee-on-transfer, rebasing, or otherwise malicious token implementation,
 //! the confidential ledger would drift from the on-chain reserves —
 //! credit a higher amount than was actually received, or pay out less than
@@ -126,15 +125,10 @@
 //! powers explicitly alongside the exact-transfer assumption.
 //!
 //! The compliance extension's
-//! [`clawback`](compliance::ConfidentialClawback::clawback) gives the issuer a
-//! *legitimate* reason to make such a call. A seizure with `destination: None`
-//! reduces the target's confidential claim without moving any underlying, so
-//! the pool ends up over-collateralized by exactly that amount, which the
-//! issuer's own SAC clawback against this contract's address then extracts.
-//! The order matters: seizing first passes through surplus, while extracting
-//! first passes through a deficit borne by every other holder. An issuer
-//! extracting more than the accumulated surplus creates the shortfall
-//! described above.
+//! [`clawback`](compliance::ConfidentialClawback::clawback) transfers the
+//! seized underlying out of the pool in the same invocation as the seizure,
+//! so no seizure needs the issuer's SAC clawback against this contract's
+//! address.
 
 #![no_std]
 

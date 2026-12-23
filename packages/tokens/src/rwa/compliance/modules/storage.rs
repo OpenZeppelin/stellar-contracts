@@ -123,11 +123,43 @@ pub fn set_compliance_address(e: &Env, token: &Address, compliance: &Address) {
 /// This is the canonical body that each module's
 /// `set_identity_registry_storage` trait method wraps with its own auth check.
 ///
+/// The binding must point at the same IRS that the token's identity verifier
+/// reads. The two are stored separately and nothing keeps them in sync:
+/// changing the token's identity verifier, or the registry that verifier
+/// reads, does not update this binding. Until it is updated, the module
+/// keeps reading the old registry for every investor, which works in both
+/// directions:
+///
+/// - Valid operations can be rejected: senders and recipients missing from the
+///   old registry fail the module's lookup.
+/// - Operations that compliance should block can pass: country rules use the
+///   old registry's country data, so an investor whose country the new registry
+///   restricts is still let through.
+///
+/// The binding should therefore be updated together with that change,
+/// ideally in the same transaction.
+///
+/// Rebinding alone is enough only when the new registry maps every holder's
+/// wallet to the same identity address as the old one. Modules that keep
+/// books per identity ([`max_balance`](super::max_balance) balances,
+/// [`time_transfers_limits`](super::time_transfers_limits) counters) do not
+/// move those books to a new identity. After a rebind to a registry that maps
+/// a holder to a different identity, that identity starts from zero: in
+/// `max_balance`, every transfer and burn out of the holder's wallets fails
+/// with [`ComplianceModuleError::MathUnderflow`] (forced and recovery
+/// transfers included), and the wallets can receive up to the full cap
+/// again; in `time_transfers_limits`, the identity gets fresh windows. The
+/// `max_balance` books cannot be re-seeded once its preset phase is
+/// completed. When the new registry cannot keep each holder's identity
+/// address, fresh module instances should be deployed, preset from the
+/// current balances, and registered in place of the old ones.
+///
 /// # Arguments
 ///
 /// * `e` - Access to the Soroban environment.
 /// * `token` - The token whose IRS is being configured.
-/// * `irs` - The IRS contract address.
+/// * `irs` - The IRS contract address. Must be the registry that the token's
+///   identity verifier reads.
 ///
 /// # Security Warning
 ///

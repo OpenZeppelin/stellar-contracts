@@ -133,22 +133,52 @@
 //!
 //! - Any SEP-41 token whose `transfer` takes exactly the sent amount from the
 //!   sender is supported. This includes every Stellar Asset Contract (XLM and
-//!   classic assets) and standard SEP-41 tokens. A fee deducted from the sent
-//!   amount only reduces what the receiver gets; rebasing tokens follow the
+//!   classic assets) and standard SEP-41 tokens. Rebasing tokens follow the
 //!   live balance.
+//! - A fee deducted from the sent amount only reduces what the receiver gets.
+//!   If that fee is fixed, has a minimum, or is rounded up, the total paid in
+//!   fees grows with the number of releases. Since anyone can call `release` at
+//!   any time, a third party can split the payout into many small transfers and
+//!   reduce what the receiver gets in total. Such tokens should not be vested
+//!   with this module unless that loss is acceptable.
 //! - Tokens that take more than the sent amount from the sender (a fee charged
 //!   on top) are not supported: every release then shrinks the allocation, and
 //!   from `end` on `release` cannot pay the fee, so it reverts.
+//! - Tokens whose balances can be moved through more than one contract address
+//!   are not supported: the released amount is tracked per address, so
+//!   releasing through a second address pays out tokens that have not vested
+//!   yet.
 //! - A balance reduced outside `release` (an issuer clawback, a negative
 //!   rebase) can bring the vested amount below the amount already released.
 //!   Before `end`, `release` then panics with
 //!   [`VestingError::ClawbackOrDecreasingCurve`] until the schedule catches up;
 //!   from `end` on, the whole remaining balance is releasable. This is a stall,
-//!   not a loss.
+//!   not a loss. A clawback before `end` also lowers the vested amount, so
+//!   tokens that were vested but not yet released can become unvested again,
+//!   and vest by `end`. To claw back only unvested tokens, `release` should be
+//!   called first (anyone can). If the whole remaining balance is then clawed
+//!   back, the vested amount stays below the released amount for the rest of
+//!   the schedule: with the linear curve, `release` and `releasable` panic with
+//!   the same error until `end`, and return 0 from then on. A clawback from
+//!   `end` on has neither effect, since everything is already vested.
 //! - A token that reports a negative balance is treated as having a balance of
 //!   0.
+//! - `release` is all-or-nothing: if part of the balance is frozen by the token
+//!   (e.g. an RWA partial freeze) and the releasable amount exceeds the
+//!   unfrozen part, it reverts until enough is unfrozen. From `end` on, the
+//!   releasable amount is the whole balance, so any frozen amount blocks
+//!   `release` until the freeze is fully lifted.
 //! - Token-side failures are not mapped to vesting errors: the release reverts
 //!   unchanged and can be retried once the cause is fixed.
+//! - For a token with voting power (the `Votes` extension), a balance counts as
+//!   votes only once its holder delegates. The holder here is the vesting
+//!   contract, which has no function that delegates, so unreleased tokens carry
+//!   no voting power. They still count in the total supply, and so raise a
+//!   quorum that is a share of it. If the receiver should vote with unreleased
+//!   tokens, the vesting contract needs an owner-only function that calls the
+//!   token's `delegate` with the vesting contract's own address as the account.
+//!   It has to be part of the contract before deployment, unless the contract
+//!   is upgradeable.
 //!
 //! ### Stellar Asset Contract tokens
 //!

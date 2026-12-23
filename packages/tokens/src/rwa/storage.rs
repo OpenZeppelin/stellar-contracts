@@ -798,6 +798,12 @@ impl RWA {
 
     /// Sets the identity verifier contract of the token.
     ///
+    /// Compliance modules that read identity data keep their own registry
+    /// binding per token, which this function does not update. When the new
+    /// verifier reads a different registry, each such module must be rebound
+    /// to it, see
+    /// [`crate::rwa::compliance::modules::storage::set_irs_address`].
+    ///
     /// # Arguments
     ///
     /// * `e` - Access to the Soroban environment.

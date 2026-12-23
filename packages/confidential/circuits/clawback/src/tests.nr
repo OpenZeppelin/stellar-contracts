@@ -176,33 +176,6 @@ fn seize_of_the_entire_claim_is_admissible() {
     );
 }
 
-#[test]
-fn none_destination_sentinel_verifies() {
-    // The contract passes the zero field for `destination: None`. Nothing in
-    // the circuit distinguishes it -- the point of the test is that the
-    // sentinel is a legal public input, not a rejected one.
-    main(
-        K_AUD_SCALAR,
-        V_S,
-        R_S,
-        0,
-        V_R,
-        R_R,
-        0,
-        C_SPEND_X,
-        C_SPEND_Y,
-        C_RECEIVE_X,
-        C_RECEIVE_Y,
-        K_AUD_X,
-        K_AUD_Y,
-        ALPHA,
-        ADDR_F,
-        ACCT_F,
-        0,
-        NONCE,
-    );
-}
-
 #[test(should_fail)]
 fn public_openings_without_the_auditor_key_are_rejected() {
     // The same register + deposit account as

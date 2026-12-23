@@ -426,12 +426,12 @@ stellar contract invoke --id confidential-token --source admin \
     -- clawback \
     --account alice \
     --amount 50000000 \
-    --destination "\"$(stellar keys address bob)\"" \
+    --destination bob \
     --data <hex-encoded ClawbackData from the auditor> \
     --operator admin
 ```
 
-`destination` is an `Option<Address>`, which the CLI parses as JSON, so it takes a quoted address rather than an alias. Omit `--destination` to seize without moving underlying; the issuer then extracts the surplus through the SAC ([Contract Flow](../../packages/confidential/docs/compliance.md#contract-flow)). Allowances the account delegated sit outside `clawback`'s reach until `force_revoke_spender` folds them back into its balance:
+Allowances the account delegated sit outside `clawback`'s reach until `force_revoke_spender` folds them back into its balance:
 
 ```bash
 stellar contract invoke --id confidential-token --source admin \

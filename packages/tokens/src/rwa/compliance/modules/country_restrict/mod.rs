@@ -42,6 +42,10 @@ use crate::rwa::compliance::modules::ComplianceModule;
 pub trait CountryRestrict: ComplianceModule {
     /// Configures the Identity Registry Storage contract for `token`.
     ///
+    /// Must be the registry that the token's identity verifier reads, and
+    /// must be updated when that registry changes, see
+    /// [`crate::rwa::compliance::modules::storage::set_irs_address`].
+    ///
     /// # Arguments
     ///
     /// * `e` - Access to the Soroban environment.

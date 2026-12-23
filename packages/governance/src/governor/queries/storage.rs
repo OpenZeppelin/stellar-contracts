@@ -3,12 +3,10 @@
 //! Storage keys and helper functions for reading proposal data: the proposal
 //! record, its state, vote tallies and the success criteria.
 
-use soroban_sdk::{
-    contracttype, panic_with_error, xdr::ToXdr, Address, Bytes, BytesN, Env, Symbol, Val, Vec,
-};
+use soroban_sdk::{contracttype, panic_with_error, xdr::ToXdr, Address, Bytes, BytesN, Env, Vec};
 
 use crate::governor::{
-    GovernorError, ProposalState, GOVERNOR_EXTEND_AMOUNT, GOVERNOR_TTL_THRESHOLD,
+    Action, GovernorError, ProposalState, GOVERNOR_EXTEND_AMOUNT, GOVERNOR_TTL_THRESHOLD,
 };
 
 // ################## STORAGE KEYS ##################
@@ -300,9 +298,11 @@ pub fn tally_succeeded(e: &Env, proposal_id: &BytesN<32>) -> bool {
 
 /// Computes and returns the proposal ID from the proposal parameters.
 ///
-/// The proposal ID is a deterministic keccak256 hash of the XDR-serialized
-/// targets, functions, args, and description hash. This allows anyone to
-/// compute the ID without storing the full proposal data.
+/// The proposal ID is the keccak256 hash of the XDR-serialized actions
+/// followed by the 32 bytes of the description hash. Every field of every
+/// action is part of it, including the auth entries, so a proposal can't be
+/// executed with different actions than the ones voted on. It also allows
+/// anyone to compute the ID without storing the full proposal data.
 ///
 /// The `description_hash` is computed as `keccak256(description.to_bytes())`,
 /// i.e., a keccak256 hash of the raw UTF-8 bytes of the description string.
@@ -312,22 +312,12 @@ pub fn tally_succeeded(e: &Env, proposal_id: &BytesN<32>) -> bool {
 /// # Arguments
 ///
 /// * `e` - Access to the Soroban environment.
-/// * `targets` - The addresses of contracts to call.
-/// * `functions` - The function names to invoke on each target.
-/// * `args` - The arguments for each function call.
+/// * `actions` - The calls the proposal makes (see [`Action`]).
 /// * `description_hash` - The keccak256 hash of the description's raw bytes.
-pub fn hash_proposal(
-    e: &Env,
-    targets: &Vec<Address>,
-    functions: &Vec<Symbol>,
-    args: &Vec<Vec<Val>>,
-    description_hash: &BytesN<32>,
-) -> BytesN<32> {
+pub fn hash_proposal(e: &Env, actions: &Vec<Action>, description_hash: &BytesN<32>) -> BytesN<32> {
     // Concatenate all inputs for hashing
     let mut data = Bytes::new(e);
-    data.append(&targets.to_xdr(e));
-    data.append(&functions.to_xdr(e));
-    data.append(&args.to_xdr(e));
+    data.append(&actions.to_xdr(e));
     data.append(&Bytes::from_slice(e, description_hash.to_array().as_slice()));
 
     e.crypto().keccak256(&data).to_bytes()

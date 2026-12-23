@@ -46,7 +46,8 @@
 //! - **Quorum**: Sum of `for` and `abstain` votes meets or exceeds the quorum
 //!   value in effect at the proposal's `vote_snapshot` ledger (see
 //!   [`GovernorSettings::quorum`]). Quorum values are stored as checkpoints, so
-//!   updates do not retroactively affect existing proposals
+//!   updates do not retroactively affect existing proposals. The first quorum
+//!   should be set in the constructor (see [`crate::governor::set_quorum`]).
 //!
 //! Both criteria are checked by [`GovernorQueries::proposal_succeeded`], which
 //! can be overridden to change them.
@@ -178,6 +179,51 @@
 //! delegate. The vote or proposal can then be simulated and submitted again.
 //! See the "Checkpoint Storage and Transaction Footprints" section of the
 //! [`crate::votes`] module.
+//!
+//! ## Upgrading a Deployed Governor
+//!
+//! ### Vulnerability Overview
+//!
+//! A proposal is found by its ID, which is a hash of its actions (see
+//! [`Action`]) and its description hash. Earlier versions of this module
+//! computed the ID from three separate lists (targets, functions and
+//! arguments) instead. A governor upgraded from such a version still reads
+//! its stored proposals, but it computes a different ID for the same calls,
+//! so it can no longer find the proposals created before the upgrade:
+//!
+//! - `queue`, `execute` and `cancel` fail with
+//!   [`GovernorError::ProposalNotFound`] for every such proposal, so a vote
+//!   that already passed can never be carried out.
+//! - With a timelock ([`timelock_control`]), an operation queued before the
+//!   upgrade still calls `execute` with the old arguments and fails when it
+//!   runs. The governor, which is the timelock's only canceller, can no longer
+//!   find the proposal to cancel it either.
+//!
+//! The error `InvalidProposalLength` was removed, and its code (4204) now
+//! belongs to [`GovernorError::UnauthorizedCanceller`]. The
+//! [`ProposalCreated`] event now carries `actions` instead of the three lists.
+//! Off-chain clients that read these need updating.
+//!
+//! ### Mitigation
+//!
+//! Before upgrading, as many open proposals as possible should be finished:
+//! executed, defeated in the vote, or cancelled. With a timelock, `Queued`
+//! proposals have to be executed or cancelled through the governor, whose
+//! `cancel` also cancels the operation on the timelock.
+//!
+//! Some proposals can still be open at the upgrade:
+//!
+//! - A proposal that passed but whose calls always fail can't be executed, and
+//!   it stays open unless someone allowed to cancel it does so (in the
+//!   examples, only its proposer). The library never moves a proposal to
+//!   `Expired` by itself.
+//! - `propose` stays available until the upgrade, so a new proposal can be
+//!   created right before it.
+//!
+//! Such a proposal can never be executed or cancelled after the upgrade. If its
+//! calls are still wanted, it has to be proposed again with the new `actions`
+//! format and voted on again. Proposals created after the upgrade work
+//! normally.
 
 pub mod queries;
 pub mod settings;
@@ -188,8 +234,8 @@ pub mod timelock_control;
 mod test;
 
 use soroban_sdk::{
-    contracterror, contractevent, contracttrait, contracttype, Address, BytesN, Env, String,
-    Symbol, Val, Vec,
+    auth::InvokerContractAuthEntry, contracterror, contractevent, contracttrait, contracttype,
+    Address, BytesN, Env, String, Symbol, Val, Vec,
 };
 
 pub use crate::governor::{
@@ -232,6 +278,14 @@ pub use crate::governor::{
 /// [`GovernorSettings::get_token_contract`]: proposal creation and vote
 /// weighting read the token from storage, so overriding it only changes the
 /// reported address.
+///
+/// # Security Warning
+///
+/// The governor's address can authorize a call only by making it directly, or
+/// through the [`Action::auth_entries`] of an executed proposal. A contract
+/// implementing `Governor` must not also implement `__check_auth` (be a custom
+/// account): anyone who satisfies its `__check_auth` could then authorize
+/// transfers of the governor's assets without a proposal.
 #[contracttrait]
 pub trait Governor: GovernorSettings + GovernorQueries {
     /// Creates a new proposal and returns its unique identifier (hash).
@@ -239,9 +293,8 @@ pub trait Governor: GovernorSettings + GovernorQueries {
     /// # Arguments
     ///
     /// * `e` - Access to the Soroban environment.
-    /// * `targets` - The addresses of contracts to call.
-    /// * `functions` - The function names to invoke on each target.
-    /// * `args` - The arguments for each function call.
+    /// * `actions` - The calls to make, with the deeper calls each may
+    ///   authorize (see [`Action`]).
     /// * `description` - A description of the proposal.
     /// * `proposer` - The address creating the proposal.
     ///
@@ -251,8 +304,6 @@ pub trait Governor: GovernorSettings + GovernorQueries {
     ///   not have enough voting power.
     /// * [`GovernorError::ProposalAlreadyExists`] - If a proposal with the same
     ///   parameters already exists.
-    /// * [`GovernorError::InvalidProposalLength`] - If the targets, functions,
-    ///   and args vectors have different lengths.
     /// * [`GovernorError::EmptyProposal`] - If the proposal contains no
     ///   actions.
     /// * [`GovernorError::ProposalThresholdNotSet`] - If the proposal threshold
@@ -268,9 +319,8 @@ pub trait Governor: GovernorSettings + GovernorQueries {
     ///
     /// * topics - `["proposal_created", proposal_id: BytesN<32>, proposer:
     ///   Address]`
-    /// * data - `[targets: Vec<Address>, functions: Vec<Symbol>, args:
-    ///   Vec<Vec<Val>>, vote_snapshot: u32, vote_end: u32, description:
-    ///   String]`
+    /// * data - `[actions: Vec<Action>, vote_snapshot: u32, vote_end: u32,
+    ///   description: String]`
     ///
     /// # Notes
     ///
@@ -280,9 +330,7 @@ pub trait Governor: GovernorSettings + GovernorQueries {
     ///   customize who is authorized to create proposals.
     fn propose(
         e: &Env,
-        targets: Vec<Address>,
-        functions: Vec<Symbol>,
-        args: Vec<Vec<Val>>,
+        actions: Vec<Action>,
         description: String,
         proposer: Address,
     ) -> BytesN<32> {
@@ -292,7 +340,7 @@ pub trait Governor: GovernorSettings + GovernorQueries {
             voting_delay: Self::voting_delay(e),
             voting_period: Self::voting_period(e),
         };
-        storage::propose(e, targets, functions, args, description, &proposer, &settings)
+        storage::propose(e, actions, description, &proposer, &settings)
     }
 
     /// Casts a vote on a proposal and returns the voter's voting power.
@@ -383,16 +431,14 @@ pub trait Governor: GovernorSettings + GovernorQueries {
     ///     #[only_role(operator, "queuer")]
     ///     fn queue(
     ///         e: &Env,
-    ///         targets: Vec<Address>,
-    ///         functions: Vec<Symbol>,
-    ///         args: Vec<Vec<Val>>,
+    ///         actions: Vec<Action>,
     ///         description_hash: BytesN<32>,
     ///         delay: u32,
     ///         operator: Address,
     ///     ) -> BytesN<32> {
-    ///         let proposal_id = hash_proposal(e, &targets, &functions, &args, &description_hash);
+    ///         let proposal_id = hash_proposal(e, &actions, &description_hash);
     ///         let state = Self::proposal_state(e, proposal_id);
-    ///         storage::queue(e, targets, functions, args, &description_hash, delay, state)
+    ///         storage::queue(e, actions, &description_hash, delay, state)
     ///     }
     /// }
     /// ```
@@ -404,9 +450,8 @@ pub trait Governor: GovernorSettings + GovernorQueries {
     /// # Arguments
     ///
     /// * `e` - Access to the Soroban environment.
-    /// * `targets` - The addresses of contracts to call.
-    /// * `functions` - The function names to invoke on each target.
-    /// * `args` - The arguments for each function call.
+    /// * `actions` - The calls to make, with the deeper calls each may
+    ///   authorize (see [`Action`]).
     /// * `description_hash` - The keccak256 hash of the description's raw
     ///   bytes.
     /// * `delay` - The number of ledgers to wait before execution, counted from
@@ -430,9 +475,7 @@ pub trait Governor: GovernorSettings + GovernorQueries {
     /// * data - `[eta: u32]`
     fn queue(
         e: &Env,
-        targets: Vec<Address>,
-        functions: Vec<Symbol>,
-        args: Vec<Vec<Val>>,
+        actions: Vec<Action>,
         description_hash: BytesN<32>,
         delay: u32,
         _operator: Address,
@@ -440,9 +483,9 @@ pub trait Governor: GovernorSettings + GovernorQueries {
         if !Self::proposals_need_queuing(e) {
             soroban_sdk::panic_with_error!(e, GovernorError::QueueNotEnabled);
         }
-        let proposal_id = hash_proposal(e, &targets, &functions, &args, &description_hash);
+        let proposal_id = hash_proposal(e, &actions, &description_hash);
         let state = Self::proposal_state(e, proposal_id);
-        storage::queue(e, targets, functions, args, &description_hash, delay, state)
+        storage::queue(e, actions, &description_hash, delay, state)
     }
 
     /// Executes a proposal and returns its unique identifier.
@@ -450,9 +493,8 @@ pub trait Governor: GovernorSettings + GovernorQueries {
     /// # Arguments
     ///
     /// * `e` - Access to the Soroban environment.
-    /// * `targets` - The addresses of contracts to call.
-    /// * `functions` - The function names to invoke on each target.
-    /// * `args` - The arguments for each function call.
+    /// * `actions` - The calls to make, with the deeper calls each may
+    ///   authorize (see [`Action`]).
     /// * `description_hash` - The hash of the proposal description.
     /// * `executor` - The address executing the proposal.
     ///
@@ -492,32 +534,30 @@ pub trait Governor: GovernorSettings + GovernorQueries {
     ///
     /// ```ignore
     /// // Open execution — anyone can trigger a succeeded proposal:
-    /// fn execute(e: &Env, targets: Vec<Address>, /* ... */) -> BytesN<32> {
-    ///     let proposal_id = hash_proposal(e, &targets, &functions, &args, &description_hash);
+    /// fn execute(e: &Env, actions: Vec<Action>, /* ... */) -> BytesN<32> {
+    ///     let proposal_id = hash_proposal(e, &actions, &description_hash);
     ///     let state = Self::proposal_state(e, proposal_id);
-    ///     storage::execute(e, targets, functions, args, &description_hash, Self::proposals_need_queuing(e), state)
+    ///     storage::execute(e, actions, &description_hash, Self::proposals_need_queuing(e), state)
     /// }
     ///
     /// // Restricted: only the timelock contract can execute (see `timelock_control`):
-    /// fn execute(e: &Env, targets: Vec<Address>, /* ... */) -> BytesN<32> {
-    ///     let proposal_id = hash_proposal(e, &targets, &functions, &args, &description_hash);
+    /// fn execute(e: &Env, actions: Vec<Action>, /* ... */) -> BytesN<32> {
+    ///     let proposal_id = hash_proposal(e, &actions, &description_hash);
     ///     let state = Self::proposal_state(e, proposal_id);
-    ///     timelock_control::execute(e, targets, functions, args, &description_hash, &executor, state)
+    ///     timelock_control::execute(e, actions, &description_hash, &executor, state)
     /// }
     ///
     /// // Role-based — using the `stellar-macros` access control macro:
     /// #[only_role(executor, "executor")]
-    /// fn execute(e: &Env, targets: Vec<Address>, /* ... */) -> BytesN<32> {
-    ///     let proposal_id = hash_proposal(e, &targets, &functions, &args, &description_hash);
+    /// fn execute(e: &Env, actions: Vec<Action>, /* ... */) -> BytesN<32> {
+    ///     let proposal_id = hash_proposal(e, &actions, &description_hash);
     ///     let state = Self::proposal_state(e, proposal_id);
-    ///     storage::execute(e, targets, functions, args, &description_hash, Self::proposals_need_queuing(e), state)
+    ///     storage::execute(e, actions, &description_hash, Self::proposals_need_queuing(e), state)
     /// }
     /// ```
     fn execute(
         e: &Env,
-        targets: Vec<Address>,
-        functions: Vec<Symbol>,
-        args: Vec<Vec<Val>>,
+        actions: Vec<Action>,
         description_hash: BytesN<32>,
         executor: Address,
     ) -> BytesN<32>;
@@ -527,9 +567,8 @@ pub trait Governor: GovernorSettings + GovernorQueries {
     /// # Arguments
     ///
     /// * `e` - Access to the Soroban environment.
-    /// * `targets` - The addresses of contracts to call.
-    /// * `functions` - The function names to invoke on each target.
-    /// * `args` - The arguments for each function call.
+    /// * `actions` - The calls to make, with the deeper calls each may
+    ///   authorize (see [`Action`]).
     /// * `description_hash` - The hash of the proposal description.
     /// * `operator` - The address cancelling the proposal.
     ///
@@ -577,27 +616,25 @@ pub trait Governor: GovernorSettings + GovernorQueries {
     ///
     /// ```ignore
     /// // Only the original proposer can cancel:
-    /// fn cancel(e: &Env, targets: Vec<Address>, /* ... */) -> BytesN<32> {
-    ///     let proposal_id = hash_proposal(e, &targets, &functions, &args, &description_hash);
+    /// fn cancel(e: &Env, actions: Vec<Action>, /* ... */) -> BytesN<32> {
+    ///     let proposal_id = hash_proposal(e, &actions, &description_hash);
     ///     let proposer = get_proposal_proposer(e, &proposal_id);
     ///     if operator != proposer {
     ///         panic_with_error!(e, GovernorError::UnauthorizedCanceller);
     ///     }
     ///     operator.require_auth();
-    ///     storage::cancel(e, targets, functions, args, &description_hash)
+    ///     storage::cancel(e, actions, &description_hash)
     /// }
     ///
     /// // Role-based — using the `stellar-macros` access control macro:
     /// #[only_role(operator, "canceller")]
-    /// fn cancel(e: &Env, targets: Vec<Address>, /* ... */) -> BytesN<32> {
-    ///     storage::cancel(e, targets, functions, args, &description_hash)
+    /// fn cancel(e: &Env, actions: Vec<Action>, /* ... */) -> BytesN<32> {
+    ///     storage::cancel(e, actions, &description_hash)
     /// }
     /// ```
     fn cancel(
         e: &Env,
-        targets: Vec<Address>,
-        functions: Vec<Symbol>,
-        args: Vec<Vec<Val>>,
+        actions: Vec<Action>,
         description_hash: BytesN<32>,
         operator: Address,
     ) -> BytesN<32>;
@@ -673,6 +710,143 @@ pub enum ProposalState {
     Executed = 7,
 }
 
+/// A call made by a proposal.
+///
+/// When the proposal is executed, the governor calls `target.function(args)`.
+/// The governor's authorization covers that call: if `target` calls
+/// `require_auth` on the governor's address, the check passes. It does not
+/// reach the calls that `target` makes in turn. Those are authorized only by
+/// the entries in `auth_entries`.
+///
+/// # Authorizing Deeper Calls
+///
+/// Some targets need the governor's authorization one level down. A vault's
+/// `deposit(assets, receiver, from, operator)` with `from` and `operator` set
+/// to the governor, for example, calls `token.transfer(governor, vault,
+/// assets)`. The token requires the governor's authorization, but its direct
+/// caller is the vault, not the governor. Listing the transfer in
+/// `auth_entries` lets it pass:
+///
+/// ```ignore
+/// Action {
+///     target: vault.clone(),
+///     function: Symbol::new(e, "deposit"),
+///     args: (assets, governor.clone(), governor.clone(), governor.clone()).into_val(e),
+///     auth_entries: vec![
+///         e,
+///         InvokerContractAuthEntry::Contract(SubContractInvocation {
+///             context: ContractContext {
+///                 contract: token,
+///                 fn_name: Symbol::new(e, "transfer"),
+///                 args: (governor.clone(), vault, assets).into_val(e),
+///             },
+///             sub_invocations: vec![e],
+///         }),
+///     ],
+/// }
+/// ```
+///
+/// Right before calling `target`, the governor passes `auth_entries` to
+/// `Env::authorize_as_current_contract`. The host then applies them as
+/// follows:
+///
+/// - An entry authorizes a deeper call only if the contract, the function name
+///   and every argument are equal. A transfer of another amount, or to another
+///   recipient, is not authorized.
+/// - The arguments compared are the ones the called contract asks the governor
+///   to authorize. With `require_auth()` these are all the arguments of the
+///   call. With `require_auth_for_args()` the contract chooses them and can
+///   leave some of the call's arguments out, so one entry can match calls that
+///   differ in the arguments left out.
+/// - Each entry authorizes one call. A target that makes the same deeper call
+///   twice needs the entry listed twice.
+/// - The entries apply only to this action. Another action of the same proposal
+///   that needs the same deeper call lists it again.
+/// - Entries that no call uses are ignored.
+/// - Every entry kind is accepted, including contract deployments with the
+///   governor as the deployer (`CreateContractHostFn` and
+///   `CreateContractWithCtorHostFn`), for example through a factory.
+///
+/// The entries are part of the proposal ID, so voters approve them together
+/// with the rest of the action, and they cannot be changed after the proposal
+/// is created. They can let `target` move the governor's assets, so they
+/// deserve the same scrutiny as the call itself.
+///
+/// The arguments of a deeper call must be known when the proposal is created.
+/// A deeper call whose arguments are computed during execution cannot be
+/// listed: for example the assets a vault's `mint(shares)` pulls at the
+/// exchange rate of that moment, or an amount reduced by a transfer fee. Such
+/// an action needs an intermediate contract that authorizes the deeper call
+/// itself.
+///
+/// # Which Calls to List
+///
+/// In Soroban, a call a contract makes itself is authorized by that contract
+/// automatically. The governor makes the call to `target`, so that call is
+/// authorized without any entry, even when `target` calls `require_auth` on
+/// the governor's address. Only the calls further down that check the
+/// governor's authorization go into `auth_entries`. Contracts in between that
+/// check nothing are not listed.
+///
+/// The call to `target` must not be listed. The host never uses an entry for
+/// it, so the calls nested inside that entry are not authorized either, and
+/// the execution fails. For example, take a vault whose `pull(from, amount)`
+/// calls `from.require_auth()` and then `token.transfer(from, vault, amount)`:
+///
+/// ```text
+/// governor
+///  └─ vault.pull(governor, 100)                      authorized automatically
+///      └─ token.transfer(governor, vault, 100)       needs an entry
+/// ```
+///
+/// The right list has a single entry, for `token.transfer(governor, vault,
+/// 100)`, with no `sub_invocations`. A list with an entry for
+/// `vault.pull(governor, 100)` and the transfer nested inside it fails,
+/// because the `vault.pull` entry is never used.
+///
+/// `sub_invocations` is for a deeper call that itself makes another call
+/// checking the governor's authorization. With a router between the governor
+/// and the same vault, both `vault.pull` and `token.transfer` are deeper calls:
+///
+/// ```text
+/// governor
+///  └─ router.route(...)                              checks nothing, not listed
+///      └─ vault.pull(governor, 100)                  needs an entry
+///          └─ token.transfer(governor, vault, 100)   needs an entry, nested in the one above
+/// ```
+///
+/// Here the list has one entry, for `vault.pull(governor, 100)`, with the
+/// entry for `token.transfer(governor, vault, 100)` in its `sub_invocations`.
+///
+/// See the security warning on [`Governor`] about custom accounts.
+#[contracttype]
+#[derive(Clone, Eq, PartialEq)]
+pub struct Action {
+    /// The contract to call.
+    pub target: Address,
+    /// The function to invoke on `target`.
+    pub function: Symbol,
+    /// The arguments of the call.
+    pub args: Vec<Val>,
+    /// The calls deeper in this action's call tree that the governor
+    /// authorizes. Empty when `target` needs no authorization from the
+    /// governor beyond the direct call.
+    pub auth_entries: Vec<InvokerContractAuthEntry>,
+}
+
+// `InvokerContractAuthEntry` does not implement `Debug`, so `Debug` can't be
+// derived. Only the number of auth entries is shown.
+impl core::fmt::Debug for Action {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Action")
+            .field("target", &self.target)
+            .field("function", &self.function)
+            .field("args", &self.args)
+            .field("auth_entries", &self.auth_entries.len())
+            .finish()
+    }
+}
+
 // ################## ERRORS ##################
 
 /// Errors that can occur in governor operations.
@@ -688,8 +862,8 @@ pub enum GovernorError {
     InsufficientProposerVotes = 4202,
     /// The proposal contains no actions.
     EmptyProposal = 4203,
-    /// The targets, functions, and args vectors have different lengths.
-    InvalidProposalLength = 4204,
+    /// The caller is not allowed to cancel the proposal.
+    UnauthorizedCanceller = 4204,
     /// The proposal is not in the active state.
     ProposalNotActive = 4205,
     /// The proposal has not succeeded.
@@ -735,8 +909,6 @@ pub enum GovernorError {
     TimelockAlreadySet = 4225,
     /// The executor is not the timelock contract.
     UnauthorizedExecutor = 4226,
-    /// The caller is not allowed to cancel the proposal.
-    UnauthorizedCanceller = 4227,
 }
 
 // ################## CONSTANTS ##################
@@ -762,9 +934,7 @@ pub struct ProposalCreated {
     pub proposal_id: BytesN<32>,
     #[topic]
     pub proposer: Address,
-    pub targets: Vec<Address>,
-    pub functions: Vec<Symbol>,
-    pub args: Vec<Vec<Val>>,
+    pub actions: Vec<Action>,
     pub vote_snapshot: u32,
     pub vote_end: u32,
     pub description: String,
@@ -777,21 +947,16 @@ pub struct ProposalCreated {
 /// * `e` - Access to Soroban environment.
 /// * `proposal_id` - The unique identifier of the proposal.
 /// * `proposer` - The address that created the proposal.
-/// * `targets` - The addresses of contracts to call.
-/// * `functions` - The function names to invoke on each target.
-/// * `args` - The arguments for each function call.
+/// * `actions` - The calls the proposal makes.
 /// * `vote_snapshot` - The ledger at which voting power is snapshotted. Voting
 ///   opens on the next ledger (`vote_snapshot + 1`).
 /// * `vote_end` - The last ledger where voting is active (inclusive).
 /// * `description` - The proposal description.
-#[allow(clippy::too_many_arguments)]
 pub fn emit_proposal_created(
     e: &Env,
     proposal_id: &BytesN<32>,
     proposer: &Address,
-    targets: &Vec<Address>,
-    functions: &Vec<Symbol>,
-    args: &Vec<Vec<Val>>,
+    actions: &Vec<Action>,
     vote_snapshot: u32,
     vote_end: u32,
     description: &String,
@@ -799,9 +964,7 @@ pub fn emit_proposal_created(
     ProposalCreated {
         proposal_id: proposal_id.clone(),
         proposer: proposer.clone(),
-        targets: targets.clone(),
-        functions: functions.clone(),
-        args: args.clone(),
+        actions: actions.clone(),
         vote_snapshot,
         vote_end,
         description: description.clone(),

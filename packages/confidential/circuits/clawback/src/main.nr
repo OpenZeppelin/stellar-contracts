@@ -5,8 +5,8 @@ mod tests;
 // Clawback circuit -- docs/compliance.md#circuit.
 //
 // Proves that a compliance seizure of the public amount `alpha` is bounded by
-// what the target actually holds, without revealing either balance, and that
-// the prover is the auditor the target's account is bound to. It is the only
+// what the target actually holds, with neither balance among its public
+// inputs, and that the prover is the auditor the target's account is bound to. It is the only
 // circuit in the system with no `r_e`, and the only one whose key-ownership
 // constraint is over an auditor key rather than an owner's.
 //
@@ -59,9 +59,8 @@ mod tests;
 //   7    addr_f        addr_f      Loaded from instance storage.
 //   8    _acct_f       acct_f      `address_to_field(account)`, computed
 //                                    per-call.
-//   9    _dest_f       dest_f      `address_to_field(destination)` under
-//                                    `Some`, the zero field under `None`;
-//                                    computed per-call.
+//   9    _dest_f       dest_f      `address_to_field(destination)`, computed
+//                                    per-call.
 //   10   _nonce        nonce       The target's clawback nonce, loaded from
 //                                    storage; the contract increments it on
 //                                    every seizure and recovery.

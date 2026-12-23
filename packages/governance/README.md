@@ -39,7 +39,7 @@ It is split into three traits, each building on the previous ones, plus an optio
 
 #### Core Concepts
 
-- **Proposals**: Bundles of on-chain calls (targets, functions, arguments) paired with a description
+- **Proposals**: Bundles of actions (on-chain calls: target, function, arguments) paired with a description. An action can also list deeper calls the governor authorizes while it runs (`auth_entries`), for targets such as vaults that pull the governor's tokens
 - **Voting**: Token holders vote during a voting period using snapshot-based voting power
 - **Counting**: Default simple counting (Against/For/Abstain). Whether a proposal passes (the quorum and the share of `for` votes) can be changed by overriding `proposal_succeeded()`
 - **Execution**: Successful proposals can be executed, triggering on-chain calls
