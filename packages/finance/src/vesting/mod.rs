@@ -147,8 +147,11 @@
 //!   not a loss. A clawback before `end` also lowers the vested amount, so
 //!   tokens that were vested but not yet released can become unvested again,
 //!   and vest by `end`. To claw back only unvested tokens, `release` should be
-//!   called first (anyone can). From `end` on this is not an issue, since
-//!   everything is already vested.
+//!   called first (anyone can). If the whole remaining balance is then clawed
+//!   back, the vested amount stays below the released amount for the rest of
+//!   the schedule: with the linear curve, `release` and `releasable` panic with
+//!   the same error until `end`, and return 0 from then on. A clawback from
+//!   `end` on has neither effect, since everything is already vested.
 //! - A token that reports a negative balance is treated as having a balance of
 //!   0.
 //! - Token-side failures are not mapped to vesting errors: the release reverts
