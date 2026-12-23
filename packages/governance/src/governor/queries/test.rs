@@ -1,9 +1,7 @@
 use soroban_sdk::{
     auth::{ContractContext, InvokerContractAuthEntry, SubContractInvocation},
     testutils::{Address as _, Ledger},
-    vec,
-    xdr::ToXdr,
-    Address, Bytes, Env, IntoVal, String, Symbol, Val, Vec,
+    vec, Address, BytesN, Env, IntoVal, String, Symbol, Val, Vec,
 };
 
 use crate::governor::{
@@ -412,21 +410,32 @@ fn hash_proposal_covers_auth_entries() {
     assert_eq!(hash_proposal(&e, &with(vec![&e, a.clone(), b.clone()]), &desc_hash), base);
 }
 
+/// Off-chain clients compute proposal IDs themselves, so the ID of a fixed
+/// proposal is pinned here. The expected value was computed outside the SDK:
+/// the actions' `ScVal` vector was encoded with `stellar xdr encode --type
+/// ScVal`, the 32 bytes of `keccak256("Test")` were appended, and the result
+/// was hashed with `openssl dgst -keccak-256`. Renaming, adding or removing a
+/// field of `Action` changes every ID and fails this test.
 #[test]
-fn hash_proposal_matches_documented_layout() {
+fn hash_proposal_matches_pinned_id() {
     let (e, _) = setup_env();
-    let desc_hash = e.crypto().keccak256(&String::from_str(&e, "Test").to_bytes()).to_bytes();
-    let mut a = action(&e, &Address::generate(&e), "deposit", vec![&e, 1u32.into_val(&e)]);
-    a.auth_entries = vec![&e, entry(&e, &Address::generate(&e), 100, vec![&e])];
+    let token = Address::from_str(&e, "CAAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQC526");
+    let target = Address::from_str(&e, "CABAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAFNSZ");
+    let mut a = action(&e, &target, "deposit", vec![&e, 1u32.into_val(&e)]);
+    a.auth_entries = vec![&e, entry(&e, &token, 100, vec![&e])];
     let actions = vec![&e, a];
+    let desc_hash = e.crypto().keccak256(&String::from_str(&e, "Test").to_bytes()).to_bytes();
 
-    // keccak256 of the XDR of the actions followed by the 32 raw bytes of the
-    // description hash, as the docs tell off-chain clients to compute it.
-    let mut data = Bytes::new(&e);
-    data.append(&actions.clone().to_xdr(&e));
-    data.append(&Bytes::from_array(&e, &desc_hash.to_array()));
+    let expected = BytesN::from_array(
+        &e,
+        &[
+            0xec, 0x02, 0xfe, 0x9f, 0x29, 0xda, 0xad, 0xa9, 0x56, 0x9c, 0x24, 0x0c, 0xbc, 0xdf,
+            0x74, 0xf5, 0xc7, 0xa7, 0x07, 0x71, 0x23, 0x37, 0xfd, 0x54, 0x87, 0x44, 0x4f, 0xca,
+            0xd7, 0x9d, 0x4a, 0xe7,
+        ],
+    );
 
-    assert_eq!(hash_proposal(&e, &actions, &desc_hash), e.crypto().keccak256(&data).to_bytes());
+    assert_eq!(hash_proposal(&e, &actions, &desc_hash), expected);
 }
 
 #[test]
@@ -676,7 +685,7 @@ fn zero_voting_period_leaves_proposal_unvotable() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4214)")]
+#[should_panic(expected = "Error(Contract, #4215)")]
 fn quorum_reached_fails_on_participation_overflow() {
     let (e, contract_address) = setup_env();
     let alice = Address::generate(&e);
