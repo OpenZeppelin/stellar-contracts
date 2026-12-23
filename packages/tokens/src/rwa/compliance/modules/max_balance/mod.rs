@@ -18,6 +18,13 @@
 //! [`storage::mark_preset_completed`]. Subsequent preset calls panic with
 //! [`crate::rwa::compliance::modules::ComplianceModuleError::PresetAlreadyCompleted`].
 //!
+//! The module does not see balance changes that happen before it is registered.
+//! The token should therefore stay paused from the first preset until the
+//! module is registered on all of its hooks, with no forced transfers,
+//! recoveries or burns in between, since these work while the token is paused.
+//! The preset phase should be finalized only after that, because the tracked
+//! balances cannot be corrected afterwards.
+//!
 //! [trex-src]: https://github.com/TokenySolutions/T-REX/blob/main/contracts/compliance/modular/modules/MaxBalanceModule.sol
 
 pub mod storage;
