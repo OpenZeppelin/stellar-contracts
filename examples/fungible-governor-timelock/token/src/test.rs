@@ -130,7 +130,6 @@ fn description_hash(e: &Env, description: &String) -> BytesN<32> {
 
 /// Creates a proposal, votes it through to Succeeded, and returns everything
 /// needed for queue/execute/cancel.
-#[allow(clippy::type_complexity)]
 fn create_succeeded_proposal(s: &TestSetup) -> (BytesN<32>, BytesN<32>, Vec<Action>, Address) {
     let proposer = Address::generate(&s.e);
     let voter1 = Address::generate(&s.e);
