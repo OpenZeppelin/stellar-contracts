@@ -280,7 +280,7 @@ fn cancel_proposal() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4226)")] // GovernorError::UnauthorizedCanceller
+#[should_panic(expected = "Error(Contract, #4204)")] // GovernorError::UnauthorizedCanceller
 fn cancel_fails_when_operator_is_not_proposer() {
     let s = setup();
     let proposer = Address::generate(&s.e);
@@ -298,7 +298,7 @@ fn cancel_fails_when_operator_is_not_proposer() {
 }
 
 #[test]
-#[should_panic(expected = "#4205")]
+#[should_panic(expected = "#4206")]
 fn execute_fails_when_defeated() {
     let s = setup();
     let proposer = Address::generate(&s.e);
@@ -487,7 +487,7 @@ fn voting_power_snapshot_at_proposal_creation() {
 }
 
 #[test]
-#[should_panic(expected = "#4204")]
+#[should_panic(expected = "#4205")]
 fn cannot_vote_before_voting_starts() {
     let s = setup();
     let proposer = Address::generate(&s.e);
@@ -507,7 +507,7 @@ fn cannot_vote_before_voting_starts() {
 }
 
 #[test]
-#[should_panic(expected = "#4204")]
+#[should_panic(expected = "#4205")]
 fn cannot_vote_after_voting_ends() {
     let s = setup();
     let proposer = Address::generate(&s.e);

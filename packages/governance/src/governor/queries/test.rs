@@ -685,7 +685,7 @@ fn zero_voting_period_leaves_proposal_unvotable() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4214)")]
+#[should_panic(expected = "Error(Contract, #4215)")]
 fn quorum_reached_fails_on_participation_overflow() {
     let (e, contract_address) = setup_env();
     let alice = Address::generate(&e);

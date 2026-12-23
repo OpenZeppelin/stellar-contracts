@@ -24,7 +24,7 @@ fn counting_mode_returns_simple() {
 // ################## QUORUM MANAGEMENT TESTS ##################
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4217)")]
+#[should_panic(expected = "Error(Contract, #4218)")]
 fn get_quorum_fails_when_not_set() {
     let (e, contract_address) = setup_env();
 
@@ -138,7 +138,7 @@ fn quorum_checkpoint_same_ledger_updates_in_place() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4217)")]
+#[should_panic(expected = "Error(Contract, #4218)")]
 fn quorum_checkpoint_before_first_checkpoint_panics() {
     let (e, contract_address) = setup_env();
 
@@ -166,7 +166,7 @@ fn set_and_get_name() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4212)")]
+#[should_panic(expected = "Error(Contract, #4213)")]
 fn get_name_fails_when_not_set() {
     let (e, contract_address) = setup_env();
 
@@ -186,7 +186,7 @@ fn set_and_get_version() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4213)")]
+#[should_panic(expected = "Error(Contract, #4214)")]
 fn get_version_fails_when_not_set() {
     let (e, contract_address) = setup_env();
 
@@ -206,7 +206,7 @@ fn set_and_get_proposal_threshold() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4211)")]
+#[should_panic(expected = "Error(Contract, #4212)")]
 fn get_proposal_threshold_fails_when_not_set() {
     let (e, contract_address) = setup_env();
 
@@ -226,7 +226,7 @@ fn set_and_get_voting_delay() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4209)")]
+#[should_panic(expected = "Error(Contract, #4210)")]
 fn get_voting_delay_fails_when_not_set() {
     let (e, contract_address) = setup_env();
 
@@ -246,7 +246,7 @@ fn set_and_get_voting_period() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4210)")]
+#[should_panic(expected = "Error(Contract, #4211)")]
 fn get_voting_period_fails_when_not_set() {
     let (e, contract_address) = setup_env();
 
@@ -256,7 +256,7 @@ fn get_voting_period_fails_when_not_set() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4222)")]
+#[should_panic(expected = "Error(Contract, #4223)")]
 fn set_voting_period_rejects_zero() {
     let (e, contract_address) = setup_env();
 
@@ -308,7 +308,7 @@ fn set_and_get_token_contract() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4219)")]
+#[should_panic(expected = "Error(Contract, #4220)")]
 fn get_token_contract_fails_when_not_set() {
     let (e, contract_address) = setup_env();
 
@@ -318,7 +318,7 @@ fn get_token_contract_fails_when_not_set() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4218)")]
+#[should_panic(expected = "Error(Contract, #4219)")]
 fn set_token_contract_fails_when_already_set() {
     let (e, contract_address) = setup_env();
     let token1 = Address::generate(&e);
@@ -331,7 +331,7 @@ fn set_token_contract_fails_when_already_set() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4218)")]
+#[should_panic(expected = "Error(Contract, #4219)")]
 fn set_token_contract_fails_on_same_address() {
     let (e, contract_address) = setup_env();
     let token = Address::generate(&e);

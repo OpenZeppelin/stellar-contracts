@@ -277,7 +277,7 @@ fn multiple_for_votes_accumulate() {
 // ################## ERROR TESTS ##################
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4215)")]
+#[should_panic(expected = "Error(Contract, #4216)")]
 fn count_vote_fails_on_double_vote() {
     let (e, contract_address) = setup_env();
     let alice = Address::generate(&e);
@@ -290,7 +290,7 @@ fn count_vote_fails_on_double_vote() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4215)")]
+#[should_panic(expected = "Error(Contract, #4216)")]
 fn count_vote_fails_on_double_vote_different_type() {
     let (e, contract_address) = setup_env();
     let alice = Address::generate(&e);
@@ -304,7 +304,7 @@ fn count_vote_fails_on_double_vote_different_type() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4216)")]
+#[should_panic(expected = "Error(Contract, #4217)")]
 fn count_vote_fails_on_invalid_vote_type() {
     let (e, contract_address) = setup_env();
     let alice = Address::generate(&e);
@@ -316,7 +316,7 @@ fn count_vote_fails_on_invalid_vote_type() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4216)")]
+#[should_panic(expected = "Error(Contract, #4217)")]
 fn count_vote_fails_on_large_invalid_vote_type() {
     let (e, contract_address) = setup_env();
     let alice = Address::generate(&e);
@@ -328,7 +328,7 @@ fn count_vote_fails_on_large_invalid_vote_type() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4214)")]
+#[should_panic(expected = "Error(Contract, #4215)")]
 fn count_vote_overflow_for_votes() {
     let (e, contract_address) = setup_env();
     let alice = Address::generate(&e);
@@ -342,7 +342,7 @@ fn count_vote_overflow_for_votes() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4214)")]
+#[should_panic(expected = "Error(Contract, #4215)")]
 fn count_vote_overflow_against_votes() {
     let (e, contract_address) = setup_env();
     let alice = Address::generate(&e);
@@ -356,7 +356,7 @@ fn count_vote_overflow_against_votes() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4214)")]
+#[should_panic(expected = "Error(Contract, #4215)")]
 fn count_vote_overflow_abstain_votes() {
     let (e, contract_address) = setup_env();
     let alice = Address::generate(&e);
@@ -593,7 +593,7 @@ fn propose_fails_with_empty_proposal() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4220)")]
+#[should_panic(expected = "Error(Contract, #4221)")]
 fn propose_fails_with_description_too_long() {
     let (e, contract_address, token_address) = setup_env_with_token();
     setup_governor_config(&e, &contract_address);
@@ -691,7 +691,7 @@ fn propose_ignores_votes_gained_in_the_same_ledger() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4214)")]
+#[should_panic(expected = "Error(Contract, #4215)")]
 fn propose_fails_on_voting_schedule_overflow() {
     let (e, contract_address, token_address) = setup_env_with_token();
     set_mock_voting_power(&e, &token_address, 1000);
@@ -739,7 +739,7 @@ fn cast_vote_returns_weight_when_active() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4204)")]
+#[should_panic(expected = "Error(Contract, #4205)")]
 fn cast_vote_fails_when_defeated() {
     let (e, contract_address, token_address) = setup_env_with_token();
     setup_governor_config(&e, &contract_address);
@@ -821,7 +821,7 @@ fn cast_vote_emits_event() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4204)")]
+#[should_panic(expected = "Error(Contract, #4205)")]
 fn cast_vote_fails_when_proposal_not_active() {
     let (e, contract_address, token_address) = setup_env_with_token();
     setup_governor_config(&e, &contract_address);
@@ -843,7 +843,7 @@ fn cast_vote_fails_when_proposal_not_active() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4215)")]
+#[should_panic(expected = "Error(Contract, #4216)")]
 fn cast_vote_fails_on_double_vote() {
     let (e, contract_address, token_address) = setup_env_with_token();
     setup_governor_config(&e, &contract_address);
@@ -971,7 +971,7 @@ fn cancel_defeated_proposal() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4208)")]
+#[should_panic(expected = "Error(Contract, #4209)")]
 fn cancel_fails_when_already_canceled() {
     let (e, contract_address, token_address) = setup_env_with_token();
     setup_governor_config(&e, &contract_address);
@@ -1082,7 +1082,7 @@ fn execute_succeeded_proposal() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4205)")]
+#[should_panic(expected = "Error(Contract, #4206)")]
 fn execute_fails_when_not_succeeded() {
     let (e, contract_address, token_address) = setup_env_with_token();
     setup_governor_config(&e, &contract_address);
@@ -1100,7 +1100,7 @@ fn execute_fails_when_not_succeeded() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4207)")]
+#[should_panic(expected = "Error(Contract, #4208)")]
 fn execute_fails_when_already_executed() {
     let (e, contract_address, token_address) = setup_env_with_token();
     setup_governor_config(&e, &contract_address);
@@ -1141,7 +1141,7 @@ fn execute_emits_event() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4208)")]
+#[should_panic(expected = "Error(Contract, #4209)")]
 fn cancel_fails_when_already_executed() {
     let (e, contract_address, token_address) = setup_env_with_token();
     setup_governor_config(&e, &contract_address);
@@ -1313,7 +1313,7 @@ fn queue_eta_saturates_at_max_ledger() {
 // at the integration level in the example contracts.
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4205)")]
+#[should_panic(expected = "Error(Contract, #4206)")]
 fn queue_fails_when_not_succeeded() {
     let (e, contract_address, token_address) = setup_env_with_token();
     setup_governor_config(&e, &contract_address);
@@ -1637,7 +1637,7 @@ fn setup_outcome(
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4205)")]
+#[should_panic(expected = "Error(Contract, #4206)")]
 fn succeeded_hook_defeated_proposal_cannot_be_queued() {
     // 60 / 100 is a simple majority, but below two thirds.
     let s = setup_outcome(|e| e.register(SucceededHookGovernor, ()), 60, 40);
@@ -1677,7 +1677,7 @@ fn succeeded_hook_succeeded_proposal_is_queued_and_executed() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4205)")]
+#[should_panic(expected = "Error(Contract, #4206)")]
 fn proposal_state_override_defeated_proposal_cannot_be_executed() {
     let s = setup_outcome(|e| e.register(StateOverrideGovernor, ()), 60, 40);
     let governor = StateOverrideGovernorClient::new(&s.e, &s.governor);
@@ -1854,7 +1854,7 @@ fn force_state(s: &OutcomeSetup, state: ProposalState) {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4204)")]
+#[should_panic(expected = "Error(Contract, #4205)")]
 fn cast_vote_rejected_when_reported_state_is_not_active() {
     let s = setup_outcome(|e| e.register(ForcedStateGovernor, ()), 0, 0);
     let governor = ForcedStateGovernorClient::new(&s.e, &s.governor);
@@ -1947,7 +1947,7 @@ fn failing_outcome_check_does_not_block_recorded_state() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4217)")]
+#[should_panic(expected = "Error(Contract, #4218)")]
 fn failing_outcome_check_fails_once_outcome_is_needed() {
     let s = setup_outcome(|e| e.register(FailingOutcomeGovernor, ()), 0, 0);
     let governor = FailingOutcomeGovernorClient::new(&s.e, &s.governor);
@@ -2395,29 +2395,29 @@ fn error_codes_are_contiguous() {
         (GovernorError::ProposalAlreadyExists, 4201),
         (GovernorError::InsufficientProposerVotes, 4202),
         (GovernorError::EmptyProposal, 4203),
-        (GovernorError::ProposalNotActive, 4204),
-        (GovernorError::ProposalNotSuccessful, 4205),
-        (GovernorError::ProposalNotQueued, 4206),
-        (GovernorError::ProposalAlreadyExecuted, 4207),
-        (GovernorError::ProposalNotCancellable, 4208),
-        (GovernorError::VotingDelayNotSet, 4209),
-        (GovernorError::VotingPeriodNotSet, 4210),
-        (GovernorError::ProposalThresholdNotSet, 4211),
-        (GovernorError::NameNotSet, 4212),
-        (GovernorError::VersionNotSet, 4213),
-        (GovernorError::MathOverflow, 4214),
-        (GovernorError::AlreadyVoted, 4215),
-        (GovernorError::InvalidVoteType, 4216),
-        (GovernorError::QuorumNotSet, 4217),
-        (GovernorError::TokenContractAlreadySet, 4218),
-        (GovernorError::TokenContractNotSet, 4219),
-        (GovernorError::DescriptionTooLong, 4220),
-        (GovernorError::QueueNotEnabled, 4221),
-        (GovernorError::InvalidVotingPeriod, 4222),
-        (GovernorError::TimelockNotSet, 4223),
-        (GovernorError::TimelockAlreadySet, 4224),
-        (GovernorError::UnauthorizedExecutor, 4225),
-        (GovernorError::UnauthorizedCanceller, 4226),
+        (GovernorError::UnauthorizedCanceller, 4204),
+        (GovernorError::ProposalNotActive, 4205),
+        (GovernorError::ProposalNotSuccessful, 4206),
+        (GovernorError::ProposalNotQueued, 4207),
+        (GovernorError::ProposalAlreadyExecuted, 4208),
+        (GovernorError::ProposalNotCancellable, 4209),
+        (GovernorError::VotingDelayNotSet, 4210),
+        (GovernorError::VotingPeriodNotSet, 4211),
+        (GovernorError::ProposalThresholdNotSet, 4212),
+        (GovernorError::NameNotSet, 4213),
+        (GovernorError::VersionNotSet, 4214),
+        (GovernorError::MathOverflow, 4215),
+        (GovernorError::AlreadyVoted, 4216),
+        (GovernorError::InvalidVoteType, 4217),
+        (GovernorError::QuorumNotSet, 4218),
+        (GovernorError::TokenContractAlreadySet, 4219),
+        (GovernorError::TokenContractNotSet, 4220),
+        (GovernorError::DescriptionTooLong, 4221),
+        (GovernorError::QueueNotEnabled, 4222),
+        (GovernorError::InvalidVotingPeriod, 4223),
+        (GovernorError::TimelockNotSet, 4224),
+        (GovernorError::TimelockAlreadySet, 4225),
+        (GovernorError::UnauthorizedExecutor, 4226),
     ];
     for (error, code) in codes {
         assert_eq!(error as u32, code);

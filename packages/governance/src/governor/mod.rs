@@ -195,20 +195,21 @@
 //!   that already passed can never be carried out.
 //! - With a timelock ([`timelock_control`]), an operation queued before the
 //!   upgrade still calls `execute` with the old arguments and fails when it
-//!   runs. The governor cannot cancel it either. Only a canceller of the
-//!   timelock can remove it, by cancelling it on the timelock directly.
+//!   runs. The governor, which is the timelock's only canceller, can no longer
+//!   find the proposal to cancel it either.
 //!
-//! The error codes changed as well (`InvalidProposalLength` was removed and
-//! the codes after it moved down by one), and the [`ProposalCreated`] event
-//! now carries `actions` instead of the three lists. Off-chain clients that
-//! read these need updating.
+//! The error `InvalidProposalLength` was removed, and its code (4204) now
+//! belongs to [`GovernorError::UnauthorizedCanceller`]. The
+//! [`ProposalCreated`] event now carries `actions` instead of the three lists.
+//! Off-chain clients that read these need updating.
 //!
 //! ### Mitigation
 //!
 //! Before upgrading, let every open proposal finish (execute it, or let it be
-//! defeated or expire) or cancel it, and cancel on the timelock any operation
-//! that such a proposal queued. Proposals created after the upgrade work
-//! normally.
+//! defeated or expire) or cancel it. With a timelock, every `Queued` proposal
+//! has to be executed or cancelled through the governor, whose `cancel` also
+//! cancels the operation on the timelock. Proposals created after the upgrade
+//! work normally.
 
 pub mod queries;
 pub mod settings;
@@ -738,6 +739,11 @@ pub enum ProposalState {
 /// - An entry authorizes a deeper call only if the contract, the function name
 ///   and every argument are equal. A transfer of another amount, or to another
 ///   recipient, is not authorized.
+/// - The arguments compared are the ones the called contract asks the governor
+///   to authorize. With `require_auth()` these are all the arguments of the
+///   call. With `require_auth_for_args()` the contract chooses them and can
+///   leave some of the call's arguments out, so one entry can match calls that
+///   differ in the arguments left out.
 /// - Each entry authorizes one call. A target that makes the same deeper call
 ///   twice needs the entry listed twice.
 /// - The entries apply only to this action. Another action of the same proposal
@@ -842,53 +848,53 @@ pub enum GovernorError {
     InsufficientProposerVotes = 4202,
     /// The proposal contains no actions.
     EmptyProposal = 4203,
+    /// The caller is not allowed to cancel the proposal.
+    UnauthorizedCanceller = 4204,
     /// The proposal is not in the active state.
-    ProposalNotActive = 4204,
+    ProposalNotActive = 4205,
     /// The proposal has not succeeded.
-    ProposalNotSuccessful = 4205,
+    ProposalNotSuccessful = 4206,
     /// The proposal has not been queued.
-    ProposalNotQueued = 4206,
+    ProposalNotQueued = 4207,
     /// The proposal has already been executed.
-    ProposalAlreadyExecuted = 4207,
+    ProposalAlreadyExecuted = 4208,
     /// The proposal is in a non-cancellable state (`Canceled`, `Expired`, or
     /// `Executed`).
-    ProposalNotCancellable = 4208,
+    ProposalNotCancellable = 4209,
     /// The voting delay has not been set.
-    VotingDelayNotSet = 4209,
+    VotingDelayNotSet = 4210,
     /// The voting period has not been set.
-    VotingPeriodNotSet = 4210,
+    VotingPeriodNotSet = 4211,
     /// The proposal threshold has not been set.
-    ProposalThresholdNotSet = 4211,
+    ProposalThresholdNotSet = 4212,
     /// The name has not been set.
-    NameNotSet = 4212,
+    NameNotSet = 4213,
     /// The version has not been set.
-    VersionNotSet = 4213,
+    VersionNotSet = 4214,
     /// Arithmetic overflow occurred.
-    MathOverflow = 4214,
+    MathOverflow = 4215,
     /// The account has already voted on this proposal.
-    AlreadyVoted = 4215,
+    AlreadyVoted = 4216,
     /// The vote type is invalid (must be 0, 1, or 2).
-    InvalidVoteType = 4216,
+    InvalidVoteType = 4217,
     /// The quorum has not been set.
-    QuorumNotSet = 4217,
+    QuorumNotSet = 4218,
     /// The token contract has already been set (can only be initialized once).
-    TokenContractAlreadySet = 4218,
+    TokenContractAlreadySet = 4219,
     /// The token contract has not been set.
-    TokenContractNotSet = 4219,
+    TokenContractNotSet = 4220,
     /// The proposal description exceeds the maximum allowed length.
-    DescriptionTooLong = 4220,
+    DescriptionTooLong = 4221,
     /// Queuing is not enabled for this governor.
-    QueueNotEnabled = 4221,
+    QueueNotEnabled = 4222,
     /// The voting period is zero, which would leave every proposal unvotable.
-    InvalidVotingPeriod = 4222,
+    InvalidVotingPeriod = 4223,
     /// The timelock contract has not been set.
-    TimelockNotSet = 4223,
+    TimelockNotSet = 4224,
     /// The timelock contract has already been set.
-    TimelockAlreadySet = 4224,
+    TimelockAlreadySet = 4225,
     /// The executor is not the timelock contract.
-    UnauthorizedExecutor = 4225,
-    /// The caller is not allowed to cancel the proposal.
-    UnauthorizedCanceller = 4226,
+    UnauthorizedExecutor = 4226,
 }
 
 // ################## CONSTANTS ##################

@@ -389,7 +389,7 @@ fn timelock_returns_stored_address() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4224)")] // GovernorError::TimelockAlreadySet
+#[should_panic(expected = "Error(Contract, #4225)")] // GovernorError::TimelockAlreadySet
 fn set_timelock_fails_when_already_set() {
     let s = setup(false);
     s.e.as_contract(&s.governor.address, || {
@@ -398,7 +398,7 @@ fn set_timelock_fails_when_already_set() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4223)")] // GovernorError::TimelockNotSet
+#[should_panic(expected = "Error(Contract, #4224)")] // GovernorError::TimelockNotSet
 fn get_timelock_fails_when_not_set() {
     let (e, contract) = setup_env();
     e.as_contract(&contract, || {
@@ -407,7 +407,7 @@ fn get_timelock_fails_when_not_set() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4223)")] // GovernorError::TimelockNotSet
+#[should_panic(expected = "Error(Contract, #4224)")] // GovernorError::TimelockNotSet
 fn queue_fails_when_timelock_not_set() {
     let (e, contract) = setup_env();
     e.as_contract(&contract, || {
@@ -416,7 +416,7 @@ fn queue_fails_when_timelock_not_set() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4223)")] // GovernorError::TimelockNotSet
+#[should_panic(expected = "Error(Contract, #4224)")] // GovernorError::TimelockNotSet
 fn execute_fails_when_timelock_not_set() {
     let (e, contract) = setup_env();
     e.as_contract(&contract, || {
@@ -446,7 +446,7 @@ fn cancel_works_without_timelock_when_not_queued() {
 // ################## EXECUTE: WHO MAY EXECUTE ##################
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4225)")] // GovernorError::UnauthorizedExecutor
+#[should_panic(expected = "Error(Contract, #4226)")] // GovernorError::UnauthorizedExecutor
 fn execute_fails_when_executor_is_not_the_timelock() {
     let s = setup(true);
     let eta = s.now() + MIN_DELAY;
@@ -489,14 +489,14 @@ fn full_lifecycle_needs_no_signatures() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4206)")] // GovernorError::ProposalNotQueued
+#[should_panic(expected = "Error(Contract, #4207)")] // GovernorError::ProposalNotQueued
 fn execute_fails_when_not_queued() {
     let s = setup(true);
     s.governor.execute(&s.p.actions, &s.p.description_hash, &s.timelock.address);
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4206)")] // GovernorError::ProposalNotQueued
+#[should_panic(expected = "Error(Contract, #4207)")] // GovernorError::ProposalNotQueued
 fn execute_helper_fails_when_succeeded_but_not_queued() {
     let (e, contract) = setup_env();
     e.as_contract(&contract, || {
@@ -794,7 +794,7 @@ fn cancel_fails_when_proposal_not_found() {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4208)")] // GovernorError::ProposalNotCancellable
+#[should_panic(expected = "Error(Contract, #4209)")] // GovernorError::ProposalNotCancellable
 fn cancel_executed_proposal_fails() {
     let s = setup(true);
     let eta = s.now() + MIN_DELAY;
@@ -931,7 +931,7 @@ fn cancel_queued_proposal_with_auth_entries() {
 // ################## CHANGING THE TIMELOCK ##################
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4225)")] // GovernorError::UnauthorizedExecutor
+#[should_panic(expected = "Error(Contract, #4226)")] // GovernorError::UnauthorizedExecutor
 fn switching_timelock_strands_queued_execute() {
     let s = setup(true);
     let eta = s.now() + MIN_DELAY;
