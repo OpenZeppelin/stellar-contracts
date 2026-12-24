@@ -84,6 +84,91 @@
 //! below. These modules act as the default implementations for the most common
 //! needs.
 //!
+//! ## Upgrading from v0.7.x
+//!
+//! Some storage entries of the RWA contracts changed after `stellar-tokens`
+//! v0.7.x. A contract upgraded in place keeps the old entries, which the
+//! current version does not read.
+//!
+//! The tokens, their compliance contract and its modules have to be upgraded
+//! together, in the same transaction when possible: the compliance hooks
+//! changed, so calls between the old and the new versions fail. The identity
+//! registry can be upgraded separately.
+//!
+//! Before the upgrade, while the old code is still running:
+//!
+//! 1. Finish the pending recoveries by calling `recover_balance` on every token
+//!    where a recovered wallet still has a balance. The registry now blocks
+//!    removing the new wallet, or recovering it to another one, until these
+//!    balances have moved, but only for recoveries made after the upgrade: the
+//!    `RecoveredFrom` entry it relies on did not exist in v0.7.x. Do this
+//!    before the next step: a new registry does not know about past recoveries,
+//!    so `recover_balance` fails for a token that was moved to it.
+//! 2. Check `linked_tokens` on the compliance contract and on the identity
+//!    registry. At most [`utils::token_binder::MAX_TOKENS`] tokens can be bound
+//!    to one contract now, while v0.7.x allowed 10,000. A contract above the
+//!    limit cannot be migrated until the excess tokens are moved to another
+//!    contract of the same kind, which has the same limit:
+//!    - Set up the other contract. A new identity registry needs the identities
+//!      of all the holders of the moved tokens. Do not register recovered
+//!      wallets there: only the old registry knows that they have to stay
+//!      blocked.
+//!    - A new compliance contract has no modules, so it enforces no rules.
+//!      Deploy new modules for it, because a v0.7.x module works with a single
+//!      compliance contract. Register them, and carry over their configuration
+//!      and state.
+//!    - If the identity registry changes, call `set_irs_address` for the token
+//!      in every module that reads the registry.
+//!    - Bind the token there, and point the token to it with `set_compliance`,
+//!      or with `set_identity_verifier` to a verifier that uses the new
+//!      registry.
+//!    - Only then unbind the token from the old contract. A token that is
+//!      unbound but still uses the old contracts is broken: the compliance
+//!      contract rejects its transfers, mints and burns, and the identity
+//!      registry leaves it out of its balance checks.
+//!
+//! In the same transaction as the upgrade of each contract (see
+//! `examples/upgradeable/upgrader`):
+//!
+//! 3. Call [`utils::token_binder::migrate_linked_tokens`] in both the
+//!    compliance contract and the identity registry. Until then, their list of
+//!    linked tokens is empty. The compliance contract rejects the calls of the
+//!    token with [`compliance::ComplianceError::TokenNotBound`], so transfers,
+//!    mints and burns fail. The identity registry **fails silently**: it finds
+//!    no token to check, so a wallet that still has a balance can be removed.
+//!    Every migrated token emits an event, and two long lists can exceed the
+//!    event size limit of a transaction. Upgrade and migrate the identity
+//!    registry in its own transaction in that case.
+//! 4. Move the checks of custom compliance modules from `can_transfer` and
+//!    `can_create` to `on_transfer` and `on_created`, which reject by
+//!    panicking. Register the modules on
+//!    [`compliance::ComplianceHook::Transferred`] and
+//!    [`compliance::ComplianceHook::Created`] with `add_module_to`, unless they
+//!    already are. This also **fails silently**: the `CanTransfer` and
+//!    `CanCreate` hooks no longer exist, so a module registered only on them is
+//!    never called, and what it used to reject goes through. Skip the moved
+//!    checks, but not the bookkeeping, for [`compliance::TransferKind::Forced`]
+//!    and [`compliance::TransferKind::Recovery`]. In v0.7.x, `forced_transfer`
+//!    and `recover_balance` did not call `can_transfer`, but they do reach
+//!    `on_transfer` now, so the checks could block a seizure or the recovery of
+//!    a lost wallet.
+//! 5. In custom compliance modules, call
+//!    [`compliance::modules::storage::set_compliance_address`] for every token.
+//!    v0.7.x stored one compliance address per module, and it is now stored per
+//!    token. Until then, `get_compliance_address` fails with
+//!    [`compliance::modules::ComplianceModuleError::ComplianceNotSet`].
+//!
+//! In the token contract:
+//!
+//! 6. Migrate the total supply in the same transaction as the upgrade, refer to
+//!    [`crate::fungible::total_supply::migrate_total_supply`].
+//! 7. If the token uses [`extensions::doc_manager`] and has more than
+//!    [`extensions::doc_manager::BUCKET_SIZE`] documents, split the old buckets
+//!    as described there: a bucket held 50 documents up to v0.8.0, and holds 25
+//!    now. Keep the document functions unavailable until all buckets are split,
+//!    which can take several transactions. Until then, reads return the wrong
+//!    documents or fail, and writes corrupt the buckets.
+//!
 //! ## Batch Operations
 //!
 //! The operator-gated entry points have `batch_` siblings that apply the same
