@@ -97,13 +97,22 @@
 //!
 //! Before the upgrade, while the old code is still running:
 //!
-//! 1. Check `linked_tokens` on the compliance contract and on the identity
+//! 1. Finish the pending recoveries by calling `recover_balance` on every token
+//!    where a recovered wallet still has a balance. The registry now blocks
+//!    removing the new wallet, or recovering it to another one, until these
+//!    balances have moved, but only for recoveries made after the upgrade: the
+//!    `RecoveredFrom` entry it relies on did not exist in v0.7.x. Do this
+//!    before the next step: a new registry does not know about past recoveries,
+//!    so `recover_balance` fails for a token that was moved to it.
+//! 2. Check `linked_tokens` on the compliance contract and on the identity
 //!    registry. At most [`utils::token_binder::MAX_TOKENS`] tokens can be bound
 //!    to one contract now, while v0.7.x allowed 10,000. A contract above the
 //!    limit cannot be migrated until the excess tokens are moved to another
 //!    contract of the same kind, which has the same limit:
 //!    - Set up the other contract. A new identity registry needs the identities
-//!      of all the holders of the moved tokens.
+//!      of all the holders of the moved tokens. Do not register recovered
+//!      wallets there: only the old registry knows that they have to stay
+//!      blocked.
 //!    - A new compliance contract has no modules, so it enforces no rules.
 //!      Deploy new modules for it, because a v0.7.x module works with a single
 //!      compliance contract. Register them, and carry over their configuration
@@ -117,11 +126,6 @@
 //!      unbound but still uses the old contracts is broken: the compliance
 //!      contract rejects its transfers, mints and burns, and the identity
 //!      registry leaves it out of its balance checks.
-//! 2. Finish the pending recoveries by calling `recover_balance` on every token
-//!    where a recovered wallet still has a balance. The registry now blocks
-//!    removing the new wallet, or recovering it to another one, until these
-//!    balances have moved, but only for recoveries made after the upgrade: the
-//!    `RecoveredFrom` entry it relies on did not exist in v0.7.x.
 //!
 //! In the same transaction as the upgrade of each contract (see
 //! `examples/upgradeable/upgrader`):
@@ -142,7 +146,12 @@
 //!    [`compliance::ComplianceHook::Created`] with `add_module_to`, unless they
 //!    already are. This also **fails silently**: the `CanTransfer` and
 //!    `CanCreate` hooks no longer exist, so a module registered only on them is
-//!    never called, and what it used to reject goes through.
+//!    never called, and what it used to reject goes through. Skip the moved
+//!    checks, but not the bookkeeping, for [`compliance::TransferKind::Forced`]
+//!    and [`compliance::TransferKind::Recovery`]. In v0.7.x, `forced_transfer`
+//!    and `recover_balance` did not call `can_transfer`, but they do reach
+//!    `on_transfer` now, so the checks could block a seizure or the recovery of
+//!    a lost wallet.
 //! 5. In custom compliance modules, call
 //!    [`compliance::modules::storage::set_compliance_address`] for every token.
 //!    v0.7.x stored one compliance address per module, and it is now stored per
