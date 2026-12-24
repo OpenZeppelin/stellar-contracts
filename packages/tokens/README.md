@@ -154,7 +154,7 @@ The `rwa` module implements Real World Asset tokens, based on the T-REX (ERC-364
 
 #### Upgrading from v0.7.x
 
-Compliance contracts and identity registries upgraded from v0.7.x have to migrate their linked tokens with `migrate_linked_tokens` in the same transaction as the upgrade. Otherwise transfers, mints and burns fail, and the identity registry silently skips its balance checks. Check the number of linked tokens **before** upgrading: a contract with more than 75 cannot be migrated until the excess tokens are unbound. The "Upgrading from v0.7.x" section of the `rwa` module documentation lists all the steps.
+Compliance contracts and identity registries upgraded from v0.7.x have to migrate their linked tokens with `migrate_linked_tokens` in the same transaction as the upgrade. Otherwise transfers, mints and burns fail, and the identity registry silently skips its balance checks. Check the number of linked tokens **before** upgrading: a contract with more than 75 cannot be migrated until the excess tokens are moved to another compliance contract or identity registry. Unbinding them without moving them breaks them. The "Upgrading from v0.7.x" section of the `rwa` module documentation lists all the steps.
 
 ## Design Philosophy
 

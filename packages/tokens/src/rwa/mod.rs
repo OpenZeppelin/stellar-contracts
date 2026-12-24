@@ -95,7 +95,17 @@
 //! 1. Check `linked_tokens` on the compliance contract and on the identity
 //!    registry. At most [`utils::token_binder::MAX_TOKENS`] tokens can be bound
 //!    to one contract now, while v0.7.x allowed 10,000. A contract above the
-//!    limit cannot be migrated until the excess tokens are unbound.
+//!    limit cannot be migrated until the excess tokens are moved to another
+//!    contract of the same kind, which has the same limit:
+//!    - Set up the other contract. A new identity registry needs the identities
+//!      of all the holders of the moved tokens.
+//!    - Bind the token there, and point the token to it with `set_compliance`,
+//!      or with `set_identity_verifier` to a verifier that uses the new
+//!      registry.
+//!    - Only then unbind the token from the old contract. A token that is
+//!      unbound but still uses the old contracts is broken: the compliance
+//!      contract rejects its transfers, mints and burns, and the identity
+//!      registry leaves it out of its balance checks.
 //! 2. Finish the pending recoveries by calling `recover_balance` on every token
 //!    where a recovered wallet still has a balance. The registry now blocks
 //!    removing the new wallet, or recovering it to another one, until these
