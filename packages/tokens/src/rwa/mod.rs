@@ -158,8 +158,16 @@
 //!    token. Until then, `get_compliance_address` fails with
 //!    [`compliance::modules::ComplianceModuleError::ComplianceNotSet`].
 //!
-//! The token contract itself has to migrate its total supply, refer to
-//! [`crate::fungible::total_supply::migrate_total_supply`].
+//! In the token contract:
+//!
+//! 6. Migrate the total supply in the same transaction as the upgrade, refer to
+//!    [`crate::fungible::total_supply::migrate_total_supply`].
+//! 7. If the token uses [`extensions::doc_manager`] and has more than
+//!    [`extensions::doc_manager::BUCKET_SIZE`] documents, split the old buckets
+//!    as described there: a bucket held 50 documents up to v0.8.0, and holds 25
+//!    now. Keep the document functions unavailable until all buckets are split,
+//!    which can take several transactions. Until then, reads return the wrong
+//!    documents or fail, and writes corrupt the buckets.
 //!
 //! ## Batch Operations
 //!
