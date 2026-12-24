@@ -225,9 +225,8 @@ enum LegacyTokenBinderStorageKey {
     TotalCount,
 }
 
-/// Binds the tokens recorded by `stellar-tokens` v0.7.x, and removes the
-/// v0.7.x entries. Does nothing when there are none, so calling it again is
-/// safe.
+/// Binds the tokens recorded by `stellar-tokens` v0.7.x, and removes the old
+/// list. Does nothing when there is none, so calling it again is safe.
 ///
 /// A contract upgraded in place from v0.7.x keeps its token list under keys
 /// that the current version does not read. Until this function runs,
@@ -243,7 +242,9 @@ enum LegacyTokenBinderStorageKey {
 ///
 /// * [`TokenBinderError::MaxTokensReached`] - If more than [`MAX_TOKENS`]
 ///   tokens were bound. v0.7.x allowed 10,000, so the excess tokens have to be
-///   unbound before the upgrade.
+///   moved to another contract before the upgrade. Unbinding them without
+///   moving them breaks them, refer to the "Upgrading from v0.7.x" section of
+///   [`crate::rwa`].
 /// * [`TokenBinderError::TokenAlreadyBound`] - If one of the tokens was already
 ///   bound again after the upgrade.
 ///
@@ -254,6 +255,11 @@ enum LegacyTokenBinderStorageKey {
 /// * topics - `["token_bound", token: Address]`
 /// * data - `[]`
 ///
+/// # Notes
+///
+/// If more than 100 tokens were bound at some point, v0.7.x left empty buckets
+/// behind after unbinding. They are not removed, and they are never read.
+///
 /// # Security Warning
 ///
 /// **IMPORTANT**: This function bypasses authorization checks. It is meant to
@@ -261,8 +267,8 @@ enum LegacyTokenBinderStorageKey {
 /// transaction as the upgrade (see `examples/upgradeable/upgrader`).
 pub fn migrate_linked_tokens(e: &Env) {
     // Reading the first bucket is enough: v0.7.x filled the buckets in order
-    // and kept them compact, so a second bucket only exists when the first one
-    // holds 100 tokens, which `bind_tokens` rejects.
+    // and kept them compact, so the second bucket only holds tokens when the
+    // first one holds 100, which `bind_tokens` rejects.
     let key = LegacyTokenBinderStorageKey::TokenBucket(0);
     let Some(tokens) = e.storage().persistent().get::<_, Vec<Address>>(&key) else {
         return;

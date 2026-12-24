@@ -90,6 +90,11 @@
 //! v0.7.x. A contract upgraded in place keeps the old entries, which the
 //! current version does not read.
 //!
+//! The tokens, their compliance contract and its modules have to be upgraded
+//! together, in the same transaction when possible: the compliance hooks
+//! changed, so calls between the old and the new versions fail. The identity
+//! registry can be upgraded separately.
+//!
 //! Before the upgrade, while the old code is still running:
 //!
 //! 1. Check `linked_tokens` on the compliance contract and on the identity
@@ -99,6 +104,12 @@
 //!    contract of the same kind, which has the same limit:
 //!    - Set up the other contract. A new identity registry needs the identities
 //!      of all the holders of the moved tokens.
+//!    - A new compliance contract has no modules, so it enforces no rules.
+//!      Deploy new modules for it, because a v0.7.x module works with a single
+//!      compliance contract. Register them, and carry over their configuration
+//!      and state.
+//!    - If the identity registry changes, call `set_irs_address` for the token
+//!      in every module that reads the registry.
 //!    - Bind the token there, and point the token to it with `set_compliance`,
 //!      or with `set_identity_verifier` to a verifier that uses the new
 //!      registry.
@@ -112,7 +123,7 @@
 //!    balances have moved, but only for recoveries made after the upgrade: the
 //!    `RecoveredFrom` entry it relies on did not exist in v0.7.x.
 //!
-//! In the same transaction as the upgrade (see
+//! In the same transaction as the upgrade of each contract (see
 //! `examples/upgradeable/upgrader`):
 //!
 //! 3. Call [`utils::token_binder::migrate_linked_tokens`] in both the
@@ -121,7 +132,18 @@
 //!    token with [`compliance::ComplianceError::TokenNotBound`], so transfers,
 //!    mints and burns fail. The identity registry **fails silently**: it finds
 //!    no token to check, so a wallet that still has a balance can be removed.
-//! 4. In custom compliance modules, call
+//!    Every migrated token emits an event, and two long lists can exceed the
+//!    event size limit of a transaction. Upgrade and migrate the identity
+//!    registry in its own transaction in that case.
+//! 4. Move the checks of custom compliance modules from `can_transfer` and
+//!    `can_create` to `on_transfer` and `on_created`, which reject by
+//!    panicking. Register the modules on
+//!    [`compliance::ComplianceHook::Transferred`] and
+//!    [`compliance::ComplianceHook::Created`] with `add_module_to`, unless they
+//!    already are. This also **fails silently**: the `CanTransfer` and
+//!    `CanCreate` hooks no longer exist, so a module registered only on them is
+//!    never called, and what it used to reject goes through.
+//! 5. In custom compliance modules, call
 //!    [`compliance::modules::storage::set_compliance_address`] for every token.
 //!    v0.7.x stored one compliance address per module, and it is now stored per
 //!    token. Until then, `get_compliance_address` fails with

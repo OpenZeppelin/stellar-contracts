@@ -1,9 +1,9 @@
 extern crate std;
 
 use soroban_sdk::{
-    contract, contracttype,
+    contract,
     testutils::{Address as _, Events},
-    vec, Address, Env, Vec,
+    vec, Address, Env, Event, Vec,
 };
 
 use crate::rwa::utils::token_binder::{
@@ -11,7 +11,7 @@ use crate::rwa::utils::token_binder::{
         bind_token, bind_tokens, is_token_bound, linked_token_count, linked_tokens,
         migrate_linked_tokens, unbind_token, TokenBinderStorageKey,
     },
-    MAX_TOKENS,
+    TokenBound, MAX_TOKENS,
 };
 
 #[contract]
@@ -421,7 +421,7 @@ fn bind_tokens_appends_after_existing() {
 /// Copy of the storage key enum of `stellar-tokens` v0.7.x. Also checks that
 /// the private enum of the migration produces the same keys.
 mod v0_7 {
-    use super::*;
+    use soroban_sdk::{contracttype, testutils::Address as _, Address, Env, Vec};
 
     #[contracttype]
     pub enum TokenBinderStorageKey {
@@ -460,12 +460,33 @@ fn migrate_linked_tokens_moves_v0_7_list() {
             migrate_linked_tokens(&e);
 
             assert_eq!(linked_tokens(&e), tokens);
-            assert_eq!(e.events().all().events().len(), count as usize);
+            let expected: std::vec::Vec<_> =
+                tokens.iter().map(|token| TokenBound { token }.to_xdr(&e, &address)).collect();
+            assert_eq!(e.events().all().events(), expected);
             let storage = e.storage().persistent();
             assert!(!storage.has(&v0_7::TokenBinderStorageKey::TokenBucket(0)));
             assert!(!storage.has(&v0_7::TokenBinderStorageKey::TotalCount));
         });
     }
+}
+
+// Unbinding from 101 tokens down to the limit leaves an empty second bucket.
+#[test]
+fn migrate_linked_tokens_ignores_empty_second_bucket() {
+    let e = Env::default();
+    let address = e.register(MockContract, ());
+
+    e.as_contract(&address, || {
+        let tokens = v0_7::write_tokens(&e, MAX_TOKENS);
+        let second_bucket = v0_7::TokenBinderStorageKey::TokenBucket(1);
+        e.storage().persistent().set(&second_bucket, &Vec::<Address>::new(&e));
+
+        migrate_linked_tokens(&e);
+        assert_eq!(linked_tokens(&e), tokens);
+
+        migrate_linked_tokens(&e);
+        assert_eq!(linked_tokens(&e), tokens);
+    });
 }
 
 #[test]
