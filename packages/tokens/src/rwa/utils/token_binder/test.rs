@@ -1,15 +1,15 @@
 extern crate std;
 
 use soroban_sdk::{
-    contract,
+    contract, contracttype,
     testutils::{Address as _, Events},
     vec, Address, Env, Vec,
 };
 
 use crate::rwa::utils::token_binder::{
     storage::{
-        bind_token, bind_tokens, is_token_bound, linked_token_count, linked_tokens, unbind_token,
-        TokenBinderStorageKey,
+        bind_token, bind_tokens, is_token_bound, linked_token_count, linked_tokens,
+        migrate_linked_tokens, unbind_token, TokenBinderStorageKey,
     },
     MAX_TOKENS,
 };
@@ -415,5 +415,122 @@ fn bind_tokens_appends_after_existing() {
         let all = linked_tokens(&e);
         assert_eq!(all.len(), 15);
         assert_eq!(all.slice(5..), batch);
+    });
+}
+
+/// Copy of the storage key enum of `stellar-tokens` v0.7.x. Also checks that
+/// the private enum of the migration produces the same keys.
+mod v0_7 {
+    use super::*;
+
+    #[contracttype]
+    pub enum TokenBinderStorageKey {
+        TokenBucket(u32),
+        TotalCount,
+    }
+
+    /// Writes `count` tokens the way v0.7.x stored them.
+    pub fn write_tokens(e: &Env, count: u32) -> Vec<Address> {
+        let mut all = Vec::new(e);
+        let mut bucket = Vec::new(e);
+        for i in 0..count {
+            let token = Address::generate(e);
+            all.push_back(token.clone());
+            bucket.push_back(token);
+            if bucket.len() == 100 || i == count - 1 {
+                e.storage().persistent().set(&TokenBinderStorageKey::TokenBucket(i / 100), &bucket);
+                bucket = Vec::new(e);
+            }
+        }
+        e.storage().persistent().set(&TokenBinderStorageKey::TotalCount, &count);
+        all
+    }
+}
+
+#[test]
+fn migrate_linked_tokens_moves_v0_7_list() {
+    for count in [1, 3, MAX_TOKENS] {
+        let e = Env::default();
+        let address = e.register(MockContract, ());
+
+        e.as_contract(&address, || {
+            let tokens = v0_7::write_tokens(&e, count);
+            assert_eq!(linked_token_count(&e), 0);
+
+            migrate_linked_tokens(&e);
+
+            assert_eq!(linked_tokens(&e), tokens);
+            assert_eq!(e.events().all().events().len(), count as usize);
+            let storage = e.storage().persistent();
+            assert!(!storage.has(&v0_7::TokenBinderStorageKey::TokenBucket(0)));
+            assert!(!storage.has(&v0_7::TokenBinderStorageKey::TotalCount));
+        });
+    }
+}
+
+#[test]
+fn migrate_linked_tokens_twice_keeps_later_changes() {
+    let e = Env::default();
+    let address = e.register(MockContract, ());
+
+    e.as_contract(&address, || {
+        let tokens = v0_7::write_tokens(&e, 2);
+        migrate_linked_tokens(&e);
+
+        unbind_token(&e, &tokens.get_unchecked(1));
+        let added = Address::generate(&e);
+        bind_token(&e, &added);
+
+        migrate_linked_tokens(&e);
+        assert_eq!(linked_tokens(&e), vec![&e, tokens.get_unchecked(0), added]);
+    });
+}
+
+#[test]
+fn migrate_linked_tokens_without_v0_7_list_does_nothing() {
+    let e = Env::default();
+    let address = e.register(MockContract, ());
+
+    e.as_contract(&address, || {
+        migrate_linked_tokens(&e);
+        assert_eq!(linked_token_count(&e), 0);
+        assert!(!e.storage().persistent().has(&TokenBinderStorageKey::Tokens));
+    });
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #332)")]
+fn migrate_linked_tokens_above_max_tokens_panics() {
+    let e = Env::default();
+    let address = e.register(MockContract, ());
+
+    e.as_contract(&address, || {
+        v0_7::write_tokens(&e, MAX_TOKENS + 1);
+        migrate_linked_tokens(&e);
+    });
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #332)")]
+fn migrate_linked_tokens_with_two_buckets_panics() {
+    let e = Env::default();
+    let address = e.register(MockContract, ());
+
+    e.as_contract(&address, || {
+        v0_7::write_tokens(&e, 101);
+        migrate_linked_tokens(&e);
+    });
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #331)")]
+fn migrate_linked_tokens_after_rebinding_panics() {
+    let e = Env::default();
+    let address = e.register(MockContract, ());
+
+    e.as_contract(&address, || {
+        let tokens = v0_7::write_tokens(&e, 2);
+        bind_token(&e, &tokens.get_unchecked(0));
+        migrate_linked_tokens(&e);
     });
 }

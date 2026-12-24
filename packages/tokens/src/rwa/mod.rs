@@ -84,6 +84,42 @@
 //! below. These modules act as the default implementations for the most common
 //! needs.
 //!
+//! ## Upgrading from v0.7.x
+//!
+//! Some storage entries of the RWA contracts changed after `stellar-tokens`
+//! v0.7.x. A contract upgraded in place keeps the old entries, which the
+//! current version does not read.
+//!
+//! Before the upgrade, while the old code is still running:
+//!
+//! 1. Check `linked_tokens` on the compliance contract and on the identity
+//!    registry. At most [`utils::token_binder::MAX_TOKENS`] tokens can be bound
+//!    to one contract now, while v0.7.x allowed 10,000. A contract above the
+//!    limit cannot be migrated until the excess tokens are unbound.
+//! 2. Finish the pending recoveries by calling `recover_balance` on every token
+//!    where a recovered wallet still has a balance. The registry now blocks
+//!    removing the new wallet, or recovering it to another one, until these
+//!    balances have moved, but only for recoveries made after the upgrade: the
+//!    `RecoveredFrom` entry it relies on did not exist in v0.7.x.
+//!
+//! In the same transaction as the upgrade (see
+//! `examples/upgradeable/upgrader`):
+//!
+//! 3. Call [`utils::token_binder::migrate_linked_tokens`] in both the
+//!    compliance contract and the identity registry. Until then, their list of
+//!    linked tokens is empty. The compliance contract rejects the calls of the
+//!    token with [`compliance::ComplianceError::TokenNotBound`], so transfers,
+//!    mints and burns fail. The identity registry **fails silently**: it finds
+//!    no token to check, so a wallet that still has a balance can be removed.
+//! 4. In custom compliance modules, call
+//!    [`compliance::modules::storage::set_compliance_address`] for every token.
+//!    v0.7.x stored one compliance address per module, and it is now stored per
+//!    token. Until then, `get_compliance_address` fails with
+//!    [`compliance::modules::ComplianceModuleError::ComplianceNotSet`].
+//!
+//! The token contract itself has to migrate its total supply, refer to
+//! [`crate::fungible::total_supply::migrate_total_supply`].
+//!
 //! ## Batch Operations
 //!
 //! The operator-gated entry points have `batch_` siblings that apply the same

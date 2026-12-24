@@ -213,6 +213,67 @@ pub fn unbind_token(e: &Env, token: &Address) {
     emit_token_unbound(e, token);
 }
 
+/// Storage keys of the v0.7.x token binder, which kept the bound tokens in
+/// buckets of 100 addresses, next to their total count.
+///
+/// The key of a `#[contracttype]` enum is built from the variant name and its
+/// fields, not from the enum name, so these produce the same keys as the
+/// v0.7.x `TokenBinderStorageKey` variants.
+#[contracttype]
+enum LegacyTokenBinderStorageKey {
+    TokenBucket(u32),
+    TotalCount,
+}
+
+/// Binds the tokens recorded by `stellar-tokens` v0.7.x, and removes the
+/// v0.7.x entries. Does nothing when there are none, so calling it again is
+/// safe.
+///
+/// A contract upgraded in place from v0.7.x keeps its token list under keys
+/// that the current version does not read. Until this function runs,
+/// [`linked_tokens`] returns an empty list. Refer to the "Upgrading from
+/// v0.7.x" section of [`crate::rwa`] for the consequences and the other steps
+/// of the upgrade.
+///
+/// # Arguments
+///
+/// * `e` - The Soroban environment.
+///
+/// # Errors
+///
+/// * [`TokenBinderError::MaxTokensReached`] - If more than [`MAX_TOKENS`]
+///   tokens were bound. v0.7.x allowed 10,000, so the excess tokens have to be
+///   unbound before the upgrade.
+/// * [`TokenBinderError::TokenAlreadyBound`] - If one of the tokens was already
+///   bound again after the upgrade.
+///
+/// # Events
+///
+/// Emits per-token events as each token is bound, although the tokens were
+/// already bound before the upgrade:
+/// * topics - `["token_bound", token: Address]`
+/// * data - `[]`
+///
+/// # Security Warning
+///
+/// **IMPORTANT**: This function bypasses authorization checks. It is meant to
+/// be called from an access-controlled migration function that runs in the same
+/// transaction as the upgrade (see `examples/upgradeable/upgrader`).
+pub fn migrate_linked_tokens(e: &Env) {
+    // Reading the first bucket is enough: v0.7.x filled the buckets in order
+    // and kept them compact, so a second bucket only exists when the first one
+    // holds 100 tokens, which `bind_tokens` rejects.
+    let key = LegacyTokenBinderStorageKey::TokenBucket(0);
+    let Some(tokens) = e.storage().persistent().get::<_, Vec<Address>>(&key) else {
+        return;
+    };
+
+    bind_tokens(e, &tokens);
+
+    e.storage().persistent().remove(&key);
+    e.storage().persistent().remove(&LegacyTokenBinderStorageKey::TotalCount);
+}
+
 // ################## HELPERS ##################
 
 /// Helper function that tries to retrieve a persistent storage value and

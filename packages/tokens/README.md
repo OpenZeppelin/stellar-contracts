@@ -148,6 +148,14 @@ impl NonFungibleBurnable for MyNFTContract {}
 - **Royalties**: Support for creator royalties on secondary sales
 - **Votes**: Track voting power for governance integration
 
+### RWA
+
+The `rwa` module implements Real World Asset tokens, based on the T-REX (ERC-3643) standard, together with the compliance and identity contracts they rely on. See [`examples/rwa/`](https://github.com/OpenZeppelin/stellar-contracts/tree/main/examples/rwa) for a complete contract suite.
+
+#### Upgrading from v0.7.x
+
+Compliance contracts and identity registries upgraded from v0.7.x have to migrate their linked tokens with `migrate_linked_tokens` in the same transaction as the upgrade. Otherwise transfers, mints and burns fail, and the identity registry silently skips its balance checks. Check the number of linked tokens **before** upgrading: a contract with more than 75 cannot be migrated until the excess tokens are unbound. The "Upgrading from v0.7.x" section of the `rwa` module documentation lists all the steps.
+
 ## Design Philosophy
 
 Both modules follow a **dual-layered approach**:
