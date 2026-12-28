@@ -11,7 +11,9 @@
 /// upgrade, through the "upgrader" example.
 ///
 /// Balances, allowances, metadata, roles and the rest of the stored data keep
-/// their layout and need no migration.
+/// their layout since v0.7.0 and need no migration. Tokens older than that also
+/// have to set their metadata (`Base::set_metadata`) and cap (`set_cap`) again,
+/// as v0.7.0 renamed both storage keys.
 use soroban_sdk::{
     contract, contractimpl, Address, BytesN, Env, MuxedAddress, String, Symbol, Vec,
 };
