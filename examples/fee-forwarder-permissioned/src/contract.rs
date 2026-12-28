@@ -19,6 +19,7 @@
 //!      - `expiration_ledger`: When the authorization expires
 //!      - `target_contract`, `target_fn`, `target_args`: The actual call to
 //!        make
+//!      - `user`: The user's own address
 //!      - If `target_contract.target_fn(target_args)` requires additional
 //!        authorization, user includes a subinvocation for it.
 //!      - If an approval is needed, user authorizes

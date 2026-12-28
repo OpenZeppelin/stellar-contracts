@@ -101,6 +101,7 @@ fn forward_basic() {
                         target.address.clone(),
                         &fn_name,
                         &fn_args,
+                        user.clone(),
                     )
                         .into_val(&e),
                     sub_invokes: &[],
@@ -190,6 +191,7 @@ fn forward_two_subinvokes() {
                         target.address.clone(),
                         &fn_name,
                         &fn_args,
+                        user.clone(),
                     )
                         .into_val(&e),
                     sub_invokes: &[MockAuthInvoke {
