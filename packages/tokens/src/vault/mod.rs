@@ -42,12 +42,17 @@ use crate::fungible::{total_supply::FungibleTotalSupply, FungibleToken};
 ///
 /// # Events
 ///
-/// Vault shares are SEP-41 tokens, so every operation that creates or destroys
-/// shares emits two events: the SEP-41 `mint` or `burn` event, which reports
-/// the change in the share balance and supply, followed by [`Deposit`] or
-/// [`Withdraw`], which reports the exchange between assets and shares. Both
-/// describe the same change: an indexer that computes balances or supply should
-/// count only one of them.
+/// Vault shares implement the [`FungibleToken`] interface, and every operation
+/// that creates or destroys shares emits two events: the SEP-41 `mint` or
+/// `burn` event, which reports the change in the share balance and supply,
+/// followed by [`Deposit`] or [`Withdraw`], which reports the exchange between
+/// assets and shares. Both describe the same change: an indexer that computes
+/// balances or supply should count only one of them.
+///
+/// Vaults built with v0.8.0 or earlier only emit [`Deposit`] and [`Withdraw`].
+/// For a vault upgraded from one of these versions, the share changes before
+/// the upgrade have to be read from these two events, since they have no
+/// `mint` or `burn` event.
 ///
 /// # Security Considerations
 ///
