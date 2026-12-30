@@ -5,7 +5,8 @@ mod test;
 
 use soroban_sdk::{contracterror, contractevent, contracttrait, Address, Env, Vec};
 pub use storage::{
-    bind_token, bind_tokens, is_token_bound, linked_token_count, linked_tokens, unbind_token,
+    bind_token, bind_tokens, is_token_bound, linked_token_count, linked_tokens,
+    migrate_linked_tokens, unbind_token,
 };
 
 /// Trait for managing token bindings to periphery contracts.
