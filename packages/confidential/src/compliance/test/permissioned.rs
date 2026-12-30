@@ -207,16 +207,21 @@ impl crate::verifier::ConfidentialVerifier for HeldClawbackProofVerifier {
     }
 }
 
+/// Stands in for the auditor registry. The token only reads keys through
+/// `get_key`, so the mock writes them directly, without the registry's
+/// auditor binding and proof of possession.
 #[contract]
 struct MockAuditor;
 
-#[contractimpl(contracttrait)]
-impl crate::auditor::ConfidentialAuditor for MockAuditor {
-    fn register_key(e: &Env, auditor_id: u32, point: BytesN<64>, _operator: Address) {
-        crate::auditor::storage::register_key(e, auditor_id, &point);
+#[contractimpl]
+impl MockAuditor {
+    pub fn set_key(e: &Env, auditor_id: u32, point: BytesN<64>) {
+        e.storage().persistent().set(&crate::auditor::AuditorStorageKey::Key(auditor_id), &point);
     }
 
-    fn rotate_key(_e: &Env, _auditor_id: u32, _new_point: BytesN<64>, _operator: Address) {}
+    pub fn get_key(e: &Env, auditor_id: u32) -> BytesN<64> {
+        crate::auditor::storage::get_key(e, auditor_id)
+    }
 }
 
 // ################## SETUP ##################
@@ -254,14 +259,10 @@ fn setup_with<'a>(register_verifier: impl FnOnce(&Env) -> Address) -> Harness<'a
     let verifier = register_verifier(&e);
     let auditor = e.register(MockAuditor, ());
     let admin = Address::generate(&e);
-    let auditor_client = crate::auditor::ConfidentialAuditorClient::new(&e, &auditor);
-    auditor_client.register_key(&AUDITOR, &Grumpkin::generator(&e), &admin);
+    let auditor_client = MockAuditorClient::new(&e, &auditor);
+    auditor_client.set_key(&AUDITOR, &Grumpkin::generator(&e));
     // A distinct key, so tests can tell which auditor's key a proof binds.
-    auditor_client.register_key(
-        &LEGACY_AUDITOR,
-        &Grumpkin::mul(&e, &Grumpkin::generator(&e), 2),
-        &admin,
-    );
+    auditor_client.set_key(&LEGACY_AUDITOR, &Grumpkin::mul(&e, &Grumpkin::generator(&e), 2));
 
     let policy = e.register(ListPolicy, ());
     let host = e.register(PermissionedHost, (sac_addr.clone(), verifier.clone(), auditor));

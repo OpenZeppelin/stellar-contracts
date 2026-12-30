@@ -44,7 +44,8 @@ A single deployment is **three contracts** wired together, each with a deployabl
 
 1. A `ConfidentialToken` contract.
 2. A `ConfidentialAuditor` registry (Grumpkin public keys, indexed by
-   `auditor_id`; reusable across multiple tokens).
+   `auditor_id`, each id bound to the auditor that alone sets its key;
+   reusable across multiple tokens).
 3. A `ConfidentialVerifier` registry (one UltraHonk VK per
    [`CircuitType`]; reusable across tokens that share the protocol
    version).

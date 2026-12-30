@@ -8,19 +8,20 @@ The system comprises three contracts deployed on Soroban:
 
 **Verifier contract.** An UltraHonk verifier storing one verification key per circuit type. Accepts a circuit identifier, serialized public inputs, and a proof blob; returns success or failure. Builds on top of [NethermindEth/rs-soroban-ultrahonk](https://github.com/NethermindEth/rs-soroban-ultrahonk).
 
-**Auditor contract.** Manages auditor encryption keys independently of the contract. One auditor contract serves multiple token contracts. Stores Grumpkin public keys as full affine points $$(x, y)$$ indexed by `auditor_id`. The contract validates that stored keys are non-identity curve points; a zero or identity key would make ECDH-derived ciphertexts trivially decryptable (since $$\sigma$$ is public). The contract fetches the active auditor key at operation time and passes it as a public input to the relevant circuit.
+**Auditor contract.** Manages auditor encryption keys independently of the contract. One auditor contract serves multiple token contracts. Stores Grumpkin public keys as full affine points $$(x, y)$$ indexed by `auditor_id`, each id bound to the address of its auditor, which alone registers and rotates the key ([Auditor Key Management and Rotation](auditing.md#auditor-key-management-and-rotation)). The contract validates that stored keys are non-identity curve points; a zero or identity key would make ECDH-derived ciphertexts trivially decryptable (since $$\sigma$$ is public). It also requires a proof that the registrant knows each key's secret ([Key proof of possession](auditing.md#key-proof-of-possession)). The contract fetches the active auditor key at operation time and passes it as a public input to the relevant circuit.
 
 ## Threat Model
 
 - The contract execution environment is trusted for correctness but not for privacy: all on-chain state and invocation inputs are public.
 - Proof verification is sound: a valid proof guarantees the proven statement holds. This depends on the UltraHonk knowledge soundness assumption *and* the integrity of the Structured Reference String ([Structured Reference String](proof-system.md#structured-reference-string)).
 - The discrete logarithm problem on Grumpkin is hard.
+- SHA-256 behaves as a random oracle where it derives the challenge of the auditor key proof of possession ([Key proof of possession](auditing.md#key-proof-of-possession)).
 - Poseidon2 ([Poseidon2 Hash](primitives.md#poseidon2-hash)) is a pseudorandom function (PRF) and is preimage-resistant over $$\mathbb{F}\_r$$ at the parameterized round count ($$R\_F = 8$$, $$R\_P = 56$$, 128-bit security target).
 - Third parties may submit arbitrary transactions, including spam transfers to any registered account.
 
 ## Trust Assumptions
 
-The contract, verifier, and auditor contracts are trusted code. Users trust that the verification keys embedded in the verifier correspond to the correct circuits and were derived from a honestly generated Structured Reference String ([Structured Reference String](proof-system.md#structured-reference-string)). The auditor is trusted to protect its decryption key and exercise access only upon legitimate regulatory request.
+The contract, verifier, and auditor contracts are trusted code. Users trust that the verification keys embedded in the verifier correspond to the correct circuits and were derived from a honestly generated Structured Reference String ([Structured Reference String](proof-system.md#structured-reference-string)). The auditor is trusted to protect its decryption key and exercise access only upon legitimate regulatory request. The auditor registry's operator, the role that binds each `auditor_id` to its auditor's address, is trusted to bind each id to the auditor the deployment intends. A binding is permanent and grants the operator no power over the key afterwards, so once an id is bound to another address the operator cannot redirect the auditor ciphertexts of the accounts bound to it. For an id carried over unbound from a registry that predates the binding, the operator chooses the owner when it binds it ([Auditor Key Management and Rotation](auditing.md#auditor-key-management-and-rotation)).
 
 ## Underlying Token Assumptions
 
@@ -52,7 +53,7 @@ Questions an implementer must answer:
 
 **Recommendation.** The strongest soundness posture is full immutability: `token`, `verifier`, `auditor`, and per-circuit verification keys all fixed at deployment, with any circuit or verifier change requiring a fresh deployment and an explicit user-side migration. Where operational realities make full immutability impractical (for example, a discovered soundness bug in a circuit or verifier that needs a fast fix), implementers may expose admin-guarded upgrade entrypoints for the `verifier` address or per-circuit VKs. In that case the upgrade path should be gated.
 
-**Auditor contract replacement.** The new auditor contract must resolve every `auditor_id` already registered on the token before the switch, and the entry point that performs it should probe the known identifiers with `get_key` first; the contract cannot enumerate them, so the operator takes them from the `auditor_id` of the `Register` events in the archive. An account whose `auditor_id` the new contract cannot resolve loses the operations listed on [`set_auditor`](../../src/storage.rs) until the identifier is registered there or the previous auditor contract is restored.
+**Auditor contract replacement.** The new auditor contract must resolve every `auditor_id` already registered on the token before the switch, and the entry point that performs it should probe the known identifiers with `get_key` first; the contract cannot enumerate them, so the operator takes them from the `auditor_id` of the `Register` events in the archive. The operator cannot fill the new contract alone: each id is bound there again, and its auditor registers the key with a new proof, since a proof names the auditor contract that verifies it ([Key proof of possession](auditing.md#key-proof-of-possession)). An account whose `auditor_id` the new contract cannot resolve loses the operations listed on [`set_auditor`](../../src/storage.rs) until the identifier is registered there or the previous auditor contract is restored.
 
 ---
 
