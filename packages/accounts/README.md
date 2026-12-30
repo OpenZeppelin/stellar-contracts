@@ -573,6 +573,39 @@ Off-chain signing flows must be updated:
 
 ## Migration Guide: from v0.6.0 to 0.7.0
 
+### Stored context rules are not read (breaking change)
+
+**An account built with v0.5.x or v0.6.0 must not be upgraded in place without adding a new context rule in the same transaction. Otherwise its funds are permanently locked.**
+
+Context rules are stored under different keys since v0.7.0, and the rules stored by earlier versions are not read. After the upgrade, the account finds no rule and rejects every signature with `ContextRuleNotFound`. This includes calls to `add_context_rule` and `upgrade`, so the account cannot be repaired afterwards.
+
+There are two safe ways to upgrade:
+
+- **Deploy a new account** and move the funds to it, before the old account is touched.
+- **Upgrade in place and add a rule in the same transaction.** A Soroban transaction contains a single contract call, so a helper contract has to make both calls:
+
+```rust
+#[contractimpl]
+impl UpgradeAndAddRule {
+    /// `rule` holds the arguments of `add_context_rule`.
+    pub fn run(e: Env, account: Address, new_wasm_hash: BytesN<32>, rule: Vec<Val>) {
+        account.require_auth();
+        let _: Val = e.invoke_contract(
+            &account,
+            &Symbol::new(&e, "upgrade"),
+            (new_wasm_hash, account.clone()).into_val(&e),
+        );
+        let _: Val = e.invoke_contract(&account, &Symbol::new(&e, "add_context_rule"), rule);
+    }
+}
+```
+
+For the in-place upgrade:
+
+- The new rule needs verifier and policy contracts built with the new version. With those of v0.6.0, the transaction fails and the account stays as it was.
+- The signers authorize `run`, with `upgrade` and `add_context_rule` as its sub-invocations. They sign in the v0.6.0 format, because the old code checks this authorization.
+- The new rule gets a new ID, which has to be used in `context_rule_ids` from then on. Every other rule that is still needed has to be added again as well.
+
 ### `AuthPayload` struct (breaking change)
 
 `AuthPayload` changed from a tuple struct to a named-field struct:
