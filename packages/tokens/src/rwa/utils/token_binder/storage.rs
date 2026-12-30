@@ -244,9 +244,12 @@ enum LegacyTokenBinderStorageKey {
 ///   tokens were bound. v0.7.x allowed 10,000, so the excess tokens have to be
 ///   moved to another contract before the upgrade. Unbinding them without
 ///   moving them breaks them, refer to the "Upgrading from v0.7.x" section of
-///   [`crate::rwa`].
+///   [`crate::rwa`]. Tokens that were already bound again after the upgrade
+///   count twice, so this error is also possible with fewer tokens.
 /// * [`TokenBinderError::TokenAlreadyBound`] - If one of the tokens was already
-///   bound again after the upgrade.
+///   bound again after the upgrade, for example when upgrading to v0.8.0. Such
+///   a contract does not need this function: bind the missing tokens, if any,
+///   with [`bind_tokens`].
 ///
 /// # Events
 ///

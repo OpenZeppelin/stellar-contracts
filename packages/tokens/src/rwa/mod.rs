@@ -105,10 +105,16 @@
 //!    before the next step: a new registry does not know about past recoveries,
 //!    so `recover_balance` fails for a token that was moved to it.
 //! 2. Check `linked_tokens` on the compliance contract and on the identity
-//!    registry. At most [`utils::token_binder::MAX_TOKENS`] tokens can be bound
-//!    to one contract now, while v0.7.x allowed 10,000. A contract above the
-//!    limit cannot be migrated until the excess tokens are moved to another
-//!    contract of the same kind, which has the same limit:
+//!    registry. First compare the list of the registry with the tokens that
+//!    actually use it, and bind the missing ones. v0.7.x never read this list,
+//!    so a token that was not bound to its registry still worked. Now the
+//!    registry checks only the balances of its linked tokens, so a wallet that
+//!    still holds a missing token can be removed or recovered with no error.
+//!    Then check the number of tokens in both lists. At most
+//!    [`utils::token_binder::MAX_TOKENS`] tokens can be bound to one contract
+//!    now, while v0.7.x allowed 10,000. A contract above the limit cannot be
+//!    migrated until the excess tokens are moved to another contract of the
+//!    same kind, which has the same limit:
 //!    - Set up the other contract. A new identity registry needs the identities
 //!      of all the holders of the moved tokens. Do not register recovered
 //!      wallets there: only the old registry knows that they have to stay
@@ -126,11 +132,16 @@
 //!      unbound but still uses the old contracts is broken: the compliance
 //!      contract rejects its transfers, mints and burns, and the identity
 //!      registry leaves it out of its balance checks.
+//! 3. Register the identities of the wallets that receive seized tokens, such
+//!    as a treasury or a custody wallet. `forced_transfer` now verifies the
+//!    identity of the recipient, which it did not do in v0.7.x, so a seizure to
+//!    a wallet that is not verified fails. `mint` is stricter too: it now fails
+//!    while the token is paused, or when the recipient is frozen.
 //!
 //! In the same transaction as the upgrade of each contract (see
 //! `examples/upgradeable/upgrader`):
 //!
-//! 3. Call [`utils::token_binder::migrate_linked_tokens`] in both the
+//! 4. Call [`utils::token_binder::migrate_linked_tokens`] in both the
 //!    compliance contract and the identity registry. Until then, their list of
 //!    linked tokens is empty. The compliance contract rejects the calls of the
 //!    token with [`compliance::ComplianceError::TokenNotBound`], so transfers,
@@ -138,8 +149,12 @@
 //!    no token to check, so a wallet that still has a balance can be removed.
 //!    Every migrated token emits an event, and two long lists can exceed the
 //!    event size limit of a transaction. Upgrade and migrate the identity
-//!    registry in its own transaction in that case.
-//! 4. Move the checks of custom compliance modules from `can_transfer` and
+//!    registry in its own transaction in that case. Do not call it in a
+//!    contract that was already upgraded to v0.8.0 and had its tokens bound
+//!    again with `bind_tokens`: the old list is still stored, so the call fails
+//!    and reverts the upgrade. If only some of the tokens were bound again,
+//!    bind the missing ones with `bind_tokens` instead.
+//! 5. Move the checks of custom compliance modules from `can_transfer` and
 //!    `can_create` to `on_transfer` and `on_created`, which reject by
 //!    panicking. Register the modules on
 //!    [`compliance::ComplianceHook::Transferred`] and
@@ -152,7 +167,7 @@
 //!    and `recover_balance` did not call `can_transfer`, but they do reach
 //!    `on_transfer` now, so the checks could block a seizure or the recovery of
 //!    a lost wallet.
-//! 5. In custom compliance modules, call
+//! 6. In custom compliance modules, call
 //!    [`compliance::modules::storage::set_compliance_address`] for every token.
 //!    v0.7.x stored one compliance address per module, and it is now stored per
 //!    token. Until then, `get_compliance_address` fails with
@@ -160,9 +175,9 @@
 //!
 //! In the token contract:
 //!
-//! 6. Migrate the total supply in the same transaction as the upgrade, refer to
+//! 7. Migrate the total supply in the same transaction as the upgrade, refer to
 //!    [`crate::fungible::total_supply::migrate_total_supply`].
-//! 7. If the token uses [`extensions::doc_manager`] and has more than
+//! 8. If the token uses [`extensions::doc_manager`] and has more than
 //!    [`extensions::doc_manager::BUCKET_SIZE`] documents, split the old buckets
 //!    as described there: a bucket held 50 documents up to v0.8.0, and holds 25
 //!    now. Keep the document functions unavailable until all buckets are split,
