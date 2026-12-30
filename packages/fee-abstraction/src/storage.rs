@@ -47,7 +47,9 @@ pub enum FeeAbstractionApproval {
 /// User's authorization needs to include the token approval as a
 /// sub-invocation, alongside the target call if required, as demonstrated in
 /// `examples/fee-forwarder-permissionless` and
-/// `examples/fee-forwarder-permissioned`.
+/// `examples/fee-forwarder-permissioned`. The arguments to sign are
+/// `(fee_token, max_fee_amount, expiration_ledger, target_contract, target_fn,
+/// target_args, user)`.
 ///
 /// # Arguments
 ///
@@ -118,6 +120,10 @@ pub fn collect_fee_and_invoke(
     fee_recipient: &Address,
     approval: FeeAbstractionApproval,
 ) -> Val {
+    // `user` is part of the signed arguments because the signature payload of
+    // `SOROBAN_CREDENTIALS_ADDRESS` does not contain the account. Without it,
+    // an entry signed for one account would also be valid for any other account
+    // that has the same signer.
     let user_args_for_auth = (
         fee_token.clone(),
         max_fee_amount,
@@ -125,6 +131,7 @@ pub fn collect_fee_and_invoke(
         target_contract.clone(),
         target_fn.clone(),
         target_args.clone(),
+        user.clone(),
     )
         .into_val(e);
     user.require_auth_for_args(user_args_for_auth);

@@ -19,6 +19,7 @@
 //!      - `expiration_ledger`: When the authorization expires
 //!      - `target_contract`, `target_fn`, `target_args`: The actual call to
 //!        make
+//!      - `user`: The user's own address
 //!    - User MUST include at least one subinvocation:
 //!      - `fee_token.approve(fee_forwarder, max_fee_amount, expiration_ledger)`
 //!    - Depending on the target contract call, user may need to include a

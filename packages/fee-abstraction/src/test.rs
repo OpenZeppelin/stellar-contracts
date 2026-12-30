@@ -1,6 +1,9 @@
 use soroban_sdk::{
     contract, contractimpl, contracttype, map,
-    testutils::{storage::Persistent as _, Address as _, Events, Ledger, MuxedAddress as _},
+    testutils::{
+        storage::Persistent as _, Address as _, AuthorizedFunction, Events, Ledger,
+        MuxedAddress as _,
+    },
     token::TokenClient,
     vec, Address, Env, Event, FromVal, IntoVal, MuxedAddress, String, Symbol, Val, Vec,
 };
@@ -496,6 +499,53 @@ fn collect_fee_and_invoke_success() {
 
     let events = e.events().all();
     assert_eq!(events.events().len(), 4);
+}
+
+#[test]
+fn collect_fee_and_invoke_user_signs_own_address() {
+    let e = Env::default();
+    e.mock_all_auths();
+
+    let contract_address = e.register(MockContract, ());
+    let target_contract = e.register(MockTarget, ());
+    let user = Address::generate(&e);
+    let token_address = e.register(MockToken, (user.clone(),));
+    let recipient = Address::generate(&e);
+    let target_fn = Symbol::new(&e, "greet");
+    let target_args = Vec::<Val>::new(&e);
+
+    // With enough allowance left, `Lazy` asks for no approval, so the signed
+    // arguments are the only place that names the user.
+    TokenClient::new(&e, &token_address).approve(&user, &contract_address, &100, &100);
+
+    e.as_contract(&contract_address, || {
+        collect_fee_and_invoke(
+            &e,
+            &token_address,
+            20,
+            50,
+            100,
+            &target_contract,
+            &target_fn,
+            &target_args,
+            &user,
+            &recipient,
+            FeeAbstractionApproval::Lazy,
+        );
+    });
+
+    let auths = e.auths();
+    assert_eq!(auths.len(), 1);
+    let (signer, invocation) = &auths[0];
+    assert_eq!(signer, &user);
+    assert!(invocation.sub_invocations.is_empty());
+    let AuthorizedFunction::Contract((_, _, args)) = &invocation.function else {
+        panic!("expected a contract call")
+    };
+    let expected: Vec<Val> =
+        (token_address, 50i128, 100u32, target_contract, target_fn, target_args, user.clone())
+            .into_val(&e);
+    assert_eq!(args, &expected);
 }
 
 #[test]
