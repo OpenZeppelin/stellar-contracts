@@ -6,7 +6,9 @@ use stellar_contract_utils::math::{
 
 use crate::{
     fungible::{
+        burnable::emit_burn,
         capped::{check_cap, query_cap, CappedContractType},
+        emit_mint,
         total_supply::{
             decrease_total_supply, increase_total_supply, total_supply, TotalSupplyOverrides,
         },
@@ -241,6 +243,9 @@ impl CappedVault {
     ///
     /// # Events
     ///
+    /// * topics - `["mint", to: Address]`
+    /// * data - `[amount: i128]`
+    ///
     /// * topics - `["deposit", operator: Address, from: Address, receiver:
     ///   Address]`
     /// * data - `[assets: i128, shares: i128]`
@@ -275,6 +280,9 @@ impl CappedVault {
     /// * refer to [`Vault::mint`] errors.
     ///
     /// # Events
+    ///
+    /// * topics - `["mint", to: Address]`
+    /// * data - `[amount: i128]`
     ///
     /// * topics - `["deposit", operator: Address, from: Address, receiver:
     ///   Address]`
@@ -708,6 +716,9 @@ impl Vault {
     ///
     /// # Events
     ///
+    /// * topics - `["mint", to: Address]`
+    /// * data - `[amount: i128]`
+    ///
     /// * topics - `["deposit", operator: Address, from: Address, receiver:
     ///   Address]`
     /// * data - `[assets: i128, shares: i128]`
@@ -744,6 +755,7 @@ impl Vault {
             panic_with_error!(e, VaultTokenError::VaultZeroShares);
         }
         Self::deposit_internal(e, &receiver, assets, shares, &from, &operator);
+        emit_mint(e, &receiver, shares);
         emit_deposit(e, &operator, &from, &receiver, assets, shares);
 
         shares
@@ -770,6 +782,9 @@ impl Vault {
     ///
     /// # Events
     ///
+    /// * topics - `["mint", to: Address]`
+    /// * data - `[amount: i128]`
+    ///
     /// * topics - `["deposit", operator: Address, from: Address, receiver:
     ///   Address]`
     /// * data - `[assets: i128, shares: i128]`
@@ -792,6 +807,7 @@ impl Vault {
         }
         let assets: i128 = Self::preview_mint(e, shares);
         Self::deposit_internal(e, &receiver, assets, shares, &from, &operator);
+        emit_mint(e, &receiver, shares);
         emit_deposit(e, &operator, &from, &receiver, assets, shares);
 
         assets
@@ -816,6 +832,9 @@ impl Vault {
     ///
     /// # Events
     ///
+    /// * topics - `["burn", from: Address]`
+    /// * data - `[amount: i128]`
+    ///
     /// * topics - `["withdraw", operator: Address, receiver: Address, owner:
     ///   Address]`
     /// * data - `[assets: i128, shares: i128]`
@@ -838,6 +857,7 @@ impl Vault {
         }
         let shares: i128 = Self::preview_withdraw(e, assets);
         Self::withdraw_internal(e, &receiver, &owner, assets, shares, &operator);
+        emit_burn(e, &owner, shares);
         emit_withdraw(e, &operator, &receiver, &owner, assets, shares);
 
         shares
@@ -868,6 +888,9 @@ impl Vault {
     ///
     /// # Events
     ///
+    /// * topics - `["burn", from: Address]`
+    /// * data - `[amount: i128]`
+    ///
     /// * topics - `["withdraw", operator: Address, receiver: Address, owner:
     ///   Address]`
     /// * data - `[assets: i128, shares: i128]`
@@ -893,6 +916,7 @@ impl Vault {
             panic_with_error!(e, VaultTokenError::VaultZeroAssets);
         }
         Self::withdraw_internal(e, &receiver, &owner, assets, shares, &operator);
+        emit_burn(e, &owner, shares);
         emit_withdraw(e, &operator, &receiver, &owner, assets, shares);
 
         assets
@@ -1128,7 +1152,8 @@ impl Vault {
     /// Internal deposit/mint workflow without authorization checks.
     ///
     /// This function handles the core logic for depositing assets and minting
-    /// shares, including transferring assets to the vault and emitting events.
+    /// shares, including transferring assets to the vault. It does not emit any
+    /// events.
     ///
     /// # Arguments
     ///
@@ -1148,19 +1173,14 @@ impl Vault {
     /// * refer to [`increase_total_supply`] errors.
     /// * refer to [`Base::update`] errors.
     ///
-    /// # Events
-    ///
-    /// * topics - `["deposit", operator: Address, from: Address, receiver:
-    ///   Address]`
-    /// * data - `[assets: i128, shares: i128]`
-    ///
     /// # Notes
     ///
     /// This function assumes prior authorization of the operator and validation
     /// of amounts. When `operator != from`, the operator must have sufficient
     /// allowance from `from` on the underlying asset contract. When `operator
     /// == from`, the transfer is direct. It should only be called from
-    /// higher-level functions that handle authorization concerns.
+    /// higher-level functions that handle authorization concerns and emit the
+    /// events.
     pub fn deposit_internal(
         e: &Env,
         receiver: &Address,
@@ -1207,7 +1227,7 @@ impl Vault {
     /// Internal withdraw/redeem workflow without authorization checks.
     ///
     /// This function handles the core logic for burning shares and withdrawing
-    /// assets, including managing allowances and emitting events.
+    /// assets, including managing allowances. It does not emit any events.
     ///
     /// # Arguments
     ///
@@ -1218,18 +1238,13 @@ impl Vault {
     /// * `shares` - The amount of vault shares being burned.
     /// * `operator` - The address performing the withdrawal operation.
     ///
-    /// # Events
-    ///
-    /// * topics - `["withdraw", operator: Address, receiver: Address, owner:
-    ///   Address]`
-    /// * data - `[assets: i128, shares: i128]`
-    ///
     /// # Notes
     ///
     /// This function assumes prior authorization of the operator and validation
     /// of amounts. It automatically handles allowance spending when the
     /// operator is different from the owner. It should only be called from
-    /// higher-level functions that handle authorization concerns.
+    /// higher-level functions that handle authorization concerns and emit the
+    /// events.
     pub fn withdraw_internal(
         e: &Env,
         receiver: &Address,

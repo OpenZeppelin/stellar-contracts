@@ -1,18 +1,21 @@
 extern crate std;
 
 use soroban_sdk::{
-    contract, contractimpl, testutils::Address as _, Address, Env, Error, MuxedAddress, String,
+    contract, contractimpl,
+    testutils::{Address as _, Events},
+    Address, Env, Error, Event, MuxedAddress, String,
 };
 
 use crate::{
     fungible::{
+        burnable::Burn,
         capped::{Capped, FungibleCapped},
         total_supply::{total_supply, FungibleTotalSupply, TotalSupplyStorageKey},
-        Base, Compose, ContractOverrides, FungibleToken, FungibleTokenError,
+        Base, Compose, ContractOverrides, FungibleToken, FungibleTokenError, Mint,
     },
     vault::{
-        storage::VaultStorageKey, CappedVault, FungibleVault, Vault, VaultOverrides,
-        MAX_DECIMALS_OFFSET,
+        storage::VaultStorageKey, CappedVault, Deposit, FungibleVault, Vault, VaultOverrides,
+        Withdraw, MAX_DECIMALS_OFFSET,
     },
 };
 
@@ -1667,4 +1670,122 @@ fn capped_vault_contract_enforces_the_cap_through_the_trait() {
     let bob = Address::generate(&e);
     client.transfer(&admin, MuxedAddress::from(bob.clone()), &10);
     assert_eq!(client.balance(&bob), 10);
+}
+
+// ################## EVENTS ##################
+
+// Asserts that the last call made the vault emit exactly a SEP-41 `mint`
+// followed by a `Deposit`, both reporting the same shares.
+fn assert_mint_and_deposit_events(e: &Env, vault: &Address, deposit: Deposit) {
+    let mint = Mint { to: deposit.receiver.clone(), amount: deposit.shares };
+    assert_eq!(
+        e.events().all().filter_by_contract(vault).events(),
+        [mint.to_xdr(e, vault), deposit.to_xdr(e, vault)]
+    );
+}
+
+// Asserts that the last call made the vault emit exactly a SEP-41 `burn`
+// followed by a `Withdraw`, both reporting the same shares.
+fn assert_burn_and_withdraw_events(e: &Env, vault: &Address, withdraw: Withdraw) {
+    let burn = Burn { from: withdraw.owner.clone(), amount: withdraw.shares };
+    assert_eq!(
+        e.events().all().filter_by_contract(vault).events(),
+        [burn.to_xdr(e, vault), withdraw.to_xdr(e, vault)]
+    );
+}
+
+#[contract]
+struct VaultContract;
+
+#[contractimpl]
+impl VaultContract {
+    // A non-zero offset makes the amounts of shares and assets differ.
+    pub fn __constructor(e: &Env, asset: Address) {
+        Vault::set_asset(e, asset);
+        Vault::set_decimals_offset(e, 1);
+    }
+}
+
+#[contractimpl(contracttrait)]
+impl FungibleToken for VaultContract {
+    type ContractType = Compose<(Vault,)>;
+}
+
+#[contractimpl(contracttrait)]
+impl FungibleTotalSupply for VaultContract {}
+
+#[contractimpl(contracttrait)]
+impl FungibleVault for VaultContract {}
+
+#[test]
+fn vault_operations_emit_token_and_vault_events() {
+    let e = Env::default();
+    e.mock_all_auths();
+    // Every role is a different address, so that a mixed up role is caught.
+    let from = Address::generate(&e);
+    let operator = Address::generate(&e);
+    let owner = Address::generate(&e);
+    let receiver = Address::generate(&e);
+    let asset = create_asset_contract(&e, 1_000, &from);
+    let vault = e.register(VaultContract, (asset.clone(),));
+    let client = VaultContractClient::new(&e, &vault);
+    MockAssetContractClient::new(&e, &asset).approve(&from, &operator, &1_000, &1_000);
+
+    client.deposit(&100, &owner, &from, &operator);
+    let deposit = Deposit {
+        operator: operator.clone(),
+        from: from.clone(),
+        receiver: owner.clone(),
+        assets: 100,
+        shares: 1_000,
+    };
+    assert_mint_and_deposit_events(&e, &vault, deposit.clone());
+
+    client.mint(&500, &owner, &from, &operator);
+    assert_mint_and_deposit_events(&e, &vault, Deposit { assets: 50, shares: 500, ..deposit });
+
+    client.approve(&owner, &operator, &1_500, &1_000);
+
+    client.withdraw(&30, &receiver, &owner, &operator);
+    let withdraw = Withdraw { operator, receiver, owner, assets: 30, shares: 300 };
+    assert_burn_and_withdraw_events(&e, &vault, withdraw.clone());
+
+    client.redeem(&200, &withdraw.receiver, &withdraw.owner, &withdraw.operator);
+    assert_burn_and_withdraw_events(&e, &vault, Withdraw { assets: 20, shares: 200, ..withdraw });
+}
+
+#[test]
+fn capped_vault_operations_emit_token_and_vault_events() {
+    let e = Env::default();
+    e.mock_all_auths();
+    let admin = Address::generate(&e);
+    let asset = create_asset_contract(&e, 1_000, &admin);
+    let vault = e.register(CappedVaultContract, (asset, 100_i128));
+    let client = CappedVaultContractClient::new(&e, &vault);
+    let deposit = Deposit {
+        operator: admin.clone(),
+        from: admin.clone(),
+        receiver: admin.clone(),
+        assets: 60,
+        shares: 60,
+    };
+    let withdraw = Withdraw {
+        operator: admin.clone(),
+        receiver: admin.clone(),
+        owner: admin.clone(),
+        assets: 30,
+        shares: 30,
+    };
+
+    client.deposit(&60, &admin, &admin, &admin);
+    assert_mint_and_deposit_events(&e, &vault, deposit.clone());
+
+    client.mint(&40, &admin, &admin, &admin);
+    assert_mint_and_deposit_events(&e, &vault, Deposit { assets: 40, shares: 40, ..deposit });
+
+    client.withdraw(&30, &admin, &admin, &admin);
+    assert_burn_and_withdraw_events(&e, &vault, withdraw.clone());
+
+    client.redeem(&20, &admin, &admin, &admin);
+    assert_burn_and_withdraw_events(&e, &vault, Withdraw { assets: 20, shares: 20, ..withdraw });
 }

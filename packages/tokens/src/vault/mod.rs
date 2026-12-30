@@ -40,6 +40,15 @@ use crate::fungible::{total_supply::FungibleTotalSupply, FungibleToken};
 /// - **Low-Level Functions**: Offer granular control for custom workflows
 ///   requiring manual authorization handling.
 ///
+/// # Events
+///
+/// Vault shares are SEP-41 tokens, so every operation that creates or destroys
+/// shares emits two events: the SEP-41 `mint` or `burn` event, which reports
+/// the change in the share balance and supply, followed by [`Deposit`] or
+/// [`Withdraw`], which reports the exchange between assets and shares. Both
+/// describe the same change: an indexer that computes balances or supply should
+/// count only one of them.
+///
 /// # Security Considerations
 ///
 /// The trait methods that move assets or shares (`deposit`, `mint`,
@@ -220,6 +229,9 @@ pub trait FungibleVault: FungibleTotalSupply + FungibleToken<ContractType: Vault
     ///
     /// # Events
     ///
+    /// * topics - `["mint", to: Address]`
+    /// * data - `[amount: i128]`
+    ///
     /// * topics - `["deposit", operator: Address, from: Address, receiver:
     ///   Address]`
     /// * data - `[assets: i128, shares: i128]`
@@ -302,6 +314,9 @@ pub trait FungibleVault: FungibleTotalSupply + FungibleToken<ContractType: Vault
     ///
     /// # Events
     ///
+    /// * topics - `["mint", to: Address]`
+    /// * data - `[amount: i128]`
+    ///
     /// * topics - `["deposit", operator: Address, from: Address, receiver:
     ///   Address]`
     /// * data - `[assets: i128, shares: i128]`
@@ -368,6 +383,9 @@ pub trait FungibleVault: FungibleTotalSupply + FungibleToken<ContractType: Vault
     ///   owner.
     ///
     /// # Events
+    ///
+    /// * topics - `["burn", from: Address]`
+    /// * data - `[amount: i128]`
     ///
     /// * topics - `["withdraw", operator: Address, receiver: Address, owner:
     ///   Address]`
@@ -451,6 +469,9 @@ pub trait FungibleVault: FungibleTotalSupply + FungibleToken<ContractType: Vault
     ///   operations result in overflow.
     ///
     /// # Events
+    ///
+    /// * topics - `["burn", from: Address]`
+    /// * data - `[amount: i128]`
     ///
     /// * topics - `["withdraw", operator: Address, receiver: Address, owner:
     ///   Address]`
